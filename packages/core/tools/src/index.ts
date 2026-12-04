@@ -14,6 +14,11 @@ import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import { projectToolSchema } from './schema.ts'
 import { assertSupportedJsonSchema } from './json-schema.ts'
 import { RUN_CODE_NAME, ToolActivationError } from './contracts.ts'
+import {
+  findIncluded, inclusionCycle, mergeCandidate, resolveCandidate, resolveToolList,
+  ToolCompositionError, ToolRegistryUnavailableError,
+} from './registry.ts'
+import type { ToolRegistry, ToolSource } from './registry.ts'
 import type {
   ToolDefinition, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial,
   ResolvedToolSet, ToolActivationContext, ToolRegistrationOptions,
@@ -37,6 +42,20 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     tools: ToolsService
   }
+}
+
+/** One name's candidate in a place: one definition, or every conflicting definition. */
+type Candidate = ToolDefinition | ToolDefinition[]
+
+/** One name's candidate in a place, with the registration behind it when one exists. */
+interface PlacedCandidate {
+  readonly candidate: Candidate
+  readonly registration: ToolRegistration | undefined
+}
+
+/** A root selected in one scope; an unloaded root stays selected as unavailable. */
+interface RootSelection {
+  registry: ToolRegistry | undefined
 }
 
 /** One restriction compiled at registration for repeated live-global lookup. */
@@ -68,6 +87,8 @@ class ToolLayer implements ScopeLayer {
   readonly tools: NamedEntries<ToolRegistration>
   /** FORK DRIFT: capability names made known without a visible definition. */
   readonly reserved: NamedEntries<undefined>
+  /** Registries whose entries this layer offers alongside its own registrations. */
+  readonly includes = new AnonymousEntries<ToolSource>()
   readonly restrictions = new AnonymousEntries<CompiledToolRestriction>()
 
   constructor(scope: ScopeKey | undefined) {
@@ -81,7 +102,7 @@ class ToolLayer implements ScopeLayer {
 
   /** Whether every contribution table in this aggregate layer is empty. */
   isEmpty(): boolean {
-    return this.tools.isEmpty() && this.reserved.isEmpty() && this.restrictions.isEmpty()
+    return this.tools.isEmpty() && this.reserved.isEmpty() && this.includes.isEmpty() && this.restrictions.isEmpty()
   }
 
   /** Whether every compiled restriction in this layer admits a global tool name. */
@@ -116,6 +137,23 @@ export class ToolsService extends Service {
   private readonly scoped = new WeakMap<ScopeKey, Registration>()
   private root: Registration | undefined
   private readonly guards = new ScopedLayers(() => new GuardLayer(), () => {})
+  /** The root each scope selects; an unloaded root stays selected as unavailable. */
+  private readonly roots = new WeakMap<object, RootSelection>()
+  /** The `roots` key of the unscoped selection, which serves every scope without its own. */
+  private readonly unscopedRootKey = {}
+  /** Roots that already include the registrations, which serve every scope that selects them. */
+  private readonly includedRoots = new WeakSet<ToolRegistry>()
+  /** Whether a layer read is walking inclusions (re-entry through one is a cycle). */
+  private viewing = false
+  /** Whether `ctx.tools` is calling into a root, which must not read `ctx.tools`. */
+  private callingRoot = false
+  /** The registrations each scope sees, which every selected root includes. */
+  private readonly registrations: ToolSource = {
+    get: (name, scope) => this.view(scope).visible.get(name),
+    getAll: scope => [...this.view(scope).visible.values()],
+  }
+  /** Emit `tools/change` from this service's own context, which outlives a caller that unloads. */
+  private readonly notifyChange = (): void => { this.ctx.emit('tools/change') }
 
   constructor(ctx: Context) {
     super(ctx, 'tools')
@@ -287,30 +325,68 @@ export class ToolsService extends Service {
    * @returns the complete derived view for that scope.
    */
   private view(scope?: ScopeKey): ToolView {
+    return this.read(() => this.deriveView(scope))
+  }
+
+  /** One layer traversal: registrations plus each inclusion's live entries. */
+  private deriveView(scope?: ScopeKey): ToolView {
     const layers = this.layers.chainLayers(scope)
     const own = this.layers.peek(scope)
-    const inherited = new Map(this.layers.global.tools.entries())
-    for (const layer of layers) {
-      if (layer === own) continue
-      for (const [name, registration] of layer.tools.entries()) inherited.set(name, registration)
+    const inheritedLayers = [this.layers.global, ...layers.filter(layer => layer !== own)]
+    /** Every name a layer can offer: registrations plus each inclusion's unscoped entries. */
+    const namesOf = (layer: ToolLayer): string[] => [
+      ...layer.tools.keys(),
+      ...[...layer.includes.values()].flatMap(source => source.getAll().map(tool => tool.name)),
+    ]
+    /** One place's candidates: its registrations, then each inclusion's entries for this scope. */
+    const candidatesOf = (layer: ToolLayer | undefined): Map<string, PlacedCandidate> => {
+      const byName = new Map<string, PlacedCandidate>()
+      if (layer === undefined) return byName
+      const place = (name: string, definition: ToolDefinition, registration: ToolRegistration | undefined): void => {
+        const existing = byName.get(name)
+        byName.set(name, existing === undefined
+          ? { candidate: definition, registration }
+          : { candidate: mergeCandidate(existing.candidate, definition), registration: existing.registration ?? registration })
+      }
+      for (const [name, registration] of layer.tools.entries()) place(name, registration.definition, registration)
+      for (const source of layer.includes.values()) {
+        for (const definition of source.getAll(scope)) place(definition.name, definition, undefined)
+      }
+      return byName
     }
     const visible = new Map<string, ToolDefinition>()
     const registrations = new Map<string, ToolRegistration>()
     const knownNames = new Set<string>()
     const restrictableNames = new Set<string>()
-    for (const [name, registration] of inherited) {
-      knownNames.add(name)
-      restrictableNames.add(name)
+    for (const layer of inheritedLayers) {
+      for (const name of namesOf(layer)) {
+        knownNames.add(name)
+        restrictableNames.add(name)
+      }
+    }
+    const inherited = new Map<string, PlacedCandidate>()
+    for (const layer of inheritedLayers) {
+      for (const [name, placed] of candidatesOf(layer)) {
+        const existing = inherited.get(name)
+        inherited.set(name, existing === undefined ? placed : {
+          candidate: mergeCandidate(existing.candidate, resolveCandidate(name, placed.candidate)!),
+          registration: existing.registration ?? placed.registration,
+        })
+      }
+    }
+    for (const [name, placed] of inherited) {
       if (layers.every(layer => layer.admits(name))) {
-        visible.set(name, registration.definition)
-        registrations.set(name, registration)
+        const definition = resolveCandidate(name, placed.candidate)!
+        visible.set(name, definition)
+        registrations.set(name, placed.registration ?? { definition, when: undefined })
       }
     }
     if (own !== undefined) {
-      for (const [name, registration] of own.tools.entries()) {
-        knownNames.add(name)
-        visible.set(name, registration.definition)
-        registrations.set(name, registration)
+      for (const name of namesOf(own)) knownNames.add(name)
+      for (const [name, placed] of candidatesOf(own)) {
+        const definition = resolveCandidate(name, placed.candidate)!
+        visible.set(name, definition)
+        registrations.set(name, placed.registration ?? { definition, when: undefined })
       }
     }
     // FORK DRIFT: reserved names are known and restrictable but never visible:
@@ -337,7 +413,9 @@ export class ToolsService extends Service {
    * @returns the definition the scope resolves, or undefined when none is visible.
    */
   get(name: string, scope?: ScopeKey, toolSet?: ResolvedToolSet): ToolDefinition | undefined {
-    return toolSet === undefined ? this.view(scope).visible.get(name) : toolSet.view(scope).get(name)
+    if (toolSet !== undefined) return toolSet.view(scope).get(name)
+    const root = this.rootFor(scope)
+    return root === undefined ? this.view(scope).visible.get(name) : this.callRoot(() => root.get(name, scope))
   }
 
   /**
@@ -351,7 +429,18 @@ export class ToolsService extends Service {
   executable(name: string, scope?: ScopeKey, toolSet?: ResolvedToolSet): ToolDefinition | undefined {
     if (toolSet !== undefined) return toolSet.view(scope).get(name)
     const view = this.view(scope)
-    return view.registrations.get(name)?.when === undefined ? view.visible.get(name) : undefined
+    const root = this.rootFor(scope)
+    if (root === undefined) {
+      return view.registrations.get(name)?.when === undefined ? view.visible.get(name) : undefined
+    }
+    const definition = this.callRoot(() => root.get(name, scope))
+    if (definition === undefined) return undefined
+    const registration = view.registrations.get(name)
+    // A conditional registration stays unavailable outside a resolved set even
+    // when a root lists it; the identity match decides, measured at admission.
+    return registration !== undefined && registration.definition === definition && registration.when !== undefined
+      ? undefined
+      : definition
   }
 
   /**
@@ -365,12 +454,14 @@ export class ToolsService extends Service {
     const { agent, signal } = context
     signal.throwIfAborted()
     const view = this.view(agent)
+    const source = this.currentSource(agent)
     const admitted = new Map<string, ToolDefinition>()
-    for (const [name, definition] of view.visible) {
+    for (const [name, definition] of source) {
       const registration = view.registrations.get(name)
+      const when = registration !== undefined && registration.definition === definition ? registration.when : undefined
       let enabled: boolean
       try {
-        enabled = registration?.when === undefined || await registration.when(context)
+        enabled = when === undefined || await when(context)
       } catch (cause: unknown) {
         signal.throwIfAborted()
         throw new ToolActivationError(name, cause)
@@ -384,12 +475,9 @@ export class ToolsService extends Service {
       view: (scope: ScopeKey | undefined): ReadonlyMap<string, ToolDefinition> => {
         const visible = new Map<string, ToolDefinition>()
         if (closed || scope !== agent) return visible
-        const current = this.view(agent)
+        const current = this.currentSource(agent)
         for (const [name, definition] of admitted) {
-          if (current.visible.get(name) === definition
-            && current.registrations.get(name) === view.registrations.get(name)) {
-            visible.set(name, definition)
-          }
+          if (current.get(name) === definition) visible.set(name, definition)
         }
         return visible
       },
@@ -403,7 +491,9 @@ export class ToolsService extends Service {
    * @returns definitions after scoped shadowing and restrictions, limited to the step's admission when given.
    */
   definitions(scope?: ScopeKey, toolSet?: ResolvedToolSet): readonly ToolDefinition[] {
-    return toolSet === undefined ? [...this.view(scope).visible.values()] : [...toolSet.view(scope).values()]
+    if (toolSet !== undefined) return [...toolSet.view(scope).values()]
+    const root = this.rootFor(scope)
+    return root === undefined ? [...this.view(scope).visible.values()] : this.callRoot(() => [...root.getAll(scope)])
   }
 
   /**
@@ -416,6 +506,136 @@ export class ToolsService extends Service {
   schemas(scope?: ScopeKey, toolSet?: ResolvedToolSet): ToolSchema[] {
     return this.definitions(scope, toolSet).map(definition => projectToolSchema(definition, true))
   }
+  /** The definitions a scope's callers resolve: a selected root's listing, or the layers. */
+  private currentSource(scope?: ScopeKey): ReadonlyMap<string, ToolDefinition> {
+    const root = this.rootFor(scope)
+    if (root === undefined) return this.view(scope).visible
+    return new Map(this.callRoot(() => resolveToolList(root.getAll(scope))).map(definition => [definition.name, definition]))
+  }
+
+  /**
+   * List the entries a scope sees. With a root selected the root's listing
+   * decides (several definitions under one name fail); otherwise the layers.
+   * @param scope - viewing Agent or preset; omitted selects the global view.
+   * @returns entries in registration order.
+   */
+  getAll(scope?: ScopeKey): readonly ToolDefinition[] {
+    const root = this.rootFor(scope)
+    return root === undefined ? [...this.view(scope).visible.values()] : this.callRoot(() => resolveToolList(root.getAll(scope)))
+  }
+
+  /**
+   * Include another registry's entries in the calling scope; they reach roots as
+   * registrations do. Each query reads the source live for the viewing scope.
+   * Descendant scopes inherit the entries, so their restrictions apply; the
+   * including scope's own restrictions do not.
+   * @param registry - source that keeps ownership of its definitions.
+   * @returns the exact disposer that removes this inclusion.
+   * @throws ToolCompositionError when the scope already offers another definition under one of the source's names.
+   */
+  include(registry: ToolSource): () => void {
+    this.read(() => {
+      const layer = this.ownLayer()
+      const sources = [...layer?.includes.values() ?? [], registry]
+      for (const name of new Set(registry.getAll().map(definition => definition.name))) {
+        resolveCandidate(name, findIncluded(name, layer?.tools.get(name)?.definition, sources, undefined))
+      }
+    })
+    return this.layers.effect(this.ctx, layer => layer.includes.append(registry), { label: 'tools.include()' })
+  }
+
+  /**
+   * Select a root registry in the calling scope. The root receives the
+   * registrations its scope sees and answers the lookups and dispatch of every
+   * scope that selects it (nearest scope first, then the unscoped selection).
+   * @param registry - initialized root owned by the contributing plugin.
+   * @returns the effect disposer. Unloading leaves the selection unavailable until it is replaced.
+   * @throws Error when the calling scope already has a live root.
+   * @throws ToolCompositionError when the root reads ctx.tools during the selection probe.
+   */
+  setRoot(registry: ToolRegistry): () => void {
+    const scope = scopeOf(this.ctx)
+    const key: object = scope ?? this.unscopedRootKey
+    const existing = this.roots.get(key)
+    if (existing?.registry !== undefined) throw new Error('Only one root tool registry may be installed in each scope')
+    const record: RootSelection = { registry }
+    const select = (selection: RootSelection | undefined): void => {
+      if (selection === undefined) this.roots.delete(key)
+      else this.roots.set(key, selection)
+    }
+    // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup; preserve the Cordis disposer identity
+    return this.ctx.effect(function* (this: ToolsService) {
+      const undo = this.callRoot(() => {
+        const removeInclusion = this.includedRoots.has(registry) ? undefined : registry.include(this.registrations)
+        try {
+          resolveToolList(registry.getAll(scope))
+        } catch (error: unknown) {
+          removeInclusion?.()
+          throw error
+        }
+        return removeInclusion
+      })
+      select(record)
+      let committed = false
+      yield () => {
+        // Keep an unloaded selection so calls cannot fall through to a different root.
+        if (committed) record.registry = undefined
+        else {
+          // A throwing tools/change observer failed the selection: restore the earlier state.
+          select(existing)
+          undo?.()
+        }
+        this.notifyChange()
+      }
+      this.notifyChange()
+      committed = true
+      this.includedRoots.add(registry)
+    }.bind(this), 'tools.setRoot()')
+  }
+
+  /** The calling scope's existing layer; the global layer for an unscoped context. */
+  private ownLayer(): ToolLayer | undefined {
+    const scope = scopeOf(this.ctx)
+    return scope === undefined ? this.layers.global : this.layers.peek(scope)
+  }
+
+  /** Run one read of contributions, rejecting a read that re-enters through an inclusion. */
+  private read<T>(read: () => T): T {
+    if (this.viewing) throw inclusionCycle()
+    this.viewing = true
+    try {
+      return read()
+    } finally {
+      this.viewing = false
+    }
+  }
+
+  /** Run one call into a root registry, rejecting a root that reads ctx.tools. */
+  private callRoot<T>(call: () => T): T {
+    if (this.viewing) throw inclusionCycle()
+    if (this.callingRoot) {
+      throw new ToolCompositionError('a root tool registry must not include or read ctx.tools; ctx.tools.setRoot() gives the root the registrations each scope sees')
+    }
+    this.callingRoot = true
+    try {
+      return call()
+    } finally {
+      this.callingRoot = false
+    }
+  }
+
+  /**
+   * The root the scope selects, or undefined when no root is selected on its chain.
+   * @throws ToolRegistryUnavailableError when a selection exists but was unloaded.
+   */
+  private rootFor(scope?: ScopeKey): ToolRegistry | undefined {
+    const keys: object[] = [...scopeChainOf(scope), this.unscopedRootKey]
+    const record = keys.map(key => this.roots.get(key)).find(found => found !== undefined)
+    if (record === undefined) return undefined
+    if (record.registry === undefined) throw new ToolRegistryUnavailableError()
+    return record.registry
+  }
+
   /**
    * Provide the executor for the calling scope; an unscoped contribution is the deployment default.
    * Rendering any executor-owned section requires the viewing scope's selection to remain available.
@@ -505,6 +725,7 @@ export class ToolsService extends Service {
 export default ToolsService
 
 export * from './contracts.ts'
+export * from './registry.ts'
 export * from './executor.ts'
 export * from './schema.ts'
 export * from './json-schema.ts'

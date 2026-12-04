@@ -14,6 +14,7 @@ import ToolRuntime, { JsonSchemaError } from '@dsh-cc/tools'
 import * as ToolStructuredOutput from '@dsh-cc/tool-structured-output'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const BUGS_SCHEMA = {
   type: 'object',
@@ -29,6 +30,7 @@ const BUGS_SCHEMA = {
 
 async function mount(): Promise<{ ctx: Context; dispose: () => Promise<void> }> {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -112,6 +114,7 @@ describe('invalid input rejection (one violation per schema type)', () => {
 describe('plugin registration paths', () => {
   it('registers a StructuredOutput tool when a schema is declared', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that

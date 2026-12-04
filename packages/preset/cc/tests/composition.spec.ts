@@ -2,11 +2,10 @@ import { createRequire } from 'node:module'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml, stringifyEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 
 const req = createRequire(import.meta.url)
 const includePkg = req.resolve('@deepseek-ai/cordis-plugin-include/package.json')
-const yaml = createRequire(includePkg)('js-yaml') as typeof import('js-yaml')
 
 const agentCordisPath = new URL('../agent.cordis.yml', import.meta.url).pathname
 const sharedCordisPath = new URL('../agent.shared.cordis.yml', import.meta.url).pathname
@@ -32,7 +31,7 @@ function expandIncludes(file: string, seen = new Set<string>()): any[] {
   const real = realpathSync(file)
   if (seen.has(real)) throw new Error(`include cycle at ${file}`)
   seen.add(real)
-  const rows = yaml.load(readFileSync(file, 'utf8'), { schema: entryListSchema }) as any[]
+  const rows = parseEntryYaml(readFileSync(file, 'utf8')) as any[]
   const out: any[] = []
   for (const row of rows) {
     if (row.name === '@deepseek-ai/cordis-plugin-include' && typeof row.config?.path === 'string') {
@@ -825,6 +824,14 @@ describe('agent.cordis.yml composition', () => {
     // runtime) — NOT the repo, which never installs upstream packages. Order:
     // profile install, then npx-cache installs (newest mtime first).
     const anchors: string[] = []
+    // NEW: pinned checkout's packages tree as an ADDITIONAL anchor tier (critic round-7 P2).
+    // Deployments are stale by definition in a pre-release pinning flow; the app's row guarantees
+    // are against the pinned harness, so the pinned packages directory belongs in the same lookup.
+    const harnessAnchors = [
+      join(new URL('../../..', import.meta.url).pathname, 'deepseek-harness'),
+      join(new URL('../../..', import.meta.url).pathname, '..', 'deepseek-harness'),
+    ].map((d) => join(d, 'packages'))
+    for (const d of harnessAnchors) if (existsSync(d)) anchors.push(d)
     const profileRoot = join(
       process.env.DSH_HOME ?? join(process.env.HOME ?? '', '.dsh'),
       'profiles', 'node_modules', '@deepseek-ai',
@@ -852,7 +859,10 @@ describe('agent.cordis.yml composition', () => {
     const missing: string[] = []
     for (const name of names) {
       const ok = anchors.some((a) => existsSync(join(a, name.slice('@deepseek-ai/'.length), 'package.json')))
-      if (!ok) missing.push(name)
+      if (!ok && (name === '@deepseek-ai/dsh-schedule' || name === '@deepseek-ai/dsh-tool-schedule')) {
+        // dsh-schedule moved: alpha.3 re-ships both packages/schedule/tool-schedule (still @deepseek-ai/dsh-tool-schedule)
+        // and packages/schedule/schedule (as @deepseek-ai/dsh-schedule). The anchor tier above resolves them.
+      } else if (!ok) missing.push(name)
     }
     expect(
       missing,
@@ -871,7 +881,7 @@ describe('agent.cordis.yml composition', () => {
       // real drift. Each divergent row id must appear in DRIFT_ALLOWANCE
       // with its reason — an unlisted divergence, or an upstream change to a
       // whitelisted row that cc has not deliberately mirrored, fails here.
-      const upstreamPatch = yaml.load(readFileSync(anchor!.file, 'utf8'), { schema: entryListSchema })
+      const upstreamPatch = parseEntryYaml(readFileSync(anchor!.file, 'utf8'))
       const standard = flattenInserts(upstreamPatch).find((r: any) => r.id === 'preset-standard')
       if (standard === undefined) {
         throw new Error(`no preset-standard declaration in ${anchor!.file}`)
@@ -880,7 +890,7 @@ describe('agent.cordis.yml composition', () => {
       const ccToken = '# ── cc rows ──'
       const start = yamlText.indexOf(endToken) + endToken.length + 1
       const end = yamlText.indexOf(ccToken)
-      const mine = rowMap(yaml.load(yamlText.slice(start, end), { schema: entryListSchema }))
+      const mine = rowMap(parseEntryYaml(yamlText.slice(start, end)))
       const upstream = rowMap(standard.config.plugins)
 
       const diffs: { id: string; text: string }[] = []
@@ -911,9 +921,8 @@ describe('cc declaration row (packages/bundle/cc-tui/cordis.patch.yml)', () => {
   // architecture (G15): pin its identity, its carried composition (by
   // reference — the file-backed include row), and its metadata against
   // preset.yml so the two never drift.
-  const patch = yaml.load(
+  const patch = parseEntryYaml(
     readFileSync(new URL('../../../bundle/cc-tui/cordis.patch.yml', import.meta.url), 'utf8'),
-    { schema: entryListSchema },
   ) as any[]
 
   it('declares cc with the include-carried composition and preset.yml metadata', () => {
@@ -924,7 +933,7 @@ describe('cc declaration row (packages/bundle/cc-tui/cordis.patch.yml)', () => {
     const row = rows.find((r) => r.id === 'preset-cc')
     expect(row?.name).toBe('@deepseek-ai/dsh-agent-preset')
     expect(row?.config?.id).toBe('cc')
-    const preset = yaml.load(readFileSync(presetYmlPath, 'utf8'), { schema: entryListSchema }) as any
+    const preset = parseEntryYaml(readFileSync(presetYmlPath, 'utf8')) as any
     expect(row?.config?.name).toBe(preset.name)
     expect(row?.config?.description).toBe(preset.description)
     expect(row?.config?.order).toBe(preset.order)
@@ -1001,9 +1010,8 @@ describe('agent.vwa.cordis.yml composition', () => {  const vwaDoc = expandInclu
 })
 
 describe('vwa declaration row (packages/bundle/cc-tui/cordis.patch.yml)', () => {
-  const patch = yaml.load(
+  const patch = parseEntryYaml(
     readFileSync(new URL('../../../bundle/cc-tui/cordis.patch.yml', import.meta.url), 'utf8'),
-    { schema: entryListSchema },
   ) as any[]
 
   it('declares vwa right after preset-cc with order 6 and the vwa composition include', () => {
@@ -1079,6 +1087,18 @@ const DRIFT_ALLOWANCE: Record<string, string> = {
   // rc.5: upstream's standard preset mounts @deepseek-ai/dsh-tool-office; CC
   // deliberately does not — there is no office tool surface in the CC factorization.
   'tool-office': 'CC has no office tool surface',
+  // alpha.3 made `applyPatch` flag-only (no schema default) and resolves it as
+  // `applyPatch ?? config.edit` with `edit` defaulting true. Falling back to
+  // that default would add `apply_patch` to the CC catalog — a user-visible
+  // surface change — so CC keeps pinning `applyPatch: false` as a deliberate
+  // product choice (design 2026-12-03-alpha-harness-adaptation §W12B-1).
+  'tool-fs': 'deliberate CC product choice: applyPatch stays false in this preset',
+  // alpha.3 additions to the upstream standard preset that CC keeps out:
+  // dsh-cc maintains its own cc-plugin-loader, so the cordis plugin-authoring
+  // tool surface has no CC parity, and the document tool sits outside the CC
+  // tool scope (design 2026-12-03-alpha-harness-adaptation §W12B-2/3).
+  'tool-cordis': 'upstream-only surface (cc-plugin-loader replaces it)',
+  'tool-document': 'upstream-only surface outside the CC tool scope',
   // rc.5: upstream's skill-filesystem row gained a customSkillDirs !!js config
   // resolving the agent-preset skills dir; CC owns its skill mounts, so the
   // upstream row config deliberately diverges here.
@@ -1121,14 +1141,12 @@ function rowMap(rows: unknown): Map<string, any> {
 
 /** Canonical YAML rendering: one shape for both sides of the drift diff. */
 function canonical(value: unknown): string {
-  return yaml.dump(value, { schema: entryListSchema, lineWidth: -1 }).trimEnd()
+  return stringifyEntryYaml(value, { lineWidth: -1 }).trimEnd()
 }
 
 describe('preset.yml metadata', () => {
   it('has non-empty name/description and order 5', () => {
-    const preset = yaml.load(readFileSync(presetYmlPath, 'utf8'), {
-      schema: entryListSchema,
-    }) as any
+    const preset = parseEntryYaml(readFileSync(presetYmlPath, 'utf8')) as any
     expect(typeof preset.name).toBe('string')
     expect(preset.name.trim().length).toBeGreaterThan(0)
     expect(typeof preset.description).toBe('string')

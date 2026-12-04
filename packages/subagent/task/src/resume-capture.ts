@@ -57,9 +57,14 @@ export interface ParentRouteLike {
 /**
  * The pre-preflight effective tuple: parent options overlaid with the alias
  * route (§4.3). Mirrors the harness child-agent inheritance semantics
- * (`child-agent.ts:73-79`): the parent's provider/model/maxTokens are spread
- * conditionally, then the requested route's present fields win — `undefined`
- * never shadows an inherited value.
+ * (`child-agent.ts:67-78`, 0.2.3-alpha.3): `parentAgentOptionsForDelegation`
+ * strips `provider`/`model`/`reasoningEffort` out of `parent.options` and reads
+ * them from `parent.model.current()` instead, spreads the remaining options,
+ * and then the requested route's present fields win — `undefined` never
+ * shadows an inherited value. Callers must therefore build `parentRoute` as
+ * `{ ...parent.options, ...parent.model.current() }`; passing `parent.options`
+ * alone pins a route with no provider/model, which the harness then refuses at
+ * spawn (`subagent/manager.ts:368-374`) or the child inherits as a degraded lane.
  */
 export function overlayRoute(
   parent: ParentRouteLike,

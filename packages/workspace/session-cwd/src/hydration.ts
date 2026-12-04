@@ -20,6 +20,16 @@ import { WORKTREE_ENTERED_EVENT, foldSessionCwd } from './events.ts'
 
 /** Session event carrying the upstream service's committed directory. */
 const WORKING_DIRECTORY_CHANGE = 'working-directory/change'
+/** alpha.3's renamed native event — read both, never clobber a newer native directory regardless of which pin wrote the log. */
+const WORKSPACE_ROOT_CHANGE = 'workspace-root/change'
+
+
+/** The newer of the two native directory events across pins (old name + alpha.3 rename). */
+function workingDirectoryNativeSeq(events: readonly SessionEvent[]): number | undefined {
+  const a = lastSeqOf(events, WORKING_DIRECTORY_CHANGE)
+  const b = lastSeqOf(events, WORKSPACE_ROOT_CHANGE)
+  return (a ?? 0) > (b ?? 0) ? a : b
+}
 
 /** Structural face of the upstream `workingDirectory` service. */
 interface WorkingDirectoryLike {
@@ -58,7 +68,7 @@ export function installLegacyCwdHydration(ctx: Context): PromiseLike<unknown> {
       const events = session.snapshotEvents()
       const legacySeq = lastSeqOf(events, WORKTREE_ENTERED_EVENT)
       if (legacySeq === undefined) return undefined
-      const nativeSeq = lastSeqOf(events, WORKING_DIRECTORY_CHANGE)
+      const nativeSeq = workingDirectoryNativeSeq(events)
       // Native state is newer: never clobber it.
       if (nativeSeq !== undefined && nativeSeq > legacySeq) return undefined
       const folded = foldSessionCwd(events)

@@ -222,7 +222,7 @@ export function derivedUserTexts(session: Session): string[] {
  */
 export async function runPreStep(
   rig: Rig,
-  options: { turn?: number; step?: number; decision?: PreStepDecision } = {},
+  options: { turn?: number; step?: number; decision?: PreStepDecision; modelSelection?: { provider: string; model: string } } = {},
 ): Promise<PreStepDecision> {
   const decision = options.decision ?? { kind: 'enter', messages: [] }
   return await rig.ctx.waterfall(
@@ -233,7 +233,7 @@ export async function runPreStep(
       turn: options.turn ?? 1,
       step: options.step ?? 1,
       signal: new AbortController().signal,
-      modelSelection: { provider: 'mock', model: 'mock' },
+      modelSelection: options.modelSelection ?? { provider: 'mock', model: 'mock' },
     },
     async () => decision,
   )

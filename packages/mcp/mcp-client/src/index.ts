@@ -13,7 +13,7 @@
  * @module @dsh-cc/mcp-client
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from './connection.ts'
@@ -42,7 +42,7 @@ const DEFAULT_TOOL_CALL_TIMEOUT_MS = 60_000
 const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
 
 /**
- * Live `serverName` reservations per app, keyed off `ctx.root` (multiple apps
+ * Live `serverName` reservations per app, keyed off `ctx[Context.root]` (multiple apps
  * in one process — tests — must not see each other's names). A duplicate
  * namespace is a configuration error surfaced at plugin load, never silent
  * shadowing.
@@ -229,10 +229,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // Reserve the namespace next: a duplicate `serverName` fails THIS instance
   // at load with an actionable error and leaves the earlier instance intact.
   ctx.effect(() => {
-    let names = activeServerNames.get(ctx.root)
+    let names = activeServerNames.get(ctx[Context.root])
     if (!names) {
       names = new Set()
-      activeServerNames.set(ctx.root, names)
+      activeServerNames.set(ctx[Context.root], names)
     }
     if (names.has(config.serverName)) {
       throw new Error(

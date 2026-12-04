@@ -6,6 +6,7 @@ import ToolRuntime from '@dsh-cc/tools'
 import * as ToolStructuredOutput from '@dsh-cc/tool-structured-output'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const BUGS_SCHEMA = {
   type: 'object',
@@ -17,6 +18,7 @@ const BUGS_SCHEMA = {
 /** Mount the vendored ToolRuntime swap + the structured-output bundle row. */
 async function mountTool(config?: Record<string, unknown>): Promise<{ ctx: Context; dispose: () => Promise<void> }> {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

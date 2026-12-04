@@ -71,7 +71,7 @@ async function harness(face: Partial<GrantFace> = {}): Promise<{ ctx: Context; a
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const grants: GrantFace = {
     propose: vi.fn(async () => grant()),
@@ -177,7 +177,7 @@ describe('/permissions grant | grants | revoke (§3.3)', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     ctx.reflect.provide('permissionRules', {
       ruleSet: { allow: [], deny: [], ask: [], bypassImmune: [] },

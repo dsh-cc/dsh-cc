@@ -6,6 +6,7 @@
  * the dispatch-time sandbox refusal, old-git lock tolerance, and the
  * clean→remove vs dirty→keep end cleanup (with the remove-notify line).
  */
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -132,6 +133,7 @@ async function mount(opts: { parentCwdInSubdir?: boolean; definitionBody?: strin
   const parentCwd = opts.parentCwdInSubdir === true ? join(ws, 'packages', 'app') : ws
 
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

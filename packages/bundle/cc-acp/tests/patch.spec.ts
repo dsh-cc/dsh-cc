@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import yaml from 'js-yaml'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { describe, expect, it } from 'vitest'
 
 type Row = { id?: string, name?: string, disabled?: boolean, insert?: Row[] }
 
-const rows = yaml.load(readFileSync(fileURLToPath(new URL('../cordis.patch.yml', import.meta.url)), 'utf8')) as Row[]
+const rows = parseEntryYaml(readFileSync(fileURLToPath(new URL('../cordis.patch.yml', import.meta.url)), 'utf8')) as Row[]
 
 describe('cc-acp bundle patch', () => {
   it('disables only the two acp-owned rows', () => {

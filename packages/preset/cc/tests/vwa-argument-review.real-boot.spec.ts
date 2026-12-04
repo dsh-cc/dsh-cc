@@ -12,7 +12,6 @@
  * ONLY at the provider boundary) → vwa-evidence's delivery provider sees the
  * completed review run for the bound artifact.
  */
-import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -22,21 +21,16 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { leakedServices } from '@deepseek-ai/dsh-agent-preset-registry'
 import { Context } from '@deepseek-ai/cordis'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import LlmRuntime, { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime from '@dsh-cc/tools'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import * as VwaEvidence from '@dsh-cc/vwa-evidence'
 import * as VwaArgument from '@dsh-cc/vwa-argument'
 
-const req = createRequire(import.meta.url)
-const includePkg = req.resolve('@deepseek-ai/cordis-plugin-include/package.json')
-const yaml = createRequire(includePkg)('js-yaml') as typeof import('js-yaml')
-const vwaRows = yaml.load(readFileSync(new URL('../agent.vwa.cordis.yml', import.meta.url), 'utf8'), {
-  schema: entryListSchema,
-}) as any[]
+const vwaRows = parseEntryYaml(readFileSync(new URL('../agent.vwa.cordis.yml', import.meta.url), 'utf8')) as any[]
 
 const PLUGINS: Record<string, unknown> = { '@dsh-cc/vwa-evidence': VwaEvidence, '@dsh-cc/vwa-argument': VwaArgument }
 const PROVIDER = 'fake-provider'

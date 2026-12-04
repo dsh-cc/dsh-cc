@@ -2,9 +2,12 @@ name: Formal design
 
 on:
   pull_request:
-    branches: [main]
+    # alpha channel line: an alpha-based PR is gated against the alpha pin
+    # (docs/dev.md §Branch lines), mirroring presubmit.yml. Without this the
+    # Lean/TLA+ gates never see channel-line adaptation work.
+    branches: [main, alpha]
   push:
-    branches: [main]
+    branches: [main, alpha]
 
 permissions:
   contents: read
@@ -15,7 +18,7 @@ env:
   # here silently tests against a different harness line and forks the pnpm
   # store cache key. publish.yml derives its pin from presubmit.yml; this
   # workflow is the one place the value is duplicated by hand.
-  DSH_HARNESS_REF: 9c2670d3bce5275e0d1610272958121af87787bb # 0.2.2-rc.5 release commit (keep equal to presubmit.yml)
+  DSH_HARNESS_REF: 841f76d3c51966375ebed9b25512ebce4ac02079 # 0.2.3-alpha.3 release commit (keep equal to presubmit.yml)
 
 defaults:
   run:

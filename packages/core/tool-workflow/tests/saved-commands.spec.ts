@@ -26,6 +26,7 @@ import { savedWorkflowDirs } from '../src/launch.ts'
 import * as toolWorkflow from '../src/index.ts'
 import { WorkflowEngine } from '@deepseek-ai/dsh-workflow'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 /** Placeholder engine so the tool plugin's `workflowEngine` inject resolves (cordis lazily defers an unsatisfied plugin). */
 class DummyEngine extends WorkflowEngine {
@@ -312,6 +313,7 @@ describe('apply wiring (index.ts)', () => {
 
   it('registers the prompt section carrying the next-session /<name> clause', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntimeCC)
     // Upstream split execution into pluggable executors: a composition that
@@ -326,6 +328,7 @@ describe('apply wiring (index.ts)', () => {
 
   it('apply with no commands seam still mounts the tool (skip, no throw)', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntimeCC)
     // Upstream split execution into pluggable executors: a composition that

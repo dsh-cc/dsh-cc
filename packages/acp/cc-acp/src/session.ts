@@ -27,6 +27,7 @@ import { type Session, type SessionEvent, type SessionId, type TurnEndReason } f
 import { AcpContentError, admitAcpPrompt } from './content.ts'
 import { turnEndToStopReason } from './codec.ts'
 import { mountAcpMcpServers } from './mcp.ts'
+import type {} from '@deepseek-ai/dsh-fs'
 import { AcpModelControl, installModelControl } from './model-control.ts'
 import { assistantUpdates, toolCallUpdate, toolResultUpdate } from './updates.ts'
 
@@ -140,10 +141,13 @@ export class AcpSession {
    * @returns the fully composed per-session module.
    */
   static async create(ctx: Context, options: CreateAcpSessionOptions): Promise<AcpSession> {
+    // The header records the canonical spelling of the workspace; see SessionHeader.cwd.
+    const fs = ctx.get('fs')
+    const cwd = fs === undefined ? options.cwd : fs.processPath(await fs.resolve(options.cwd, { signal: options.signal }))
     const handle = await ctx.agents.create({
       sessionId: options.sessionId,
       // §5.2: the frozen create header records the composed preset identity.
-      meta: { cwd: options.cwd, agentPreset: options.presetId },
+      meta: { cwd, agentPreset: options.presetId },
       agentOptions: options.agentOptions,
       signal: options.signal,
       setup: agentCtx => composeAgent(agentCtx, options),

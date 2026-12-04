@@ -112,26 +112,17 @@ const TYPESCRIPT_FLAVOR: RunCodeFlavor = {
   codeDescription: 'The program: the body of an async TypeScript function.',
 }
 
-/**
- * The Python flavor: the body of an async function, top-level `await` and
- * `return`, answer via `print` and/or the returned value.
+/** Languages Code Mode ships a presentation for (schema flavor + SDK renderer).
+ *
+ * Python was removed with the harness's typescript-only PTC decision
+ * (0.2.3-alpha.3): no runtime backs it and no renderer exists upstream. A
+ * runtime reporting `python` (or any unknown language) is rejected loudly at
+ * `requirePtcRuntime` / `resolveFlavor`.
  */
-const PYTHON_FLAVOR: RunCodeFlavor = {
-  description:
-    'Execute a Python program against the available tools. Takes two required '
-    + 'arguments: `code`, the BODY of an async function (top-level `await` and `return` '
-    + 'work), and `description`, a short summary of what the program does. Call tools as '
-    + '`await tools.name(args)` per the declarations in the system prompt. Answer '
-    + 'with `print(...)` and/or `return <value>` — only that comes back, so curate it.',
-  codeDescription: 'The program: the body of an async Python function.',
-}
-
-/** Languages Code Mode ships a presentation for (schema flavor + SDK renderer). */
-export type CodeSdkLanguage = 'typescript' | 'python'
+export type CodeSdkLanguage = 'typescript'
 
 const RUN_CODE_FLAVORS: Record<string, RunCodeFlavor> = {
   typescript: TYPESCRIPT_FLAVOR,
-  python: PYTHON_FLAVOR,
 } satisfies Record<CodeSdkLanguage, RunCodeFlavor>
 
 /**
@@ -313,7 +304,16 @@ export class CodeRunFailedError extends HarnessError {
 }
 
 /** Canonical value returned by the outer Code Mode transport. */
-type RunCodeOutput = { logs: string[]; result?: JsonValue; sandbox?: PtcRunSandbox }
+type RunCodeOutput = { logs: string[]; result?: JsonValue; sandbox?: PtcRunSandbox; outputTruncated?: boolean }
+
+/**
+ * Extract the text fragments from a harness run result. Fragments retain their
+ * emitted line breaks and must be concatenated WITHOUT separators (the
+ * upstream contract); image blocks are deliberately skipped — this tool's
+ * result shape has always been text-only.
+ */
+const logsOf = (result: PtcRunResult): string[] =>
+  result.output.flatMap(block => block.type === 'text' ? [block.text] : [])
 
 /**
  * Resolve the program's working directory from the Session's directory state.
@@ -385,6 +385,7 @@ export function createRunCodeTool(
         properties: {
           logs: { type: 'array', required: true, items: { type: 'string' } },
           result: { type: 'json' },
+          outputTruncated: { type: 'boolean' },
           sandbox: {
             type: 'object',
             additionalProperties: false,
@@ -398,8 +399,9 @@ export function createRunCodeTool(
       },
       render: (_args, value) => {
         const rendered = value.result === undefined ? '' : renderValue(value.result)
-        const parts = [value.logs.join('\n'), rendered].filter(part => part.length > 0)
+        const parts = [value.logs.join(''), rendered].filter(part => part.length > 0)
         // Surface file-sandbox outcomes on the curated result so the model can react to a denial.
+        if (value.outputTruncated) parts.push('Program completed. Output was truncated; read current state for missing information without repeating completed actions.')
         if (value.sandbox?.enforcement === 'partial') parts.push('File sandbox enforcement is partial on this host.')
         if (value.sandbox?.denied) parts.push(`The ${value.sandbox.mode} file sandbox denied an operation.${escalationGuidance(peekRuntime())}`)
         return [{ type: 'text', text: parts.length > 0 ? parts.join('\n') : '(run_code completed with no output)' }]
@@ -711,15 +713,18 @@ export function createRunCodeTool(
         }
 
         if (result.error) {
-          const logsText = result.logs.length > 0 ? `\nCaptured output:\n${result.logs.join('\n')}` : ''
+          const logs = logsOf(result)
+          const logsText = logs.length > 0 ? `\nCaptured output:\n${logs.join('')}` : ''
+          const truncationText = result.outputTruncated ? '\nOutput was truncated.' : ''
           const sandboxText = result.sandbox === undefined ? ''
             : `\nFile sandbox: ${result.sandbox.mode}${result.sandbox.enforcement === undefined ? '' : `; enforcement: ${result.sandbox.enforcement}`}${result.sandbox.denied ? '; operation denied' : ''}.`
-          throw new CodeRunFailedError(`code run failed (${result.error.kind}): ${result.error.message}${logsText}${sandboxText}${result.sandbox?.denied ? escalationGuidance(runtime) : ''}`)
+          throw new CodeRunFailedError(`code run failed (${result.error.kind}): ${result.error.message}${logsText}${truncationText}${sandboxText}${result.sandbox?.denied ? escalationGuidance(runtime) : ''}`)
         }
         return {
-          logs: result.logs,
+          logs: logsOf(result),
           ...result.sandbox === undefined ? {} : { sandbox: result.sandbox },
           ...result.value !== undefined ? { result: result.value } : {},
+          ...result.outputTruncated ? { outputTruncated: true } : {},
         }
       } finally {
         callSignal.removeEventListener('abort', onOuterAbort)
@@ -875,7 +880,7 @@ export class CcToolExecutor implements ToolExecutor {
 }
 
 export { RUN_CODE_NAME, CODE_DISPATCH_EVENT, CODE_DISPATCH_START_EVENT }
-export { jsonSchemaToPy, jsonSchemaToTs, renderToolsSdk, renderToolsSdkPy } from './ptc-renderers.ts'
+export { jsonSchemaToTs, renderToolsSdk } from './ptc-renderers.ts'
 export type { ToolSdkSchema }
 
 /** Cordis plugin name. */

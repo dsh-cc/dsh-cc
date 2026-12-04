@@ -17,7 +17,7 @@
 4. **Code Mode 分发遥测**——`types` 模块承载 `tool/code-dispatch-start` / `tool/code-dispatch` 会话事件，并在模块加载时把两者注册进已知事件集合；`events` 模块声明实时的 `tools/code-dispatch-log` waterfall，结算事件携带分发 `meta` 写入。
 5. **程序工作目录**——`run_code` 通过 `ctx.workingDirectory` 解析工作目录。
 6. **Schema 方言容错**——接受 `$schema` 方言注解，值校验器抽取到独立模块并由 `json-schema` 重新导出。
-7. **呈现模式**——fork 的 `ToolExecutor` 插件（`cc-executor`，导出为 `@dsh-cc/tools/executor`）在共享批量流水线上实现 `native` / `code` / `both`，承载 `run_code` 传输与 SDK／协议 section；`both` 不声明「只能调用 run_code」的规则，因为它的原生调用确实会执行。SDK 渲染器本体经 `src/ptc-renderers.ts` 在运行时从上游 `@deepseek-ai/dsh-tool-executor-ptc` 导入（宽化动态导入——静态导入为何结构性不可行见该文件头注），配两个 fork 自有件：`src/sdk-schema.ts`（`ToolSdkSchema` 声明，同因）与渲染边界上的 `$schema` 注解剥除（delta 6 的容差在 SDK 路径上的延续，让 MCP schema 全量渲染）。TS 指令文案跟随 `runtime.programFormat`（切换 PR 的 delta c）；Python 渲染器上游无 format 参数。一个刻意的残留分叉：`run_code` 传输的 flavor 文案保持 function-body，而 SDK section 跟随运行时 format——上游本身就是这个并存，传输 schema 归运行时定义。
+7. **呈现模式**——fork 的 `ToolExecutor` 插件（`cc-executor`，导出为 `@dsh-cc/tools/executor`）在共享批量流水线上实现 `native` / `code` / `both`，承载 `run_code` 传输与 SDK／协议 section；`both` 不声明「只能调用 run_code」的规则，因为它的原生调用确实会执行。SDK 渲染器本体经 `src/ptc-renderers.ts` 在运行时从上游 `@deepseek-ai/dsh-tool-registry-ptc` 导入（宽化动态导入——静态导入为何结构性不可行见该文件头注），配两个 fork 自有件：`src/sdk-schema.ts`（`ToolSdkSchema` 声明，同因）与渲染边界上的 `$schema` 注解剥除（delta 6 的容差在 SDK 路径上的延续，让 MCP schema 全量渲染）。TS 指令文案跟随 `runtime.programFormat`（切换 PR 的 delta c）。一个刻意的残留分叉：`run_code` 传输的 flavor 文案保持 function-body，而 SDK section 跟随运行时 format——上游本身就是这个并存，传输 schema 归运行时定义。
 8. **注册 tripwire**——扁平参数规格在测试模式下硬失败、在生产环境告警，即工具 schema 门禁的 CI 分支。
 9. **审批接缝拒绝文案**——`pipeline` 中的 ask 原因清洗与环境／权限指引尾句，每次 harness 版本升级都要保留。
 10. **MCP 执行器元数据**——`ToolDefinition` 携带 MCP bridge 打标的登记身份（`mcp: { server, rawName }`）与服务端 `tools/list` 注解（`annotations.readOnlyHint`），与 `timeoutMs` 同属执行器元数据：永不对模型可见（`projectToolSchema` 只放行 name/description/parameters），并被权限引擎的确定性 MCP 工具分类消费（服务端身份绝不通过解析公开工具名回推）。
@@ -39,7 +39,7 @@ executor:
   mode: native   # native (default) | code | both
 ```
 
-`native` 以函数定义的形式描述可见工具。`code` 只描述保留的 `run_code` 传输、生成 `tools:sdk` 段，并声明「只有 `run_code` 可被直接调用」的 `tools:code-only` 规则——执行器强制执行该规则：模型直接调用其他任何工具时，会在策略运行前将其解析为 `UNKNOWN_TOOL`；`both` 描述两种形式且不声明该规则，因为其中的原生调用确实可以执行。非原生模式要求所加载 `ctx.ptcRuntime` 的 `language` 有已注册的 SDK 渲染器。本 fork 在 `cc-executor.ts` 里自带 TypeScript 与 Python 两个渲染器；`@deepseek-ai/dsh-ptc-runtime-node` 是 `ctx.ptcRuntime` 的一种提供方，渲染器本身由本包提供。没有渲染器的运行时语言会导致提示词组装明确失败；如果 `systemPrompt.toolOrder` 条目指向当前模式未贡献的工具，系统会拒绝组装提示词。`system-prompt/assemble` 监听器可以替换执行器的各个 section；它返回的 section 具有权威性，因此该监听器负责保留可用的 Code Mode 协议。
+`native` 以函数定义的形式描述可见工具。`code` 只描述保留的 `run_code` 传输、生成 `tools:sdk` 段，并声明「只有 `run_code` 可被直接调用」的 `tools:code-only` 规则——执行器强制执行该规则：模型直接调用其他任何工具时，会在策略运行前将其解析为 `UNKNOWN_TOOL`；`both` 描述两种形式且不声明该规则，因为其中的原生调用确实可以执行。非原生模式要求所加载 `ctx.ptcRuntime` 的 `language` 有已注册的 SDK 渲染器。本 fork 在 `cc-executor.ts` 里自带 TypeScript 渲染器；`@deepseek-ai/dsh-ptc-runtime-node` 是 `ctx.ptcRuntime` 的一种提供方，渲染器本身由本包提供。没有渲染器的运行时语言会导致提示词组装明确失败；如果 `systemPrompt.toolOrder` 条目指向当前模式未贡献的工具，系统会拒绝组装提示词。`system-prompt/assemble` 监听器可以替换执行器的各个 section；它返回的 section 具有权威性，因此该监听器负责保留可用的 Code Mode 协议。
 
 ### 公开 API
 
@@ -153,14 +153,14 @@ ctx.tools.register(defineTool({
 
 ### Code Mode
 
-在 `code` 或 `both` 模式下，注册表为当前作用域公开保留的 `run_code` 传输和按所加载运行时语言生成的确定性 SDK——注册表按 `ctx.ptcRuntime.language` 选择渲染器（`typescript` → 下方的 TypeScript SDK，`python` → Python SDK）。只有程序的外层日志与返回值会重新进入模型上下文。SDK 为每个可见工具声明精确的参数与规范输出类型（TypeScript 为 `ToolArgsMap`/`ToolOutputMap`，Python 为具名 `TypedDict`），每个绑定都会解析为该工具的规范 JSON 值。每个无损 JSON 绑定调用都会在原生调度约定下重新进入完整工具流水线（并发安全的调用最多可重叠 `maxParallelSubCalls` 个；独占调用单独运行并构成排序屏障），并在日志中与外层调用建立关联。拒绝及其他失败结果会以程序实际可见的 `ToolCallError` 形式拒绝，且只携带 `toolName` 和 `message`；Native 内容和内部错误码留在 Code 约定之外。普通副作用不会回滚，子调用的 `additionalContexts` 会通过父结果延迟，以保持调用／结果相邻。运行结算会中止并排空尚未完成的绑定；运行时失败以 `CodeRunFailedError` 形式出现。
+在 `code` 或 `both` 模式下，注册表为当前作用域公开保留的 `run_code` 传输和按所加载运行时语言生成的确定性 SDK——注册表按 `ctx.ptcRuntime.language` 选择渲染器（`typescript` → 下方的 TypeScript SDK；harness 已随其 typescript-only 决策移除 Python PTC 面，其他语言在组装时被拒绝）。只有程序的外层日志与返回值会重新进入模型上下文。SDK 为每个可见工具声明精确的参数与规范输出类型（TypeScript 为 `ToolArgsMap`/`ToolOutputMap`），每个绑定都会解析为该工具的规范 JSON 值。每个无损 JSON 绑定调用都会在原生调度约定下重新进入完整工具流水线（并发安全的调用最多可重叠 `maxParallelSubCalls` 个；独占调用单独运行并构成排序屏障），并在日志中与外层调用建立关联。拒绝及其他失败结果会以程序实际可见的 `ToolCallError` 形式拒绝，且只携带 `toolName` 和 `message`；Native 内容和内部错误码留在 Code 约定之外。普通副作用不会回滚，子调用的 `additionalContexts` 会通过父结果延迟，以保持调用／结果相邻。运行结算会中止并排空尚未完成的绑定；运行时失败以 `CodeRunFailedError` 形式出现。
 
 在 `code`（而非 `both`）下，该传输同时也是模型唯一可用的入口：模型直呼其他任何可见工具名，都会在创建执行时、早于 `tools/pre-execute`、审批 `ask` 和 guards 解析为 `UNKNOWN_TOOL`，因此没有任何一方会观察或批准一个注定失败的调用。拒绝信息会给出正确路径（`only \`run_code\` is callable directly — call \`<name>\` from inside a \`run_code\` program instead`），因为同一份提示词刚刚声明过那个工具，只说 `unknown tool` 会被读成部署损坏。SDK 子分发携带外层执行的 `parent` token，不受此限制，因此程序保留 SDK 声明的全部绑定。
 
-- **SDK 段**（`tools:sdk`，顺序 150）：一个在组装时求值的提示词段，每次组装都会重新生成与所加载运行时语言相符的 SDK 文本。TypeScript 形态会生成 `JsonValue`、精确的 `ToolArgsMap` / `ToolOutputMap`、`ToolName`、`ToolCallError` 声明，以及映射调用作用域最终可见工具的 `tools` 命名空间（特殊名称使用带引号的键），并附带固定的使用说明；Python 形态（`ctx.ptcRuntime.language === 'python'`）发出等价的具名 `TypedDict` 与一个带相同用法说明的 `tools` 对象。其输出具有确定性：工具按字典序排列；工具集合不变时，文本逐字节相同（有利于前缀 cache）。两个代码生成器都已导出，且绝不会在提示词组装期间抛出：`jsonSchemaToTs` 处理统一 schema 的每种构造并将不受支持的原始构造降级为 `unknown`；`jsonSchemaToPy` 同理，降级为 `Any`（当某字段名不是合法的 `TypedDict` 属性时，或在 SDK 渲染之外被调用时——`TypedDict` 声明所需的命名上下文由该渲染提供——整个对象降级为 `dict[str, Any]`）。
+- **SDK 段**（`tools:sdk`，顺序 150）：一个在组装时求值的提示词段，每次组装都会重新生成与所加载运行时语言相符的 SDK 文本。它会生成 `JsonValue`、精确的 `ToolArgsMap` / `ToolOutputMap`、`ToolName`、`ToolCallError` 声明，以及映射调用作用域最终可见工具的 `tools` 命名空间（特殊名称使用带引号的键），并附带固定的使用说明。其输出具有确定性：工具按字典序排列；工具集合不变时，文本逐字节相同（有利于前缀 cache）。代码生成器已导出，且绝不会在提示词组装期间抛出：`jsonSchemaToTs` 处理统一 schema 的每种构造并将不受支持的原始构造降级为 `unknown`。
 - **分发桥接层**（`run_code` 的 execute）：每个绑定调用都会在分发前快照为无损 JSON（`undefined`、`BigInt`、循环、稀疏数组、`-0` 和特殊对象会使该次调用被拒绝），经由每次运行独有、复用原生并发约定的池调度——调用严格按提交顺序启动，连续的 `isConcurrencySafe` 调用最多可重叠经校验的 `maxParallelSubCalls` 配置个（默认 10；设为 `1` 即恢复串行分发），被分类为独占的调用先排空池、单独运行并阻挡其后的调用——以外层执行的不透明 token 作为 `parent`，并经过完整的 pre-execute → guards → execute → post-execute → result 流水线。成功会返回策略处理后的最终规范值；失败以一条消息到达 worker，并成为 `ToolCallError(toolName, message)`。每个已启动的子调用在进入流水线时记录一条 `tool/code-dispatch-start` 事件（确定性 id `<parent>:code:<n>`，按提交顺序编号），并以一条携带完整模型可见 `content`/`isError` 结果的 `tool/code-dispatch` 事件完结（采用 `tool/result` 词汇，因此 UI 会沿原生路径呈现子调用——这对事件的 `time` 字段承载每个子调用的计时）；因 run 结算而被放弃的排队调用两者都不记录。`deriveMessages()` 既不公开这两个事件，也不持久化规范值。token 关联使按提交语义工作的观察器可以延后提交内部调用的成功结果，直到最终 `run_code` 结果确定，而无需暴露进行中的外层执行；普通工具副作用不会回滚。每个子调用的 `additionalContexts` 条目都会按分发顺序通过外层 `ToolRunContext` 延迟；循环只在父级 `run_code` 结果之后追加这些上下文，从而保持相邻关系，并且即使程序后来失败，也会保留各自的来源／元数据。
 - **结算纪律**：桥接层拥有一个运行作用域的中止机制；该中止会跟随传入的外层信号，并在运行因任何原因结算时触发，因此预算耗尽会中止正在运行的子工具，而不会将其遗留。桥接层随后会在返回之前排空队列，使每个 `tool/code-dispatch` 都落在仍打开的轮次内。失败的运行会抛出 `CodeRunFailedError`（`code: 'CODE_RUN_FAILED'`，message = 失败类型 + 已捕获日志），流水线会将其转换为模型可据以自我修正的结构化 `isError`。
-- **结果大小**：中间绑定值会完整传入 worker 进程，且没有逐绑定字节上限。`run_code` 返回规范的 `{ logs: string[], sandbox?, result?: JsonValue }`；字符串原样呈现，其他所有存在的 JSON 根都通过栈安全的美化 JSON 遍历呈现，总缩进最多为 10 个字符（更深的子树保持紧凑），`null` 保持显式，而缺少 `result` 表示程序返回 `undefined`。worker 可配置的 `maxOutputBytes`（默认 64 MiB）只应用于组合序列化后的外层日志数组、完成值或失败消息载荷；固定的结果封装语法和呈现空白不计入该上限。无效和超限的完成会明确失败，只有这个外层结果可以按常规 spill 机制处理。
+- **结果大小**：中间绑定值会完整传入 worker 进程，且没有逐绑定字节上限。`run_code` 返回规范的 `{ logs: string[], sandbox?, result?: JsonValue, outputTruncated? }`；字符串原样呈现，其他所有存在的 JSON 根都通过栈安全的美化 JSON 遍历呈现，总缩进最多为 10 个字符（更深的子树保持紧凑），`null` 保持显式，而缺少 `result` 表示程序返回 `undefined`。worker 可配置的 `maxOutputBytes`（默认 64 MiB）只应用于组合序列化后的外层日志数组、完成值或失败消息载荷；固定的结果封装语法和呈现空白不计入该上限。无效和超限的完成会明确失败，只有这个外层结果可以按常规 spill 机制处理。
 
 ### 并行执行
 
@@ -186,7 +186,7 @@ agent loop 将连续的 `parallel` 调用归入有界滚动池，并把每个 `e
 
 #### 模型看到的内容
 
-Code Mode 会公开生成的 `run_code` schema、下方 SDK 说明，以及按所加载运行时语言生成的精确 SDK 块（TypeScript 的 `declare const tools` 块，或 Python 的 `tools` 声明）。`both` 会同时公开普通 schema 与此 Code Mode API。在 `code` 下，提示词还会带上 `tools:code-only` 规则，其顺序排在逐工具指导段之前，让模型先读到「可以调用哪些工具」再读「每个工具做什么」；`both` 下它渲染为空。说明与 SDK 块随所加载运行时的语言切换；下方展示 TypeScript 版本，Python 版本（用于任何报告 `language: 'python'` 的运行时）以 Python 语法提供相同操作和类型（`await tools.name(args)`、特殊名称用下标访问、`print(...)` 与顶层 `return`）。
+Code Mode 会公开生成的 `run_code` schema、下方 SDK 说明，以及按所加载运行时语言生成的精确 SDK 块（TypeScript 的 `declare const tools` 块）。`both` 会同时公开普通 schema 与此 Code Mode API。在 `code` 下，提示词还会带上 `tools:code-only` 规则，其顺序排在逐工具指导段之前，让模型先读到「可以调用哪些工具」再读「每个工具做什么」；`both` 下它渲染为空。说明与 SDK 块随所加载运行时的语言切换；下方展示 TypeScript 版本。
 
 ##### Code Mode SDK 说明
 
@@ -231,6 +231,6 @@ The available tools:
 - **`tools/pre-execute` 有意不允许改写 `exec.arguments`**：否则日志记录和呈现的参数会与实际运行内容失去同步。
 - **调用方定义的 subagent 与工作流结构化输出仍要求对象根**：这是消费方层面的守卫；共享 schema 词汇和工具输出支持任意 JSON 根。
 - **定义中的 `timeoutMs` 仅作声明之用**：注册表绝不会强制执行截止时间；要强制执行，必须使用 `@deepseek-ai/dsh-tool-call-timeout-policy` 包装层。
-- **Code Mode 的 SDK 语言由当前加载的运行时决定，且呈现方式按 agent 而非按工具**：`mode: code`/`both` 会拒绝组装提示词，除非 `ctx.ptcRuntime.language` 有已注册的 SDK 渲染器（TypeScript 或 Python）；作用域限制与遮蔽会选择每个 agent 的可见绑定，但在同一个 agent 内不能让一个工具仅使用 Native，而另一个仅使用 Code。
+- **Code Mode 的 SDK 语言由当前加载的运行时决定，且呈现方式按 agent 而非按工具**：`mode: code`/`both` 会拒绝组装提示词，除非 `ctx.ptcRuntime.language` 有已注册的 SDK 渲染器（TypeScript）；作用域限制与遮蔽会选择每个 agent 的可见绑定，但在同一个 agent 内不能让一个工具仅使用 Native，而另一个仅使用 Code。
 - **Code Mode 中间值只存在于执行局部，且没有字节上限**：这些规范的类型化值无法从会话回放重建，并可能耗尽进程或 worker 内存；只有外层 `run_code` 输出受 worker 可配置的硬上限约束。每个子调用的持久日志副本则确实有上限：`tools/code-dispatch-log` waterfall 允许 spill 策略把过大的 `tool/code-dispatch` 内容替换为预览加定位符。
 - **每次运行都会获得全新的 `run_code` 状态**：MVP 不采用持久 REPL 风格内核（跨调用状态不会出现在日志中）。

@@ -274,7 +274,7 @@ describe('Task dispatch of the real dsh-cc-agents plugin (mounted from the repo)
     // Unmount: the providers' own disposers drop the entries, and with the
     // registry empty the root slot itself is cleared (no dead registry).
     first.dispose()
-    expect((ctx as unknown as { root: Context }).root.get('ccPluginAgents', false)).toBeUndefined()
+    expect(ctx[Context.root].get('ccPluginAgents', false)).toBeUndefined()
     // A remount re-provides from the cleared (stale) slot, entries and all.
     const second = await mountCcPlugin(ctx, { root: REAL_PLUGIN_DIR })
     const republished = ctx.get('ccPluginAgents') as CcPluginAgentsService | undefined
@@ -285,7 +285,7 @@ describe('Task dispatch of the real dsh-cc-agents plugin (mounted from the repo)
       'dsh-cc-agents:marathon',
     ])
     second.dispose()
-    expect((ctx as unknown as { root: Context }).root.get('ccPluginAgents', false)).toBeUndefined()
+    expect(ctx[Context.root].get('ccPluginAgents', false)).toBeUndefined()
   })
 
   it('two coexisting plugin mounts share one registry; each unmount removes only its own entries', async () => {
@@ -308,7 +308,7 @@ describe('Task dispatch of the real dsh-cc-agents plugin (mounted from the repo)
     expect([...service.knownIds()]).toEqual(['plug-b:beta'])
     expect(ctx.get('ccPluginAgents')).toBeDefined()
     b.dispose()
-    expect((ctx as unknown as { root: Context }).root.get('ccPluginAgents', false)).toBeUndefined()
+    expect(ctx[Context.root].get('ccPluginAgents', false)).toBeUndefined()
   })
 
   it('dispatches dsh-cc-agents:critic foreground: collected text returns (persona travels via composition)', async () => {

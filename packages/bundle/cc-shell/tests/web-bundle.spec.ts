@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime from '@dsh-cc/tools'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import * as ToolWeb from '@deepseek-ai/dsh-tool-web'
 import * as WebFetchHttp from '@deepseek-ai/dsh-web-fetch-http'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import { AgentRegistry } from '@deepseek-ai/dsh-agent'
 
 function toolNames(ctx: Context): string[] {
   return ctx.tools.schemas().map(s => s.name)
@@ -14,11 +16,13 @@ function toolNames(ctx: Context): string[] {
 /** The dsh-web seam + a real HTTP(S) fetch provider, as the cc-shell bundle rows wire it. */
 async function mountWebSeam(): Promise<{ ctx: Context; dispose: () => Promise<void> }> {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
   // assembles tools must select one (the fork executor's native mode).
   await ctx.plugin(CcToolExecutor)
+  await ctx.plugin(AgentRegistry)
   await ctx.plugin(WebRuntime)
   await ctx.plugin(WebFetchHttp, {
     timeoutMs: 20000,

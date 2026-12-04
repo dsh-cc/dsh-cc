@@ -1,3 +1,4 @@
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import {
   mkdtempSync,
   readFileSync,
@@ -43,6 +44,7 @@ async function mountNotebookEdit(): Promise<{ ctx: Context; dir: string; dispose
   const dir = mkdtempSync(join(tmpdir(), 'dsh-cc-nb-bundle-'))
   dirs.push(dir)
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
