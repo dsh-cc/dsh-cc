@@ -1087,6 +1087,18 @@ const DRIFT_ALLOWANCE: Record<string, string> = {
   // rc.5: upstream's standard preset mounts @deepseek-ai/dsh-tool-office; CC
   // deliberately does not — there is no office tool surface in the CC factorization.
   'tool-office': 'CC has no office tool surface',
+  // alpha.3 made `applyPatch` flag-only (no schema default) and resolves it as
+  // `applyPatch ?? config.edit` with `edit` defaulting true. Falling back to
+  // that default would add `apply_patch` to the CC catalog — a user-visible
+  // surface change — so CC keeps pinning `applyPatch: false` as a deliberate
+  // product choice (design 2026-12-03-alpha-harness-adaptation §W12B-1).
+  'tool-fs': 'deliberate CC product choice: applyPatch stays false in this preset',
+  // alpha.3 additions to the upstream standard preset that CC keeps out:
+  // dsh-cc maintains its own cc-plugin-loader, so the cordis plugin-authoring
+  // tool surface has no CC parity, and the document tool sits outside the CC
+  // tool scope (design 2026-12-03-alpha-harness-adaptation §W12B-2/3).
+  'tool-cordis': 'upstream-only surface (cc-plugin-loader replaces it)',
+  'tool-document': 'upstream-only surface outside the CC tool scope',
   // rc.5: upstream's skill-filesystem row gained a customSkillDirs !!js config
   // resolving the agent-preset skills dir; CC owns its skill mounts, so the
   // upstream row config deliberately diverges here.

@@ -261,9 +261,12 @@ describe('resume pin capture — effective tuple equivalence (§4.3)', () => {
         // The harness spread: parent options conditionally, then the child
         // request (toAgentOptions drops undefined fields) on top. The fake
         // parent exposes a session whose requestHeader is unset, matching a
-        // parent with no in-flight request config.
+        // parent with no in-flight request config, and — per the alpha.3
+        // contract (harness child-agent.ts:67-78) — carries its route on
+        // `model.current()`, which `parentAgentOptionsForDelegation` reads
+        // instead of the now-stripped `parent.options` route fields.
         const harness = resolveChildAgentOptions(
-          { options: parent, session: { requestHeader: () => undefined }, model: { current: () => undefined } } as never,
+          { options: parent, session: { requestHeader: () => undefined }, model: { current: () => parent } } as never,
           toAgentOptions(route) as never,
           0,
         )
@@ -288,8 +291,8 @@ describe('resume pin capture — spawn-failure tombstone (§4.5 step 4)', () => 
 })
 
 describe('resume pin capture — degraded preflight (§4.3)', () => {
-  it('writes an explicit-fields-only pin with complete:false, warns, and the spawn still succeeds', async () => {
-    const { ctx, parent, store, warns } = await setup(
+  it('writes an explicit-fields-only pin with complete:false and warns before the spawn is refused', async () => {
+    const { ctx, parent, warns, pinsRoot } = await setup(
       [textResponse('working')],
       {
         routes: { sonnet: { provider: 'ghost', model: 'ghost-model' } },
@@ -297,22 +300,32 @@ describe('resume pin capture — degraded preflight (§4.3)', () => {
         defaultMaxTokens: 2048,
       },
     )
-    // The 'ghost' provider is unmounted at preflight; an agent/request
-    // middleware supplies the real route at request time (harness
-    // agent-loop agent.ts:457), so the spawn succeeds anyway.
-    ctx.on('agent/request', async (_payload, next) => {
-      const resolved = await next()
-      return { ...resolved, provider: 'mock', model: 'mock' }
-    })
-
-    const agentId = await startBackground(ctx, parent, { subagent_type: 'researcher' })
-    expect(store.read(agentId)).toMatchObject({
+    // Harness 0.2.3-alpha.3 validates an explicitly-passed route at spawn time
+    // (subagent manager.ts:368-374 -> validateModelSelection -> llm
+    // resolveCallConfig -> registration('ghost') -> NO_ADAPTER), before the
+    // child agent exists. So the 'ghost' provider can no longer be rescued by a
+    // request-time `agent/request` rewrite: the harness refuses the spawn.
+    //
+    // The CC capture contract (§4.3/H6) is unchanged: the preflight degrades to
+    // an explicit-fields-only pin with complete:false, warns, and never blocks
+    // the spawn on its own account. That pin is then tombstoned with the failed
+    // activation (§4.5 step 4) so nothing orphaned survives under the pins root.
+    // Capture what the degraded path actually wrote: the plugin builds its own
+    // PinStore over `pinsRoot`, so spy the prototype to observe the pin before
+    // the failed activation tombstones it.
+    const written = vi.spyOn(PinStore.prototype, 'write')
+    await expect(
+      startBackground(ctx, parent, { subagent_type: 'researcher' }),
+    ).rejects.toThrow(/no adapter registered for provider "ghost"/)
+    expect(warns.some(message => message.includes('resume pin degraded'))).toBe(true)
+    expect(written).toHaveBeenCalledTimes(1)
+    expect(written.mock.calls[0]![0]).toMatchObject({
       definition: { kind: 'named', agentType: 'researcher' },
       modelSelector: { raw: 'sonnet', via: 'alias' },
       effective: { provider: 'ghost', model: 'ghost-model', reasoningEffort: null, maxTokens: null, complete: false },
-      resume: { state: 'ok' },
     })
-    expect(warns.some(message => message.includes('resume pin degraded'))).toBe(true)
+    written.mockRestore()
+    expect(readdirSync(pinsRoot).filter(name => name.endsWith('.json'))).toEqual([])
   }, 20_000)
 })
 

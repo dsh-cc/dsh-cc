@@ -159,6 +159,8 @@ export function registerTaskTool(
      */
     restrictableNames?(scope?: unknown): ReadonlySet<string>
     definitions?(scope?: unknown, toolSet?: unknown): readonly { name: string }[]
+    /** Harness 0.2.3-alpha.3's replacement for `definitions` on the upstream registry. */
+    getAll?(scope?: unknown, toolSet?: unknown): readonly { name: string }[]
   } | undefined
   if (tools === undefined) return undefined
 
@@ -357,7 +359,7 @@ export function registerTaskTool(
         // agent: MCP tools live on the standing-scope layer, which the global
         // view (no scope) does not include.
         const knownNames = tools.restrictableNames?.(agent)
-          ?? new Set((tools.definitions?.(agent) ?? []).map(tool => tool.name))
+          ?? new Set((tools.definitions?.(agent) ?? tools.getAll?.(agent) ?? []).map(tool => tool.name))
         const toolFilter = definition.toolRestriction !== undefined
           ? sanitizeToolFilter(definition.toolRestriction, message => ctx.logger.warn(message), knownNames)
           : undefined
