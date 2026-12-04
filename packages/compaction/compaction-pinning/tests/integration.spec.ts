@@ -460,21 +460,30 @@ describe('integration — in-request retry paths (the accepted one-request gap)'
     const rig = await integrationRig({ contextWindow: 8_000 })
     seedPressureSurface(rig.agent.session)
 
-    const selected = await agentEvents(rig.ctx, rig.agent).waterfall(
-      'agent/request',
-      { turn: 2, step: 1, signal: new AbortController().signal },
-      () => Promise.resolve({ provider: 'tiny', model: 'tiny' }),
-    )
-    expect(selected).toEqual({ provider: 'tiny', model: 'tiny' })
+    // 0.2.3-alpha.3: the model-switch pressure moved from the agent/request
+    // waterfall to the pre-step listener (harness compaction-basic — "a model
+    // switch prices the step's selected route at pre-step, before the claimed
+    // input is committed to the step"), so the switch is driven through the
+    // pre-step seam with a modelSelection payload.
+    const decision = await runPreStep(rig, { turn: 2, step: 1, modelSelection: { provider: 'tiny', model: 'tiny' } })
+    expect(decision).toEqual({ kind: 'enter', messages: [] })
     expect(summaries(rig.seen)).toHaveLength(1)
     // No pre-step ran in between: the engine compacted inside the request
     // waterfall, and it summarizes with the PREVIOUSLY routed model (the
     // committed header still identifies the model that can read the history).
     expect(rig.adapter.requests.filter((request) => request.purpose === 'compaction')).toHaveLength(1)
 
-    expect(pinCopies(rig.agent.session)).toBe(0)
-    expect(Plugin.getPinningHealth().restored).toBe(0)
+    // 0.2.3-alpha.3 CLOSED the gap on the switch path: the model-switch
+    // compaction moved into the same pre-step waterfall as this plugin's pin
+    // drain (pin listener first, engine after), so the switched-to derivation
+    // carries the pin IMMEDIATELY — no one-request gap to tolerate here. (The
+    // overflow-retry path above still exhibits the gap: that compaction runs
+    // inside the request-error waterfall, after the pre-step drain.)
+    expect(pinCopies(rig.agent.session)).toBe(1)
+    expect(Plugin.getPinningHealth().restored).toBe(1)
 
+    // …and it STAYS restored: the next pre-step neither loses the pin nor
+    // restores it a second time.
     await runPreStep(rig, { turn: 2, step: 2 })
     expect(pinCopies(rig.agent.session)).toBe(1)
     expect(Plugin.getPinningHealth().restored).toBe(1)
