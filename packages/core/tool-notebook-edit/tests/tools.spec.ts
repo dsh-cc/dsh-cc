@@ -7,6 +7,7 @@
  * purity of the presentation functions.
  */
 
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import {
   mkdtempSync,
   readFileSync,
@@ -86,6 +87,7 @@ function readNotebook(path: string): Record<string, unknown> {
 async function setup(): Promise<{ ctx: Context; dir: string; dispose: () => Promise<void> }> {
   const dir = tempDir()
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -147,6 +149,7 @@ describe('NotebookEdit registration', () => {
     // Mount the scaffold by hand so we can dispose exactly the tool plugin's
     // fiber and observe its unregistration through the still-alive services.
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that

@@ -17,13 +17,15 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime from '@dsh-cc/tools'
 import { CcToolExecutor } from '../src/cc-executor.ts'
 import * as CcExecutorPlugin from '../src/cc-executor.ts'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 /** A registry host with the host SystemPrompt service the executor injects. */
 async function host(): Promise<Context> {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   return ctx

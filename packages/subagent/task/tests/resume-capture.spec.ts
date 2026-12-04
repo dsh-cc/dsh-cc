@@ -263,7 +263,7 @@ describe('resume pin capture — effective tuple equivalence (§4.3)', () => {
         // parent exposes a session whose requestHeader is unset, matching a
         // parent with no in-flight request config.
         const harness = resolveChildAgentOptions(
-          { options: parent, session: { requestHeader: () => undefined } } as never,
+          { options: parent, session: { requestHeader: () => undefined }, model: { current: () => undefined } } as never,
           toAgentOptions(route) as never,
           0,
         )

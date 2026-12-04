@@ -8,6 +8,7 @@
  * dispose-settle pending-release ledger (D8) and the deferred-attach
  * cancellation protocol.
  */
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -335,6 +336,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     }), 'utf8')
 
     bootCtx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await bootCtx.plugin(SystemPrompt)
     await bootCtx.plugin(ToolRuntime)
 

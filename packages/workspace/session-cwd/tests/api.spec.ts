@@ -114,7 +114,7 @@ describe('service-backed resolution (real rig)', () => {
     expect(resolveSessionCwd(agent)).toBe(canonical)
     expect(getSessionCwd(agent)).toBe(canonical)
     const events = session.snapshotEvents() as unknown as { type: string; data?: { cwd?: string } }[]
-    expect(events.filter(event => event.type === 'working-directory/change').at(-1)?.data?.cwd).toBe(canonical)
+    expect(events.filter(event => event.type === 'workspace-root/change').at(-1)?.data?.cwd).toBe(canonical)
   })
 
   it('treats a registered null state as authoritative over a legacy fold', async () => {

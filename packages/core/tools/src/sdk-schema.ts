@@ -1,9 +1,9 @@
 /**
  * The fork-owned declaration of the SDK renderer's schema shape.
  *
- * Upstream `@deepsee-ai/dsh-tool-executor-ptc` exports this interface, but
+ * Upstream `@deepseek-ai/dsh-tool-registry-ptc` exports this interface, but
  * importing the upstream TYPE would drag the upstream package's declaration
- * chain into this program (see `./vendor/dsh-tool-executor-ptc.ts` for why
+ * chain into this program (see `./ptc-renderers.ts` for why
  * that is structurally impossible here). The shape is one field on top of
  * `ToolSchema` — which both sides import from the same `@deepseek-ai/dsh-llm`
  * — so this local declaration is the fork's public contract for it, and the

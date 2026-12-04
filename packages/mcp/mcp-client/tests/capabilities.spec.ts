@@ -9,6 +9,7 @@ import { isSkillName } from '@deepseek-ai/dsh-skill'
 import { syncResources, resourcePublicName } from '@dsh-cc/mcp-client/src/resources.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 // ---- Mock MCP Client (tools + resources + prompts) ----
 
@@ -27,6 +28,7 @@ function createMockClient(handler: (method: string, params?: Record<string, unkn
 
 async function mountTools(): Promise<Context> {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

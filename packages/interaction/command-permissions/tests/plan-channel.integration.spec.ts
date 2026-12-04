@@ -19,7 +19,7 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import { turnBoundaryProjectionDefinition } from '@deepseek-ai/dsh-agent-loop'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import Tools from '@deepseek-ai/dsh-tools'
+import Tools from '@dsh-cc/tools'
 import PlanMode from '@deepseek-ai/dsh-plan-mode'
 import { foldPlanMode } from '@dsh-cc/permission-rules'
 import * as commandPermissions from '@dsh-cc/command-permissions'
@@ -31,10 +31,11 @@ async function boot(): Promise<{
 }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   ctx.sessionProjections.register(turnBoundaryProjectionDefinition)
   await ctx.plugin(CommandRuntime)
   await ctx.plugin(AgentRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
   // The crux of the production composition: plan-mode lives behind an

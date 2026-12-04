@@ -98,14 +98,14 @@ describe('cc-shell background composition (§4.11)', () => {
       return found!
     }, { timeout: 10_000 })
 
-    const names = ctx.tools.schemas(child as never).map(schema => schema.name)
+    const names = ctx.tools.getAll(child as never).map(definition => definition.name)
     // The control tools stay globally unique and are visible to the child, so
     // it can address the parent (send_message) — the sole delivery channel for
     // child-to-parent results.
     expect(names.filter(name => name === 'send_message')).toHaveLength(1)
-    expect(ctx.tools.schemas().filter(schema => schema.name === 'send_message')).toHaveLength(1)
-    expect(ctx.tools.schemas().filter(schema => schema.name === 'interrupt_agent')).toHaveLength(1)
-    expect(ctx.tools.schemas().filter(schema => schema.name === 'list_agents')).toHaveLength(1)
+    expect(ctx.tools.getAll().filter(definition => definition.name === 'send_message')).toHaveLength(1)
+    expect(ctx.tools.getAll().filter(definition => definition.name === 'interrupt_agent')).toHaveLength(1)
+    expect(ctx.tools.getAll().filter(definition => definition.name === 'list_agents')).toHaveLength(1)
 
     // Release the child; the composition stays healthy through settlement.
     await child.cancel({ kind: 'parent' })

@@ -21,7 +21,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { dshHomeFn } from '@dsh-cc/sidecar-io'
 import {
   createObservers,
@@ -51,7 +51,7 @@ export interface MountOverrides {
 
 /** The root context of a mount call (a bare test context may be its own root). */
 function rootOf(ctx: Context): Context {
-  const root = (ctx as { readonly root?: Context }).root
+  const root = (ctx as { readonly [Context.root]?: Context })[Context.root]
   return root === undefined ? ctx : root
 }
 

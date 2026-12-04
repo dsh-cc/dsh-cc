@@ -1,20 +1,15 @@
-import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 
-const req = createRequire(import.meta.url)
-const includePkg = req.resolve('@deepseek-ai/cordis-plugin-include/package.json')
-const yaml = createRequire(includePkg)('js-yaml') as typeof import('js-yaml')
 
 const patchPath = new URL('../cordis.patch.yml', import.meta.url).pathname
 const pkgJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const doc = yaml.load(readFileSync(patchPath, 'utf8'), { schema: entryListSchema }) as any[]
+const doc = parseEntryYaml(readFileSync(patchPath, 'utf8')) as any[]
 // The host agent-plane vacating lives in the shell bundle (shared by the TUI
 // and ACP lanes) — assert it there rather than restating it per surface.
-const shellDoc = yaml.load(
+const shellDoc = parseEntryYaml(
   readFileSync(new URL('../../cc-shell/cordis.patch.yml', import.meta.url), 'utf8'),
-  { schema: entryListSchema },
 ) as any[]
 
 const HOST_TOOL_IDS = [

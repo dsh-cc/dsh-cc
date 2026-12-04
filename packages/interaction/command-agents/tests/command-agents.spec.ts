@@ -260,7 +260,7 @@ function makeFakeAgent(ctx: Context, sessionId: string, status: 'idle' | 'runnin
 async function backbone(ctx: Context): Promise<void> {
   await ctx.plugin(SessionStore)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
 }
 

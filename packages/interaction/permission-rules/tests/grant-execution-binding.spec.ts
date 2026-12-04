@@ -10,10 +10,12 @@ import { GrantEscalations } from '../src/grant-escalation.ts'
 import { TaskGrantStore, appendTaskGrantEvent, buildTaskGrant, validateDescriptor } from '../src/task-grant.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const reason = 'escalate sandbox to workspace-write: needs workspace'
 async function fixture() {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

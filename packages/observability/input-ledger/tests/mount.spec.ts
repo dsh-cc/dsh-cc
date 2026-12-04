@@ -15,6 +15,7 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { projectKeyOf, shortHash } from '@dsh-cc/sidecar-io'
 import type { AssembleRow, LedgerRow, RequestRow } from '../src/index.ts'
 import {
@@ -37,7 +38,7 @@ interface FakeContext {
   on: ReturnType<typeof vi.fn>
   get: () => undefined
   dshHomePath?: (...segments: string[]) => string
-  root: FakeContext
+  [Context.root]: FakeContext
   registrations: Registration[]
 }
 
@@ -76,7 +77,7 @@ function fakeContext(options: { home?: string } = {}): FakeContext {
   if (options.home !== undefined) {
     ctx.dshHomePath = (...segments: string[]) => join(options.home!, ...segments)
   }
-  ctx.root = ctx
+  ctx[Context.root] = ctx
   roots.push(ctx)
   return ctx
 }
@@ -89,7 +90,7 @@ function presetContext(root: FakeContext): FakeContext {
   ctx.get = () => undefined
   ctx.registrations = []
   if (root.dshHomePath !== undefined) ctx.dshHomePath = root.dshHomePath
-  ctx.root = root
+  ctx[Context.root] = root
   return ctx
 }
 

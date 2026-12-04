@@ -210,11 +210,11 @@ export const ROOT_BRIDGE_NAME = 'ccSystemoneDecisions'
  * is traded for consumer reachability — quota is keyed by projectKey+sessionId,
  * which is stable across trees. Consumers must therefore re-read the service
  * per use instead of caching it.
- * @param ctx - the mounting context (the publication goes to `ctx.root`).
+ * @param ctx - the mounting context (the publication goes to `ctx[Context.root]`).
  * @param service - this tree's service instance.
  */
 function publishRootBridge(ctx: Context, service: SystemOneDecisionsService): void {
-  const root = ctx.root
+  const root = ctx[Context.root]
   // Read the slot directly instead of a strict `get`: a service provided by a
   // fiber that is not ACTIVE yet is still "already registered" for `provide`,
   // and `provide` on a registered name throws.

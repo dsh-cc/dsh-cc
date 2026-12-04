@@ -9,7 +9,7 @@
  * @module @dsh-cc/command-agents
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
@@ -196,7 +196,7 @@ export function apply(ctx: Context): void {
   const disposals = ctx.get('ccContinuableDisposals') as unknown as ReleaseDisposalsLike | undefined
   const snapshotServices = toSnapshotServices(subagents, agents, pinStore)
 
-  const root = ctx.root as unknown as {
+  const root = ctx[Context.root] as unknown as {
     get(key: string, optional?: boolean): unknown
     provide(key: string, value: unknown): void
     set(key: string, value: unknown): void

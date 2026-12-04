@@ -104,7 +104,7 @@ export interface CapturedSession {
     readonly cwd?: string
     readonly delegationDepth?: number
     readonly parentSession?: unknown
-    readonly origin?: 'subagent'
+    readonly origin?: string
   }
 }
 

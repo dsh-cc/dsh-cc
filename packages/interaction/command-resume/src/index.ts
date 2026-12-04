@@ -7,7 +7,7 @@
  * @module @dsh-cc/command-resume
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionRecord, SessionTitleObservationResult } from '@deepseek-ai/dsh-session-query'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
@@ -44,7 +44,7 @@ interface OneShotLedgerSeam {
 }
 
 function oneShotIds(ctx: Context): ReadonlySet<string> {
-  const ledger = ctx.root.get('ccOneShotLedger', false) as OneShotLedgerSeam | undefined
+  const ledger = ctx[Context.root].get('ccOneShotLedger', false) as OneShotLedgerSeam | undefined
   return ledger?.oneShotChildIds() ?? new Set<string>()
 }
 

@@ -42,11 +42,11 @@ describe('/tasks human command', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     if (jobs) ctx.provide('jobs', jobs)
     await ctx.plugin(commandTasks)
-    if (agentsSnapshot !== undefined) (ctx as unknown as { root: { provide(key: string, value: unknown): void } }).root.provide('ccAgents', agentsSnapshot)
+    if (agentsSnapshot !== undefined) ctx[Context.root].provide('ccAgents', agentsSnapshot)
     const session = ctx.sessions.create(SessionId(`command-tasks-human-${Math.random()}`))
     const agent: Agent = {
       id: session.id,
@@ -117,7 +117,7 @@ describe('/tasks trailing help request', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandTasks)
   const session = ctx.sessions.create(SessionId(`tasks-${Math.random()}`))

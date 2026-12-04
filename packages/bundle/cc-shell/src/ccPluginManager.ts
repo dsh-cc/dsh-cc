@@ -10,7 +10,7 @@
  * reflects the change live.
  *
  * Publication follows the same host-realm pattern as `CcPluginsService`: the
- * instance is provided from the ROOT fiber via `ctx.root.provide`, making it
+ * instance is provided from the ROOT fiber via `ctx[Context.root].provide`, making it
  * resolvable by every context (`ctx.get` and property access alike); an
  * effect on the glue fiber clears the publication when cc-shell-glue unloads.
  *
@@ -52,7 +52,7 @@ export function createSessionCcPluginManager(): CcPluginManager {
 export class CcPluginManagerService {
   constructor(ctx: Context) {
     const value = createSessionCcPluginManager()
-    const root = ctx.root
+    const root = ctx[Context.root]
     const rootKey = root[Context.isolate]['ccPluginManager']
     const existing = rootKey === undefined ? undefined : root.reflect.store[rootKey]
     if (existing === undefined) {

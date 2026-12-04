@@ -22,7 +22,7 @@
   "license": "Apache-2.0",
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=0.2.0-rc.2",
-    "@deepseek-ai/dsh-skill": ">=0.2.2-rc.5",
+    "@deepseek-ai/dsh-skill": ">=0.2.3-alpha.3",
     "@deepseek-ai/schemastery": "^3.18.1",
     "@dsh-cc/settings": "workspace:^",
     "@dsh-cc/tools": "workspace:^"
@@ -35,6 +35,7 @@
     "@deepseek-ai/cordis": "link:../../../../deepseek-harness/vendor/cordis",
     "@deepseek-ai/dsh-agent": "link:../../../../deepseek-harness/packages/core/agent",
     "@deepseek-ai/dsh-llm": "link:../../../../deepseek-harness/packages/llm/llm",
+    "@deepseek-ai/dsh-session-projection": "link:../../../../deepseek-harness/packages/session/session-projection",
     "@deepseek-ai/dsh-skill": "link:../../../../deepseek-harness/packages/skill/skill",
     "@deepseek-ai/dsh-system-prompt": "link:../../../../deepseek-harness/packages/core/system-prompt",
     "@deepseek-ai/dsh-tool-testkit": "link:../../../../deepseek-harness/packages/test-support/tool-testkit",

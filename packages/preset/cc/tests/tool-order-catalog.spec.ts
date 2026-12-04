@@ -24,18 +24,17 @@ import { createRequire } from 'node:module'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 
 const req = createRequire(import.meta.url)
 const includePkg = req.resolve('@deepseek-ai/cordis-plugin-include/package.json')
-const yaml = createRequire(includePkg)('js-yaml') as typeof import('js-yaml')
 
 const patchPath = new URL('../../../bundle/cc-shell/cordis.patch.yml', import.meta.url).pathname
 const sharedPath = new URL('../agent.shared.cordis.yml', import.meta.url).pathname
 const fixturePath = new URL('./fixtures/cc-tool-order.json', import.meta.url).pathname
 
-const patchRows = yaml.load(readFileSync(patchPath, 'utf8'), { schema: entryListSchema }) as any[]
-const sharedRows = yaml.load(readFileSync(sharedPath, 'utf8'), { schema: entryListSchema }) as any[]
+const patchRows = parseEntryYaml(readFileSync(patchPath, 'utf8')) as any[]
+const sharedRows = parseEntryYaml(readFileSync(sharedPath, 'utf8')) as any[]
 const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as string[]
 
 /** The ONE rest marker the harness reserves for unlisted tools. */
@@ -138,7 +137,11 @@ describe('tool-fs applyPatch stays at the upstream default (D6)', () => {
     expect(source, 'linked upstream checkout not found for the tool-fs drift anchor').toBeDefined()
     const text = readFileSync(source!, 'utf8')
     expect(text).toMatch(/applyPatch\?: boolean/)
-    expect(text).toMatch(/applyPatch: z\.boolean\(\)\.default\(false\)/)
+    expect(text).toMatch(/applyPatch: z\.boolean\(\),/)
+    // alpha.3 folds the default out of the schema; the effective resolution
+    // stays false because the flag's absence resolves via `applyPatch ?? config.edit`
+    // and `edit` defaults true (default is decoupled from schema shape).
+    expect(text).toMatch(/applyPatch: config\.applyPatch \?\? config\.edit/)
     // The captured catalog (fixture) is what the model sees: no patch tool there.
     expect(fixture).not.toContain('apply_patch')
   })

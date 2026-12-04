@@ -12,6 +12,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@dsh-cc/tools'
 import { apply, isAgentInstructions, isDelegated, mountStripWorkspaceInstructions } from '../src/index.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 interface FakeInbox {
   nextStep: { id: string; content: unknown; source?: { kind?: string } }[]
@@ -180,6 +181,7 @@ describe('strip workspace instructions on delegated children', () => {
 
   it('registers the listener through apply()', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that

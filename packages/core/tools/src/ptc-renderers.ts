@@ -44,25 +44,22 @@ export type { ToolSdkSchema } from './sdk-schema.ts'
 interface PtcRenderers {
   /** Map one JSON-Schema node to a context-free TypeScript type expression. */
   jsonSchemaToTs: (schema: unknown) => string
-  /** Map one JSON-Schema node to a context-free Python type expression. */
-  jsonSchemaToPy: (schema: unknown) => string
   /** Render the full TypeScript SDK prompt section. */
   renderToolsSdk: (schemas: readonly ToolSdkSchema[], programFormat?: PtcProgramFormat) => string
-  /** Render the full Python SDK prompt section. */
-  renderToolsSdkPy: (schemas: readonly ToolSdkSchema[]) => string
 }
 
 // Widened ON PURPOSE: a literal-typed specifier would make TypeScript resolve
 // the package declarations and re-introduce the augmentation collision above.
-const specifier: string = '@deepseek-ai/dsh-tool-executor-ptc'
+const specifier: string = '@deepseek-ai/dsh-tool-registry-ptc'
 const upstream = await import(specifier) as unknown as PtcRenderers
 
-// The TS renderer picks its instruction copy (and the bash example's program
-// form) from the runtime's programFormat; Python has no format parameter
-// upstream. The wrapper keeps the table exhaustive over the known languages.
+// The renderer picks its instruction copy (and the bash example's program
+// form) from the runtime's programFormat. The table is exhaustive over the
+// languages Code Mode supports — upstream removed the Python PTC surface
+// (typescript-only, harness 0.2.3-alpha.3); a runtime reporting any other
+// language is rejected at requirePtcRuntime / resolveFlavor.
 const SDK_RENDERERS: Record<string, (schemas: readonly ToolSdkSchema[], format: PtcProgramFormat) => string> = {
   typescript: (schemas, format) => upstream.renderToolsSdk(schemas, format),
-  python: schemas => upstream.renderToolsSdkPy(schemas),
 }
 
 /** Whether a SDK renderer is registered for `language`. */
@@ -85,16 +82,14 @@ export function renderSdkSection(language: string, format: PtcProgramFormat, sch
 }
 
 export const jsonSchemaToTs = upstream.jsonSchemaToTs
-export const jsonSchemaToPy = upstream.jsonSchemaToPy
 export const renderToolsSdk = upstream.renderToolsSdk
-export const renderToolsSdkPy = upstream.renderToolsSdkPy
 
 /**
  * Remove `$schema` annotation keys from a JSON-Schema-shaped value before it
  * reaches the upstream renderers — the SDK-path continuation of the fork's
  * D2.1 annotation tolerance. The upstream validator does not list `$schema`
  * as an annotation keyword, so a node carrying one fails its subset check
- * and degrades to `unknown` (TS) / `Any` (Python); but the MCP SDK's zod
+ * and degrades to `unknown`; but the MCP SDK's zod
  * conversion emits `$schema` on every external server schema, and mcp-client
  * registers those schemas verbatim as tool parameters. Only this boundary
  * strips; the stored tool schemas keep whatever annotations they carry.

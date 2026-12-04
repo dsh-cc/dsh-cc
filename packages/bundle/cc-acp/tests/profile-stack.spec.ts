@@ -1,14 +1,10 @@
-import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 
-const req = createRequire(import.meta.url)
-const includePkg = req.resolve('@deepseek-ai/cordis-plugin-include/package.json')
-const yaml = createRequire(includePkg)('js-yaml') as typeof import('js-yaml')
 
 function loadPatch(url: URL): any[] {
-  return yaml.load(readFileSync(url, 'utf8'), { schema: entryListSchema }) as any[]
+  return parseEntryYaml(readFileSync(url, 'utf8')) as any[]
 }
 
 function flatten(rows: any[]): any[] {
