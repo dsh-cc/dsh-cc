@@ -1,6 +1,6 @@
 {
   "packages/acp/cc-acp/src/index.ts": 585,
-  "packages/acp/cc-acp/src/session.ts": 531,
+  "packages/acp/cc-acp/src/session.ts": 535,
   "packages/core/tools/src/cc-executor.ts": 898,
   "packages/core/tools/src/index.ts": 749,
   "packages/core/tools/src/pipeline.ts": 829,

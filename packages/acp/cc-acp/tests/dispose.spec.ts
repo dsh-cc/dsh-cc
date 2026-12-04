@@ -1,3 +1,7 @@
+// Vendored from @deepseek-ai/dsh-acp (packages/acp/acp/tests/dispose.spec.ts)
+// Source ref: 841f76d3c51966375ebed9b25512ebce4ac02079 (deepseek-harness, MIT — see LICENSE-harness)
+// Copied 2026-12-04. Structural fixes flow from upstream during harness
+// migrations; CC-specific divergences must be recorded in DIVERGENCE.md.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import type { Agent } from '@deepseek-ai/dsh-agent'

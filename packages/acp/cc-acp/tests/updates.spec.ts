@@ -1,3 +1,7 @@
+// Vendored from @deepseek-ai/dsh-acp (packages/acp/acp/tests/updates.spec.ts)
+// Source ref: 841f76d3c51966375ebed9b25512ebce4ac02079 (deepseek-harness, MIT — see LICENSE-harness)
+// Copied 2026-12-04. Structural fixes flow from upstream during harness
+// migrations; CC-specific divergences must be recorded in DIVERGENCE.md.
 import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'

@@ -1,3 +1,7 @@
+// Vendored from @deepseek-ai/dsh-acp (packages/acp/acp/tests/model-control.spec.ts)
+// Source ref: 841f76d3c51966375ebed9b25512ebce4ac02079 (deepseek-harness, MIT — see LICENSE-harness)
+// Copied 2026-12-04. Structural fixes flow from upstream during harness
+// migrations; CC-specific divergences must be recorded in DIVERGENCE.md.
 import { Context } from '@deepseek-ai/cordis'
 import { AgentModel, modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
 import AgentRegistry, { type ModelSelection } from '@deepseek-ai/dsh-agent'

@@ -1,5 +1,9 @@
+// Vendored from @deepseek-ai/dsh-acp (packages/acp/acp/tests/turns.spec.ts)
+// Source ref: 841f76d3c51966375ebed9b25512ebce4ac02079 (deepseek-harness, MIT — see LICENSE-harness)
+// Copied 2026-12-04. Structural fixes flow from upstream during harness
+// migrations; CC-specific divergences must be recorded in DIVERGENCE.md.
 import { AcpSession } from '../src/session.ts'
-import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
+import { mountWorkingDirectoryFixture } from './working-directory-fixture.ts'
 import { createUserMessage, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -8,7 +12,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { setImmediate } from 'node:timers/promises'
 import SubagentRuntime, { NO_START_CAPABILITIES } from '@deepseek-ai/dsh-subagent'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import { toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { toolCallResponse } from './mock-adapter.ts'
 import {
   errorResponse,
   makeBridgeHarness,

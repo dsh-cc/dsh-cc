@@ -86,6 +86,9 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: link:../../../../deepseek-harness/packages/util/brand
         version: link:../../../../deepseek-harness/packages/util/brand
+      '@deepseek-ai/dsh-fs':
+        specifier: link:../../../../deepseek-harness/packages/fs/fs
+        version: link:../../../../deepseek-harness/packages/fs/fs
       '@deepseek-ai/dsh-fs-local':
         specifier: link:../../../../deepseek-harness/packages/fs/fs-local
         version: link:../../../../deepseek-harness/packages/fs/fs-local

@@ -1,6 +1,10 @@
+// Vendored from @deepseek-ai/dsh-acp (packages/acp/acp/tests/bridge.spec.ts)
+// Source ref: 841f76d3c51966375ebed9b25512ebce4ac02079 (deepseek-harness, MIT — see LICENSE-harness)
+// Copied 2026-12-04. Structural fixes flow from upstream during harness
+// migrations; CC-specific divergences must be recorded in DIVERGENCE.md.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
-import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,7 +17,10 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionPersistenceRevision, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { makeBridgeHarness, textResponse, type BridgeHarness } from './harness.ts'
-import { startHttpMcpFixture } from '../../../mcp/mcp-client/tests/http-fixture.ts'
+
+/** This package's own version, asserted against the ACP agentInfo brand (§5.3). */
+const pkgVersion = (JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version
+import { startHttpMcpFixture } from './http-fixture.ts'
 
 /** Wrap a bare header as the snapshot shape `SessionPersistence.list` now returns. */
 function snapshotOf(header: SessionHeader): SessionPersistenceSnapshot {
@@ -50,7 +57,7 @@ describe('automation-only ACP bridge', () => {
 
     expect(response).toEqual({
       protocolVersion: PROTOCOL_VERSION,
-      agentInfo: { name: 'deepseek-harness-acp', version: '0.0.1' },
+      agentInfo: { name: 'dsh-cc', version: pkgVersion },
       agentCapabilities: {
         mcpCapabilities: { http: true },
         promptCapabilities: { image: false, audio: false, embeddedContext: false },
@@ -790,7 +797,7 @@ describe('automation-only ACP bridge', () => {
   it('mounts a standard stdio MCP server inside the created session', async () => {
     harness = await makeBridgeHarness({ script: [textResponse('used MCP')] })
     await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
-    const fixtureServer = fileURLToPath(new URL('../../../mcp/mcp-client/tests/fixture-server.ts', import.meta.url))
+    const fixtureServer = fileURLToPath(new URL('./fixture-server.ts', import.meta.url))
     const created = await harness.client.newSession({
       cwd: process.cwd(),
       mcpServers: [{ name: 'fixture', command: process.execPath, args: [fixtureServer], env: [] }],
@@ -830,7 +837,7 @@ describe('automation-only ACP bridge', () => {
   it('allows the same MCP server namespace in independent sessions', async () => {
     harness = await makeBridgeHarness()
     await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
-    const fixtureServer = fileURLToPath(new URL('../../../mcp/mcp-client/tests/fixture-server.ts', import.meta.url))
+    const fixtureServer = fileURLToPath(new URL('./fixture-server.ts', import.meta.url))
     const mcpServers = [{ name: 'fixture', command: process.execPath, args: [fixtureServer], env: [] }]
 
     const first = await harness.client.newSession({ cwd: process.cwd(), mcpServers })
@@ -868,7 +875,7 @@ describe('automation-only ACP bridge', () => {
   it('reconnects requested MCP servers when resuming a closed session', async () => {
     harness = await makeBridgeHarness({ script: [textResponse('first'), textResponse('second')] })
     await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
-    const fixtureServer = fileURLToPath(new URL('../../../mcp/mcp-client/tests/fixture-server.ts', import.meta.url))
+    const fixtureServer = fileURLToPath(new URL('./fixture-server.ts', import.meta.url))
     const mcpServers = [{ name: 'fixture', command: process.execPath, args: [fixtureServer], env: [] }]
     const created = await harness.client.newSession({ cwd: process.cwd(), mcpServers })
     await harness.client.prompt({ sessionId: created.sessionId, prompt: [{ type: 'text', text: 'first' }] })
