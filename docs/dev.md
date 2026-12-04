@@ -222,14 +222,21 @@ Rules:
   tag takes `latest`. That direction is what keeps `latest` untouched by
   channel work.
 - **Each branch pins its own `DSH_HARNESS_REF`** in
-  `.github/workflows/presubmit.yml`. `publish.yml` greps that same line at the
-  tagged commit, so the pin itself needs no workflow change, and CI caches are
-  branch-scoped, so a pin change costs one cold build on that line only.
-  **The trigger does need one**: presubmit.yml's `on:` lists only
-  `branches: [main, 'split/vwa-*']`, so a pull request based on `next` or
-  `alpha` currently runs no CI at all, and a push to either branch triggers
-  nothing. Extend that list before the first channel-branch PR; until then a
-  channel branch is a pin holder, not a gated line.
+  `.github/workflows/presubmit.yml` **and**
+  `.github/workflows/formal-design.yml` — the one value is hand-copied in both,
+  so they must be moved together. `publish.yml` greps the `presubmit.yml` line
+  at the tagged commit, so publishing needs no third copy, and CI caches are
+  branch-scoped, so a pin change costs one cold build on that line only (the
+  Lean toolchain cache is keyed on `lean-toolchain.json`, not on this pin, so
+  it survives a pin move; only the pnpm-store key forks, and that entry has a
+  `restore-keys` fallback).
+  **Each new line also needs its `on:` extended**: both workflows gate
+  `branches: [main, alpha]` today (`presubmit.yml` additionally keeps
+  `'split/vwa-*'` for stacked VWA PRs), so an `alpha`-based pull request runs
+  the full suite, the Lean/TLA+ acceptance and a harness checkout at alpha's
+  own pin. `next` is still uncovered — extend both `on:` lists there before
+  its first channel-branch PR; until then `next` is a pin holder, not a gated
+  line.
 - **Merge `main` down weekly at minimum**, or immediately after every
   harness channel release. The longer the gap, the more expensive the
   adaptation PR.
