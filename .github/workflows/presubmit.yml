@@ -85,9 +85,11 @@ name: PreSubmit
 on:
   pull_request:
     # Exercise stacked VWA PRs against their immediate dependency as well as main.
-    branches: [main, 'split/vwa-*']
+    # alpha/next channel line: PRs based on those branches are gated against their
+    # own DSH_HARNESS_REF (see docs/dev.md §Branch lines).
+    branches: [main, alpha, 'split/vwa-*']
   push:
-    branches: [main]
+    branches: [main, alpha]
 
 env:
   # deepseek-harness pin: single source of truth for the checkout ref and

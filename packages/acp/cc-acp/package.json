@@ -55,6 +55,7 @@
     "@deepseek-ai/dsh-agent-preset-registry": "link:../../../../deepseek-harness/packages/preset/agent-preset-registry",
     "@deepseek-ai/dsh-attachment": "link:../../../../deepseek-harness/packages/attachment/attachment",
     "@deepseek-ai/dsh-brand": "link:../../../../deepseek-harness/packages/util/brand",
+    "@deepseek-ai/dsh-fs-local": "link:../../../../deepseek-harness/packages/fs/fs-local",
     "@deepseek-ai/dsh-llm": "link:../../../../deepseek-harness/packages/llm/llm",
     "@deepseek-ai/dsh-mcp-client": "link:../../../../deepseek-harness/packages/mcp/mcp-client",
     "@deepseek-ai/dsh-session": "link:../../../../deepseek-harness/packages/core/session",
