@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "id": "research-email",
+  "description": "A short research inquiry to another researcher in Chinese or English. Lead with the question, give the minimum evidence that makes it answerable, and ask one or two definite questions.",
+  "applicableLanguages": [
+    "zh",
+    "en"
+  ],
+  "rules": [
+    {
+      "id": "research-email-question-first",
+      "instruction": "Open by stating what was observed and what is being asked. No self-introduction, no summary of the recipient's paper, and no pleasantries before the question.",
+      "rationale": "a stranger with no duty to read pays the cost in the first paragraph (protocol §9)",
+      "severity": "required"
+    },
+    {
+      "id": "research-email-minimum-evidence",
+      "instruction": "Give the setting, the measured difference, and the trend over the horizon — only what a reader needs to understand the question. One key figure is allowed if it is present in the email itself; a set of figures or an external dashboard link is not.",
+      "rationale": "a question without its evidence cannot be answered; a barrage of artifacts cannot be read inside the recipient's 30–60-second window (protocol §9)",
+      "severity": "required"
+    },
+    {
+      "id": "research-email-answerable-questions",
+      "instruction": "Ask one or two questions with definite answers, preferring what the recipient has but has not published: the same observation, an unpublished ablation or negative result, or the change that survived a controlled comparison. Do not ask what the recipient thinks in general, and do not ask them to debug a whole system.",
+      "rationale": "an open \"thoughts?\" invites an essay; a whole-system debug invites nothing (protocol §9)",
+      "severity": "required"
+    },
+    {
+      "id": "research-email-length-budget",
+      "instruction": "Hold English to at most ~250 words, with no floor (a complete 90-word email is fine). When more material is needed, put it in one figure or a short attachment rather than the body.",
+      "rationale": "the recipient's 30–60 seconds is the budget (protocol §9)",
+      "severity": "required"
+    },
+    {
+      "id": "research-email-configuration-differences",
+      "instruction": "State any configuration difference that could change how the comparison is read.",
+      "rationale": "an unnamed difference can invert the comparison's reading (protocol §9)",
+      "severity": "required"
+    },
+    {
+      "id": "research-email-paragraph-order",
+      "instruction": "Follow the four movements: observation and question first, then the minimum evidence, then the definite questions, then the plain close.",
+      "rationale": "the inquiry's cost budget is paid in the first paragraph; the source protocol's four movements are how it is kept (protocol §9)",
+      "severity": "required"
+    },
+    {
+      "id": "research-email-plain-close",
+      "instruction": "Close in one or two plain sentences: thanks, then stop. No praise of the work, no repeated apology, no ceremony.",
+      "rationale": "ceremony is cost with no information (protocol §9)",
+      "severity": "advisory"
+    }
+  ],
+  "protectedTerms": []
+}

@@ -43,6 +43,46 @@ is a `meaning-change` finding even when every number, quotation, and term
 survives. `protectedTerms` does not cover this: judge the hedge's effect on the
 claim and quote the changed span.
 
+Further mappings under the `academic` and `research` profiles. Under
+`academic`: a metric with two readings is `ambiguity`; an unstated assumption
+or an unnamed quantity is `missing-premise`; an interpretation written as an
+established fact is `unsupported-inference`; a conclusion whose regime is
+unnamed is `unsupported-inference` by strength drift; a formula restated in
+words is `verbosity` (whose stock grade is `minor`; a genre defect in this
+shape may be graded `major`); and a formula that carries **no** meaning
+sentence is `missing-premise` ("a step needs a stated premise that the text
+omits"). Under `research`: a missing magnitude-or-variation, a missing fixed
+control, or an unstated counterexample search is `missing-premise`; a source's
+efficacy claim written as if it were evidence, or a variation number invented
+to fill a gap, is `unsupported-inference`.
+
+Under the `research-email` profile. Do not add context, pleasantries, or
+hedging for its own sake; the minimum context or hedge required for accuracy,
+evidence calibration, or an answerable question is not a violation to protect.
+A recorded finding needs a `category` from the closed `CATEGORIES` enum
+(`schema.lib.mjs:166-183`, `review-proposal.lib.mjs:121`) — no new id is added,
+so every violation lands under a stock id. Question-not-first and wrong
+movement order are `order` ("a passage needs material that appears later"); a
+missing setting, measured difference, trend, or configuration difference is
+`missing-premise` ("a step needs a stated premise that the text omits");
+pleasantries are `verbosity` ("words or clauses add no information a reader
+needs"). Four clauses get an explicit stipulated-gloss sentence each, because
+a stock gloss does not cover them: the length cap is `verbosity`, stipulated
+as "a body that outruns the reader's budget adds labor without information";
+the whole-system request is `scope`, stipulated as "the ask outruns what the
+message's evidence can carry" (an extension of the table's reading "a claim
+covers more people, places, times, or cases than the source", §1); a question
+with no definite answer is `paragraph-purpose`, stipulated as "a paragraph
+whose question cannot be answered has no job the reply can complete"; and a
+figure shape the rule forbids — a **set** of figures (even when present in
+the email), or a single external/dashboard link that is **not** present in
+the email itself — is `verbosity`, stipulated as "evidence that cannot be
+digested inside the 30–60-second budget adds no usable information". The two
+`verbosity` stipulations share one id: pleasantry wording that leaves the
+question in place is ordinary `verbosity` (stock `minor`, §2); a question
+buried under courtesy is `order`; a genre-breaking length or a banned figure
+shape is `verbosity` with the explicit sentence that it may be graded `major`.
+
 Under the `engineering-strategy` profile, judge the skeleton as well as the
 prose. The opening should read as SCQA: a situation, a complication that creates
 the tension, the question it forces, and the answer the document adopts. An
