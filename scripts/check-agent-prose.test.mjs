@@ -87,6 +87,34 @@ function expect(name, cond, detail) {
   expect("clean tree passes", code === 0, out);
   rmSync(dir, { recursive: true, force: true });
 }
+// R5a: citation of a nonexistent AGENTS.md section
+{
+  const { out, code, dir } = seed(
+    "stale-section",
+    "these are stated in AGENTS.md (MCP routing) and expanded here\n",
+    { "AGENTS.md": "# AGENTS.md\n\n## Branch discipline\n" },
+  );
+  expect("R5a fires on stale AGENTS.md section citation", code === 1 && out.includes("stale AGENTS.md section"), out);
+  rmSync(dir, { recursive: true, force: true });
+}
+// R5a negative: an existing section is fine
+{
+  const { out, code, dir } = seed(
+    "live-section",
+    "these are stated in AGENTS.md (Branch discipline) and expanded here\n",
+    { "AGENTS.md": "# AGENTS.md\n\n## Branch discipline\n" },
+  );
+  expect("R5a allows an existing section", code === 0, out);
+  rmSync(dir, { recursive: true, force: true });
+}
+// R5b: a deleted skill cited as a live home (name assembled so this test file
+// does not itself trip the rule it exercises)
+{
+  const body = `the ${"change-" + "cookbook"} §2 stop line applies\n`;
+  const { out, code, dir } = seed("deleted-skill", body);
+  expect("R5b fires on deleted skill citation", code === 1 && out.includes("deleted skill cited"), out);
+  rmSync(dir, { recursive: true, force: true });
+}
 
 if (failures > 0) process.exit(1);
 console.log("check:agent-prose self-test OK");

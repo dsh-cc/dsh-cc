@@ -120,6 +120,48 @@ if (tracked.has(mathSkill)) {
   }
 }
 
+// R5a: a citation of a section in AGENTS.md must name a section that exists.
+// Prose that says "stated in AGENTS.md (Some Section)" becomes a dangling
+// reference the moment that section is pruned.
+if (tracked.has("AGENTS.md")) {
+  const headings = new Set(
+    readFileSync(path.join(root, "AGENTS.md"), "utf8")
+      .split("\n")
+      .map((line) => line.match(/^#{1,6}\s+(.+?)\s*$/)?.[1])
+      .filter(Boolean),
+  );
+  for (const file of agentFacing) {
+    const text = readFileSync(path.join(root, file), "utf8");
+    for (const m of text.matchAll(/AGENTS\.md\s*\(([^)]+)\)/g)) {
+      const section = m[1].trim();
+      if (!headings.has(section)) {
+        fail.push(`R5 stale AGENTS.md section citation: ${file} cites "AGENTS.md (${section})"`);
+      }
+    }
+  }
+}
+
+// R5b: a deleted skill must not still be cited anywhere as a live home.
+// The name is assembled so this gate's own source does not trip the rule it
+// enforces (the file must name the skill to detect it).
+const DELETED_SKILLS = ["change-" + "cookbook"];
+for (const file of tracked) {
+  if (
+    !/\.(md|mjs|sh|ts|ya?ml|json)$/.test(file) ||
+    file.startsWith("docs/plans/") ||
+    file.startsWith("specs/") ||
+    file.includes("/tests/fixtures/")
+  ) {
+    continue;
+  }
+  const text = readFileSync(path.join(root, file), "utf8");
+  for (const name of DELETED_SKILLS) {
+    if (text.includes(name)) {
+      fail.push(`R5 deleted skill cited: ${file} mentions "${name}" (skill removed)`);
+    }
+  }
+}
+
 if (fail.length > 0) {
   console.error(`check:agent-prose — ${fail.length} violation(s):`);
   for (const line of fail) console.error("  " + line);

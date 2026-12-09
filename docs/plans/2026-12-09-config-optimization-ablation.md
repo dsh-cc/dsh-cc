@@ -136,3 +136,62 @@ pre-registration text, run logs, transcripts (session.v4.jsonl.zstd per
 run), diffs, probe outputs, leak-audit JSON, and the blind judge's grading
 table were retained under `/tmp/ablation/` during the eval; the grading pack
 was anonymized (labels R01–R18, randomized) before judging.
+
+## 6. Post-prune loss audit (same PR)
+
+After the prune shipped, a systematic audit re-read every deleted source
+(`git show b84885ef:AGENTS.md`, the removed skill, the two removed docs) and
+checked each rule against the live tree.
+
+### Recovered
+
+- **Branch discipline** → `scripts/check-branch-discipline.mjs` + self-test,
+  pre-commit only (CI runs a detached HEAD, where the question has no answer).
+  Merges and `ALLOW_MAIN_COMMIT=1` are exempt, so the sanctioned
+  merge-from-the-main-checkout and release paths still work. Verified end to
+  end: on `main` the hook fails fast and never reaches the static gates; on a
+  branch it is silent.
+- **Plan-first** → a five-line AGENTS.md block (trigger, plan contents, review
+  gate) instead of the former 25-line section; the review-brief detail stays in
+  the `dsh-cc-agents-orchestration` skill rather than being restated.
+- **Three dangling references** the prune left behind: `docs/code-intelligence-health.md`
+  cited "AGENTS.md (MCP routing)", the paste-hook messages cited "AGENTS.md
+  上下文纪律", and `scripts/mk-harness-pair.sh` cited the
+  "AGENTS.md/change-cookbook §2 stop line". All three now state their rule
+  inline and cite a live home.
+- **Gate rule R5** so the class cannot recur: R5a rejects a citation of an
+  AGENTS.md section that does not exist; R5b rejects any mention of a deleted
+  skill. Mutation-tested against the original defect — re-introducing it yields
+  exactly one R5a violation.
+
+### Still lost (no live home; ranked by operational risk)
+
+1. **Mid-session worktree prohibition** — nothing states that entering a
+   worktree after startup mis-binds serena's symbol tools to the startup tree.
+2. **High-stakes three-seat blind review** — the roster, GO/GO-WITH-CHANGES/
+   NO-GO resolution, "delta re-review the SAME revision", P0/P1 gating, the
+   two-round divergence stop, and "a reduced roster needs an explicit user
+   decision". Only the brief-writing half survives.
+3. **The stock-Codex boundary** — the old text scoped the bridge's fail-closed
+   fallback to rescue work and forbade the stock plugin as a review seat; the
+   bridge README's fallback now stands unscoped.
+4. **Failure-recovery triggers** — "same problem fails two fixes / reality
+   contradicts a plan assumption / scope exceeds the plan → back to plan mode,
+   root-cause to critic before re-planning".
+5. **Verification discipline** — "no observation, no claim", the
+   verification-order ladder, and naming behavior / how-driven / pass-criteria
+   before verifying.
+6. **Stop-hook wiring** for wholesale pastes and its `disableAllHooks` opt-out
+   (the CI gate remains; the hook is user-layer and undiscoverable from the repo).
+7. **"Config is prompt"** for AGENTS.md and agent-contract edits (survives only
+   for review-brief edits).
+8. **Worktree mechanics** — base-is-HEAD, "`dist` is not needed", `dev-<slug>`
+   naming from a dirty main checkout.
+9. **Delegation details** — explicit `subagent_type` on every spawn; the
+   parallel-pool size.
+10. **MCP routing** — context7-first ordering; "the orchestrator never uses
+    sequential_thinking".
+
+Items 1–5 are judgment or policy rules with no mechanical counterpart.
+Reinstating them as concise rules (the plan-first pattern) is a product
+decision, recorded here rather than silently re-added.
