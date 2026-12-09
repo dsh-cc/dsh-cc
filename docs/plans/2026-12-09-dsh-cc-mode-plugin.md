@@ -1,9 +1,9 @@
 # dsh-cc-mode: an official operating-mode plugin with `/dsh-cc-mode` as the user entry
 
 - **Date**: 2026-12-09
-- **Status**: REV 12 — folding round-11 findings (critic GO-WITH-CHANGES 1P1+2P2, codex GO-WITH-CHANGES 1P2). No NO-GO since round 7; no open P0 since round 7; the round-10/11 findings are P2-level fixture and spec hygiene.
+- **Status**: REV 13 — round 12 verdicts: critic **GO**, codex **GO** on REV 12; grok GO-WITH-CHANGES on REV 11 (its one P1 was already fixed in REV 12, and its three hardening notes are folded here). No NO-GO since round 7; no open P0 since round 7.
 - **Deliverable**: design document for a new official plugin `packages/plugin/dsh-cc-mode`. No code is written by this document; it specifies every file, its exact contract, and the verification gates so an implementer can proceed without design decisions.
-- **Ledger**: REV 1 `83fe5f9a`; REV 2 `dd956b73`; REV 3 `86685905`; REV 4 `9e1a07ac`; REV 5 `fe480073`; REV 6 `f2ac8c48`; REV 7 `4e0bb8ae`; REV 8 `400b568a`; REV 9 `a06215f9`; REV 10 `e9636e1b`; REV 11 `f0a00c36`. Round-11 fold ledger in §10; older rounds archived at §§11–18. No finding from any seat has been rejected.
+- **Ledger**: REV 1 `83fe5f9a`; REV 2 `dd956b73`; REV 3 `86685905`; REV 4 `9e1a07ac`; REV 5 `fe480073`; REV 6 `f2ac8c48`; REV 7 `4e0bb8ae`; REV 8 `400b568a`; REV 9 `a06215f9`; REV 10 `e9636e1b`; REV 11 `f0a00c36`; REV 12 `b7fca522`. Round-12 verdicts in §10; older rounds archived at §§11–19. No finding from any seat has been rejected.
 
 ## 1. Background and motivation
 
@@ -603,7 +603,10 @@ above.
 5. **README trio** — `# @dsh-cc/plugin-dsh-cc-mode`, summary, `## Components`,
    `## Install` (`/plugin marketplace add dsh-cc/dsh-cc`, `/plugin install
    dsh-cc-mode@dsh-cc`), `## Update`, "what the mode changes" (autonomy class, persistence
-   boundary, defers-to-project-rules note). `pnpm check:readme --write`; README.zh mirrors.
+   boundary, defers-to-project-rules note, and the long-run v1 limitation as its own sentence:
+   a round that edits the operator's pre-existing UNTRACKED file keeps the bytes and reports
+   instead of committing — README.zh translates that sentence so both READMEs carry it).
+   `pnpm check:readme --write`; README.zh mirrors.
 6. **Registration touches**: root `.claude-plugin/marketplace.json` entry; root README
    plugin list/count; the capabilities row, literal (below); then `pnpm docs:parity`
    (also rewrites `docs/claude-code-capabilities.json`; `pnpm check:parity` verifies).
@@ -836,7 +839,7 @@ whole-tree hash.
 | Discard erases pre-existing edits | long-run discards only baseline-clean, exclusively-owned paths; dirty/uncertain → keep and report |
 | A round that edits an operator's UNTRACKED file cannot commit it | Deliberate v1 limitation: the round patch cannot apply to the empty HEAD blob, so the round keeps the bytes and reports instead of committing; noted in the README |
 
-## 8. Resolved questions (rounds 1–11)
+## 8. Resolved questions (rounds 1–12)
 
 All round-1..4 questions resolved in earlier revisions and superseded by the fuller
 contracts here. Round-6 raised no new open questions; §6 carries eight scenarios across
@@ -845,12 +848,34 @@ seven each start on their own clone with an explicit activation turn.
 
 ## 9. (reserved)
 
-## 10. Round-11 fold ledger
+## 10. Round-12 verdicts and folds
+
+Critic **GO** on REV 12 (`b7fca522`): no findings within the confirmation scope; all three
+round-11 folds verified present; it traced the three-way failure postcondition, variant (D)'s
+literal setup, and executed the pinned model-id regex in Node (compiles; matches the slug
+families and bare aliases; does not match `dsh-cc-mode`). Its only note was a ledger-hygiene
+label (critic round-11 F1 is P1, not P2) → FIXED in this revision.
+
+Codex **GO** on REV 12: no remaining defect requiring a design decision or making a gate
+vacuous/unpassable.
+
+Grok GO-WITH-CHANGES on REV 11 (its verdict arrived after REV 12 was committed; its one P1
+was the same worktree-endpoint contradiction already fixed in REV 12 — the fix matches
+grok's recommended wording exactly). Its three hardening notes → FOLDED in this revision:
+(1) variant (D) now requires the operator's staged blob to DIFFER from its HEAD blob (so a
+missing reinstall fails rather than passing by accident), records the isolated index state,
+and verifies staging by `git ls-files -s` blob hashes; (2) variant (D)'s failing hook is
+installed only on the preservation clone; (3) the README outline now names the long-run v1
+limitation sentence explicitly so README.zh has a source line to translate.
+
+Rejected: none.
+
+## 11. Round-11 fold ledger (archive)
 
 Round-11 verdicts: critic and codex both GO-WITH-CHANGES, one P2 each; grok pending. No
 NO-GO; no open P0. Both seats verified all round-10 folds present in the committed blob.
 
-Critic F1 (P2) the failed-commit postcondition required two incompatible worktree states
+Critic F1 (P1) the failed-commit postcondition required two incompatible worktree states
 ("every worktree byte ... as they were before the round" vs "leave the worktree bytes as
 they stood after the round") → FOLDED (the postcondition is now explicitly THREE-WAY: HEAD
 and the index match the captured PRE-round baseline, while the worktree keeps the round's
@@ -868,7 +893,7 @@ word-boundary regex covering the slug families and the bare routing aliases).
 
 Rejected: none.
 
-## 11. Round-10 fold ledger (archive)
+## 12. Round-10 fold ledger (archive)
 
 Round-10 verdicts: critic GO-WITH-CHANGES (1P1+1P2), codex GO-WITH-CHANGES (2P2). No NO-GO;
 no open P0. Every round-9 fold was verified present by both seats (the critic traced the
@@ -900,7 +925,7 @@ unchanged HEAD, worktree bytes, and baseline staging).
 
 Rejected: none.
 
-## 12. Round-9 fold ledger (archive)
+## 13. Round-9 fold ledger (archive)
 
 Round-9 verdicts: critic GO-WITH-CHANGES (3P1+1P2), codex GO-WITH-CHANGES (2P2). No NO-GO;
 no open P0.
@@ -935,7 +960,7 @@ grant, not just outside the temp-dir write root).
 
 Rejected: none.
 
-## 13. Round-8 fold ledger (archive)
+## 14. Round-8 fold ledger (archive)
 
 Round-8 verdicts: critic **GO** (one optional P2), codex GO-WITH-CHANGES (1 P2), grok
 GO-WITH-CHANGES (2 P1). No NO-GO; no open P0.
@@ -965,7 +990,7 @@ the agent must not call `blocked`).
 
 Rejected: none.
 
-## 14. Round-7 fold ledger (archive)
+## 15. Round-7 fold ledger (archive)
 
 Round-7 verdicts: critic GO-WITH-CHANGES (2P1+2P2), codex GO-WITH-CHANGES (2P2), grok
 GO-WITH-CHANGES (3P1+4P2) — no seat returned NO-GO and no seat left an open P0/P1 on the
@@ -1005,7 +1030,7 @@ FOLDED (same as critic F3).
 
 Rejected: none.
 
-## 15. Round-6 fold ledger (archive)
+## 16. Round-6 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 worker rule 2 fleet-prepend dangling reference → FOLDED (rule
 2 now sources the block explicitly: the copy-verbatim fleet block if the kickoff carried
@@ -1046,7 +1071,7 @@ only and forbids declaring quiescence while a `Task` call is outstanding). Grok'
 
 Rejected: none.
 
-## 16. Round-5 fold ledger (archive)
+## 17. Round-5 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 scenario session-start map incomplete/contradictory → FOLDED
 (§6 now enumerates every scenario's clone and activation turn: 1=A, 2=B, 3 continues 2,
@@ -1083,7 +1108,7 @@ its own children, and requires re-reading the list until none are running).
 
 Rejected: none.
 
-## 17. Round-4 fold ledger (archive)
+## 18. Round-4 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 goal-tool anchors unresolvable in this repo → FOLDED (§2.2
 restated: source lives in the upstream harness at the presubmit-pinned sibling ref,
@@ -1130,7 +1155,7 @@ depends on the launcher → FOLDED (canary probe makes it verified, not assumed)
 
 Rejected: none.
 
-## 18. Round-3 fold ledger (archive)
+## 19. Round-3 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 check-5a contradiction → FOLDED (§ Autonomy: exact-action
 confirmation at point of execution; standing instructions do not pre-authorize — check 5a
