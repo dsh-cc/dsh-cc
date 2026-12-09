@@ -856,7 +856,7 @@ seven each start on their own clone with an explicit activation turn.
 
 ## 9. (reserved)
 
-## 10. Round-12 verdicts and folds
+## 10. Final verdicts (rounds 12–14) and folds
 
 Critic **GO** on REV 12 (`b7fca522`): no findings within the confirmation scope; all three
 round-11 folds verified present; it traced the three-way failure postcondition, variant (D)'s
