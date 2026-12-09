@@ -13,14 +13,12 @@ proof.
 
 ## Status
 
-This is the M0 skeleton: manifest, skill, references, and the evaluation-package
-wiring. The `.mjs` runtime scripts (environment provisioning, index build,
-retrieval, Lean checking, claim and budget ledgers) land in later waves.
-
-`math-research` gates each milestone on file presence. The M1, M2, and M3
-sections of the skill activate only when the scripts they name exist under the
-installed skill's `scripts/` directory. An installed skeleton therefore reports
-a missing capability instead of claiming a check it cannot run.
+The runtime is fully landed. Every M0–M3 script ships with the skill under
+`skills/math-research/scripts/`: environment provisioning and index build,
+premise retrieval, Lean checking with proof binding, three-layer verification,
+the fidelity gate and its measurement, budgeted proof search, the claim and
+budget ledgers, and the discovery loop with its evaluator gate and experience
+store. Nothing is deferred to a later wave.
 
 ## Prerequisites
 

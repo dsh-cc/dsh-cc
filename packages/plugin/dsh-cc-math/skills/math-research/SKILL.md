@@ -24,23 +24,22 @@ correctness) and `statement_faithful` (graded: `anchored` | `human-confirmed` |
 
 ## Milestone gates (feature gate = file presence)
 
-M0 is the shared foundation and every later milestone needs it. M1, M2 and M3
-are stacked increments, not alternative modes: each section below activates
-only when **all** of the scripts it names exist under
-`${CLAUDE_SKILL_DIR}/scripts/`. Check with `ls` before promising a capability.
+Every M0–M3 script ships with the skill under `${CLAUDE_SKILL_DIR}/scripts/`;
+nothing is deferred and there is no capability to check for. M0 is the shared
+foundation and every later milestone needs it. M1, M2 and M3 are stacked
+increments, not alternative modes.
 
-| Milestone | Required scripts | Provides |
+| Milestone | Scripts | Provides |
 | --- | --- | --- |
 | M0 | `mathlib-env.mjs`, `mathlib-index.mjs`, `mathlib-search.mjs`, `lean-run.mjs`, `claim-ledger.mjs`, `budget-ledger.mjs` | environment, index, retrieval, L2 checker with proof binding, core claim states, budget ledger |
 | M1 | M0 + `math-verify.mjs`, `sympy-run.mjs` | three-layer verification, fidelity gate, `anchored` grade |
 | M2 | M1 + `search-state.mjs` (with `search.json` and `attempts/`) | budgeted proof search, repair rounds, scaffolding |
 | M3 | M2 + `experience.mjs`, `evaluator-gate.mjs` | discovery loop, evaluator gate, experience store, extended claim table |
 
-A missing script is a missing capability: report it and stop that step. Never
-imitate a check in prose, never widen a claim to cover a step that did not run,
-and never silently select a weaker path — the wallet and the ledger both record
-what actually executed. There is no settings flag and no environment variable
-that turns a milestone on.
+Never imitate a check in prose, never widen a claim to cover a step that did not
+run, and never silently select a weaker path — the wallet and the ledger both
+record what actually executed. There is no settings flag and no environment
+variable that turns a milestone on.
 
 ## Run directory and manifest
 
@@ -98,9 +97,8 @@ text. Parse the JSON; never scrape the log.
 
 ## M1 formalization and fidelity gate
 
-Activates when `math-verify.mjs` and `sympy-run.mjs` exist. Verification is
-three independent layers — L2 formal proof, L1 computation, L3 semantic
-fidelity — with one verdict each. The kernel pair-equivalence proves only that
+Verification is three independent layers — L2 formal proof, L1 computation, L3
+semantic fidelity — with one verdict each. The kernel pair-equivalence proves only that
 two formalizations agree with each other; it never upgrades fidelity and is
 recorded as advisory `pairEquivalence`. The gate, its nine-row decision table,
 the `disputeReason` values and the single pre-commitment retry window are in
@@ -117,7 +115,7 @@ ledger error. Absent Python ≥3.10 with sympy, `computation_verified` is
 
 ## M2 proof search
 
-Activates when `search-state.mjs` exists. `search.json` lives in the problem dir
+`search.json` lives in the problem dir
 and is the only record of the loop; `search-state.mjs` is its sole writer and
 rewrites the whole file atomically.
 
@@ -180,8 +178,7 @@ is left `discarded`. It reports the discarded `opIds`; the charge side stays wit
 
 ## M3 discovery
 
-Activates when `experience.mjs` and `evaluator-gate.mjs` exist. Manifest
-`discovery` carries the loop parameters (`selectionK`, `convergenceG`,
+Manifest `discovery` carries the loop parameters (`selectionK`, `convergenceG`,
 `rngSeed`, `populationSize`, `programLanguage`, `evaluatorSignature`) and
 `trustedExamples` carries the pinned examples; there is no ambient setting.
 

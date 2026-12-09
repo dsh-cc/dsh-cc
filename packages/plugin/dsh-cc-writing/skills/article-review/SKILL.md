@@ -34,7 +34,7 @@ Apply these defaults and record each adopted default in
 | --- | --- |
 | operation | `review` |
 | question | from the user, or derived from the article and recorded in `defaultsApplied` |
-| requiredQuestions | from the user, or exactly `[{id:"q1", text: question}]` | 〔src:ws:docs/plans/2026-10-25-writing-harness-plugin.md#L157-L157〕
+| requiredQuestions | from the user, or exactly `[{id:"q1", text: question}]` | 〔src:ws:docs/plans/2026-10-25-writing-harness-plugin.md#L154-L154〕
 | allowBodyChanges | false | 〔src:ws:docs/plans/2026-10-25-writing-harness-plugin.md#L159-L159〕
 | plan | descriptive only |
 | profile | the closest profile for the article under review: `technical`, `research`, `opinion`, `technical-ste`, `technical-essay`, `academic`, `natural-prose`, or `engineering-strategy`; ask if ambiguous |

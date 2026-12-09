@@ -27,6 +27,12 @@ if ! git diff --quiet -- pnpm-lock.yaml; then
   exit 1
 fi
 
+# Local-only branch discipline (NOT in presubmit — CI runs a detached HEAD, so
+# the question does not apply there). Blocks direct commits on main; merges and
+# ALLOW_MAIN_COMMIT=1 are exempt. Runs before the install heal so a main commit
+# fails instantly.
+node scripts/check-branch-discipline.mjs
+
 if [ ! -e node_modules ]; then pnpm install --frozen-lockfile; fi
 
 # Static gates, same order as presubmit (plain node, no build needed).
@@ -35,6 +41,7 @@ node scripts/check-project-identity.mjs
 node scripts/check-publish-manifests.mjs
 node scripts/check-readme.mjs
 node scripts/marketplace.test.mjs
+node scripts/check-agent-prose.mjs
 node scripts/check-file-size.mjs
 node scripts/check-tui-boundary.mjs
 node scripts/check-deep-src-imports.mjs

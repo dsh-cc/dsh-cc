@@ -197,6 +197,16 @@ jobs:
         working-directory: dsh-cc
         run: node scripts/check-readme.test.mjs
 
+      # Agent-prose hygiene gate (broken links/markers, stale claims,
+      # rubric category names — see scripts/check-agent-prose.mjs).
+      - name: Agent prose hygiene (check:agent-prose)
+        working-directory: dsh-cc
+        run: node scripts/check-agent-prose.mjs
+
+      - name: Agent prose hygiene self-test
+        working-directory: dsh-cc
+        run: node scripts/check-agent-prose.test.mjs
+
       # Ratchet mode: the baseline freezes existing over-budget files
       # (shrink-only); once the baseline is empty the gate becomes a hard
       # ≤500-line cap.

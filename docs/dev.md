@@ -140,7 +140,11 @@ stale claims are yours.
 - Deps in a fresh worktree: run `pnpm install --frozen-lockfile` inside the
   worktree. pnpm hard-links packages from its shared global content-addressable
   store, so this is fast, needs no network, and yields a real self-contained
-  node_modules (`.bin` shims included).
+  node_modules (`.bin` shims included). `dist/` is not needed either — a
+  mid-work `Cannot find module` means run the install, not a build.
+- A worktree's base is HEAD: uncommitted changes in the main checkout are
+  invisible there. Commit or stash in the main checkout first if the worktree
+  needs them.
 - Never symlink node_modules from the main checkout into a worktree (the
   removed `scripts/link-worktree-deps.sh` approach): it polluted sibling
   worktrees, missed per-package node_modules, and broke `.bin`.

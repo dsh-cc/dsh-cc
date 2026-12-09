@@ -5,7 +5,7 @@ Operational contract for statement-check mode (`lean-run.mjs --statement-check`)
 (`fidelity-measure.mjs`) — design §4.1 and §4.3. Read this before writing a
 statement; the gate's grade is what a claim is allowed to rest on.
 
-## Statement artifacts (§4.1)
+## Statement artifacts
 
 ```
 statement.md     # the original NL proposition: user-supplied, read-only
@@ -26,7 +26,7 @@ the elaborated type of `statementDeclName` into `binding.json`
 Two propositions are ALWAYS compared by the kernel's definitional equality —
 never by string comparison, and never by model judgement.
 
-## The three checks (§4.3)
+## The three checks
 
 1. **Back-translation** (model judgement): `statement.lean` → NL, compared with
    `statement.md`. Record `{ equivalent: true | false | "uncertain", differences }`.
@@ -87,8 +87,8 @@ this run, so no axiom audit runs).
 
 - `anchored` — row 2 only: a trusted reference exists and the kernel-checked
   equivalence passes. The reference is the semantic anchor. Supports `proven`.
-- `human-confirmed` — a human confirmed equivalence through the §3.3 escalation
-  channel (the confirmation record is required). Supports `proven`.
+- `human-confirmed` — a human confirmed equivalence through the
+  human-escalation channel (the confirmation record is required). Supports `proven`.
 - `model-assessed` — row 1 exactly: check 1 = `equivalent`, check 3 = clean, AND
   no reference exists. Supports only `proven-of-formal-statement`.
 - `disputed` — everything else. `uncertain` is never a pass: check 1 must be
@@ -108,10 +108,10 @@ this run, so no axiom audit runs).
 - `allowHumanFidelity=false` → a committed dispute is terminal `fidelity-failed`.
   `allowHumanFidelity=true` → `escalation: "human-escalation"`: ask the user,
   then record the outcome as a `human-ruling` record in the claim ledger.
-- Fidelity escalation happens ONLY in the main conversation (`ask_user_question`,
-  §3.3). A delegated child has no ask channel: it records its judgment and
-  returns files.
-- **L1/L2 conflict** (§4.4, §6.3): an authoritative full-isolation L1 failure
+- Fidelity escalation happens ONLY in the main conversation
+  (`ask_user_question`). A delegated child has no ask channel: it records its
+  judgment and returns files.
+- **L1/L2 conflict**: an authoritative full-isolation L1 failure
   while L2 passes sets `statement_faithful=disputed` and emits a
   `counterexample` (full isolation) plus `dispute` record; `math-verify.mjs`
   exits `4`. Escalate or terminate — the conflict is never silently resolved,
@@ -139,7 +139,7 @@ Exit codes: `fidelity-gate` `0` decided · `3` retry pending (nothing written) �
 fidelity retry pending · `2` blocked (`fidelity-missing`,
 `isolation-violation`, `config-invalid`, `io`).
 
-## Measurement protocol (§4.3)
+## Measurement protocol
 
 Unit is the immutable `(NL statement, formal statement)` pair. "Accepted" = the
 gate's grade is `model-assessed` or better, measured BEFORE any human escalation.
