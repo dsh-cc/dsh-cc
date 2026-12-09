@@ -94,7 +94,7 @@ Maintainers: keep this table consistent with `DSH_HARNESS_REF` in `.github/workf
 
 ### Optional official plugins
 
-The bundles are sufficient for the quick start. The `dsh-cc` marketplace has six optional official plugins.
+The bundles are sufficient for the quick start. The `dsh-cc` marketplace has seven optional official plugins.
 
 - **`dsh-cc-agents`** has three subagents, five skills, and optional Serena hooks.
   - `critic` uses `opus` for analysis and review.
@@ -111,6 +111,7 @@ The bundles are sufficient for the quick start. The `dsh-cc` marketplace has six
 - **`dsh-cc-math`** has one mathematical research skill: Lean 4 formalization with a graded fidelity record, budgeted proof search against Mathlib premise retrieval, and evaluator-gated discovery loops.
   - The Lean kernel is the only proof authority; fidelity checks are graded, not assumed.
   - It needs Node 24 for `node:sqlite` FTS5, provisions pinned Lean and Mathlib once into `.math/` in your workspace, and treats Python with sympy as optional.
+- **`dsh-cc-mode`** adds the dsh-cc operating mode, activated when you type `/dsh-cc-mode`: plan-first, three-seat review, evidence discipline, and playbook-routed work, with a worker contract for plain subagents.
 
 Use the scoped subagent names, for example, `dsh-cc-agents:critic`. The bridge hooks do not get approval for each permitted command invocation.
 
@@ -134,7 +135,7 @@ To update an installed plugin, update the marketplace first. Then update the plu
 
 A marketplace update by itself does not update the installed plugin. Restart dsh after the plugin update.
 
-Read each plugin README for its configuration and limits: [agents](packages/plugin/dsh-cc-agents/README.md), [writing](packages/plugin/dsh-cc-writing/README.md), [shunt](packages/plugin/dsh-cc-shunt/README.md), [Codex](packages/plugin/cc-codex-bridge/README.md), [Grok](packages/plugin/cc-grok-bridge/README.md), and [math](packages/plugin/dsh-cc-math/README.md).
+Read each plugin README for its configuration and limits: [agents](packages/plugin/dsh-cc-agents/README.md), [writing](packages/plugin/dsh-cc-writing/README.md), [shunt](packages/plugin/dsh-cc-shunt/README.md), [Codex](packages/plugin/cc-codex-bridge/README.md), [Grok](packages/plugin/cc-grok-bridge/README.md), [math](packages/plugin/dsh-cc-math/README.md), and [mode](packages/plugin/dsh-cc-mode/README.md).
 
 ## Write and review documents with VWA
 
@@ -233,7 +234,7 @@ This project uses dsh-cc for development. Its model routes are user configuratio
 | Skills | 2 | 2 | 2 | 0 |
 | Subagents | 0 | 5 | 0 | 0 |
 | MCP | 2 | 1 | 0 | 0 |
-| Plugins and marketplaces | 0 | 6 | 1 | 0 |
+| Plugins and marketplaces | 0 | 7 | 1 | 0 |
 | Settings | 2 | 3 | 4 | 0 |
 | Permissions | 0 | 2 | 1 | 0 |
 | Models | 0 | 1 | 0 | 0 |
