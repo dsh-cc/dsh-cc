@@ -3016,6 +3016,8 @@ importers:
 
   packages/plugin/dsh-cc-math: {}
 
+  packages/plugin/dsh-cc-mode: {}
+
   packages/plugin/dsh-cc-shunt: {}
 
   packages/plugin/dsh-cc-writing: {}
