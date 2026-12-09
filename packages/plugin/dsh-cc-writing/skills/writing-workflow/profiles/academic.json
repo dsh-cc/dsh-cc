@@ -2,7 +2,10 @@
   "schemaVersion": 1,
   "id": "academic",
   "description": "Strictly argued academic writing in Chinese or English. Keep the paper skeleton complete, pair every claim with its evidence, protect hedges, and give every citation a carrying sentence.",
-  "applicableLanguages": ["zh", "en"],
+  "applicableLanguages": [
+    "zh",
+    "en"
+  ],
   "rules": [
     {
       "id": "academic-paper-skeleton",
@@ -24,7 +27,7 @@
     },
     {
       "id": "academic-terminology-consistency",
-      "instruction": "One concept, one name throughout; synonymous paraphrase appears only at first definition.",
+      "instruction": "One concept, one name throughout; synonymous paraphrase appears only at first definition. A quantity that has a symbol keeps that symbol; one quantity never carries two symbols, and one symbol never carries two quantities. Every important quantity or symbol is defined at first use.",
       "rationale": "user genre requirement (design §5.2)",
       "severity": "advisory"
     },
@@ -38,6 +41,42 @@
       "id": "academic-tense-and-voice",
       "instruction": "Method in past tense / passive or the venue's established convention; contribution list in present tense.",
       "rationale": "user genre requirement (design §5.2)",
+      "severity": "advisory"
+    },
+    {
+      "id": "academic-metric-definition",
+      "instruction": "A metric that admits more than one reading is given its full formula where it first appears, not only its name.",
+      "rationale": "two readers can compute two different numbers from one metric name (protocol §5)",
+      "severity": "advisory"
+    },
+    {
+      "id": "academic-formula-prose-division",
+      "instruction": "Let a formula carry the quantity and one sentence of plain prose carry what it means; do not restate the formula in words, and do not leave the formula without that one sentence.",
+      "rationale": "mechanical restatement is length without information; silence is a formula the reader must reverse-engineer (protocol §5)",
+      "severity": "advisory"
+    },
+    {
+      "id": "academic-quantity-object-named",
+      "instruction": "When several quantities of the same kind are in play, name the object each number belongs to (e.g. a parameter update, a gradient evaluation point, an evaluation point, or the reported loss).",
+      "rationale": "a number whose object is unstated cannot be reproduced (protocol §5)",
+      "severity": "advisory"
+    },
+    {
+      "id": "academic-assumption-scope",
+      "instruction": "State the assumptions a result depends on, and mark a conclusion that holds only under them.",
+      "rationale": "an unstated assumption turns a scoped result into an overclaim (protocol §5)",
+      "severity": "advisory"
+    },
+    {
+      "id": "academic-claim-kind-legible",
+      "instruction": "Keep four claim kinds distinguishable in the wording: a proved result, a measured observation, an interpretation of that observation, and an untested hypothesis. Never write a plausible explanation as an established mechanism. When the evidence settles nothing, the text says so.",
+      "rationale": "an unexplained observation must not be written as an established mechanism; a stated gap costs the reader less than an invented conclusion (protocol §4)",
+      "severity": "advisory"
+    },
+    {
+      "id": "academic-transfer-stated",
+      "instruction": "When a conclusion is drawn from a specific model, scale, batch size or training regime, name that regime in the sentence that states the conclusion.",
+      "rationale": "a mechanism found at one scale that is published as if it held at every scale is a silent scope claim (protocol §4)",
       "severity": "advisory"
     }
   ],
