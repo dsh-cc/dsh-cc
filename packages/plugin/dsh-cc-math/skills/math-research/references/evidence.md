@@ -5,7 +5,7 @@ How L2 verdicts, L1 tiers and claims become durable evidence (design §4.1,
 (pass | fail | not-applicable), `formal_proof_valid` (the kernel's answer
 only), `statement_faithful` (graded; M1 fills the gate).
 
-## L2: lean-run.mjs (proof binding, §4.4)
+## L2: lean-run.mjs (proof binding)
 
 ```
 node "${CLAUDE_SKILL_DIR}/scripts/lean-run.mjs" --problem <dir> --env <env-dir> --statement-check
@@ -18,7 +18,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/lean-run.mjs" --problem <dir> --env <env-dir> 
   requires that record and never imports the sorry-ed declaration.
 - Proof mode builds `proof.lean` in the attempt's OWN build directory
   (`attempts/<id>/build/`) with its own wrapper-lakefile copy pointing at the
-  shared immutable env (per-attempt isolation, §4.2).
+  shared immutable env (per-attempt isolation).
 - Binding: `proofDeclName` exists as a theorem; the two recorded elaborated
   propositions are definitionally equal (Inspector.lean, term-level
   `isDefEq`); the scoped axiom audit admits only
@@ -33,7 +33,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/lean-run.mjs" --problem <dir> --env <env-dir> 
   env receipt digest; `--expect-hashes` re-checks and any change invalidates
   (exit 1, `hash-mismatch`). Exit `2` = blocked (config/env receipt errors).
 
-## L1: sympy-run.mjs tiers (§4.4)
+## L1: sympy-run.mjs tiers
 
 `--script checker.py [--work-root <dir>] [--timeout-ms 60000]` runs the
 generated checker with a fresh temp cwd under `.math/`, wall+CPU limits.
@@ -43,7 +43,7 @@ never serve as counterexample evidence — a partial run claiming `fail` is a
 ledger error. No Python ≥3.10+sympy → `not-applicable`, never pass/fail.
 Exit 3 on timeout/spawn error.
 
-## Claims: claim-ledger.mjs (§6.3 M0 core)
+## Claims: claim-ledger.mjs (M0 core)
 
 ```
 node "${CLAUDE_SKILL_DIR}/scripts/claim-ledger.mjs" open --run <dir> --claim-id c-1
@@ -75,10 +75,10 @@ node "${CLAUDE_SKILL_DIR}/scripts/claim-ledger.mjs" verify|status --run <dir>
   table; `experiment-supported`/`revalidation-pending` arrive with M3.
 
 Evidence layout: `evidence/<claimId>/<kind>/…` + `RECEIPT.json` (all file
-sha256s, generating command, timestamp, §9.4). `report.md` cites claims with
+sha256s, generating command, timestamp). `report.md` cites claims with
 their receipt verification results. Novelty is advisory only, never a gate.
 
-## Environment receipts (§3.2, §4.2)
+## Environment receipts
 
 `mathlib-env.mjs status|provision|verify --dest .math/env/<env-id> [--pin …]`;
 `env-id = <mathlibRev>-<platform>`. A valid receipt is reused as-is; an
@@ -102,7 +102,7 @@ agent cannot know these bytes; the fields exist and provisioning is
    — the matching Lean release archive per platform (same pin discipline as
    formal-design's `lean-toolchain.json`).
 
-## Memory close-out (§7.1, M1 procedure referenced here for evidence flow)
+## Memory close-out (the M1 procedure referenced here for evidence flow)
 
 At run end, durable conclusions go to `memory_save`, one fact per topic file:
 theorems/counterexamples → type `reference` (name slug

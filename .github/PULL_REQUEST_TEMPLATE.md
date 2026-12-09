@@ -5,6 +5,10 @@
 ## Verification
 
 > Required. Match evidence to the claim. A green build alone does not prove runtime behavior.
+> Before verifying, write down the behavior under test, how it is driven, and
+> the pass criteria. Prefer fixes in this order: code correctness → static
+> analysis / CI → hooks / rules → skills → prose changes last. No observation,
+> no claim.
 
 - **How driven:** <!-- UI / API / CLI / unit test / docs-only / N/A + reason -->
 - **Pass criteria:** <!-- Observable outcome that means this PR is correct -->

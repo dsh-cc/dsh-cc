@@ -11,7 +11,7 @@ discipline, §5.3 budget semantics). Read this BEFORE the first reservation.
 - **Atomic writes.** Every mutation rewrites the whole file (temp + rename);
   the intent log inside `budget.json` is included. There is no byte-append
   anywhere.
-- **Admission is exact** (§5.3). `reserve` is granted only if
+- **Admission is exact.** `reserve` is granted only if
   `charged + new envelope ≤ budget.tokens`, where
   `charged = settled usage + retained discarded charges + outstanding envelopes`,
   AND `intents + 1 ≤ budget.attempts`, AND the run deadline
@@ -22,12 +22,12 @@ discipline, §5.3 budget semantics). Read this BEFORE the first reservation.
 - **Settlement is opId-keyed and idempotent.** `settle` replaces the
   reservation (or a retained rollback charge, when late evidence arrives)
   with actual usage; the same settlement twice changes nothing.
-- **Rollback never refunds** (§3.3/v4). `rollback-unsettled` marks
+- **Rollback never refunds.** `rollback-unsettled` marks
   outstanding intents `discarded` and RETAINS the envelope as a conservative
   charge (settled at face value, since actual usage is unknowable) until a
   later settlement with real usage replaces it. Charges can neither be lost
   nor double-counted.
-- **Resume replay has a fixed order** (§3.3/§5.1): (1) reconcile unsettled
+- **Resume replay has a fixed order**: (1) reconcile unsettled
   intents against `result.json` files by sha256 hash first; (2) then roll
   back whatever is still unsettled. Replay is idempotent.
 
@@ -51,13 +51,13 @@ Exit codes: `0` ok · `2` blocked/refused (`budget-exceeded`, `attempt-cap-excee
 
 `status` reports `totals`: `settledTokens`, `outstandingReservedTokens`,
 `discardedChargeTokens`, `chargedTokens`, `remainingTokens`, `attemptsUsed`
-against `attemptsCap`, plus `deadline` / `afterDeadline`. Default caps (§9.1,
-written out): attempts 8, tokens 200000, wall-clock 1800000 ms; the envelope
-default for one attempt is 25000 tokens.
+against `attemptsCap`, plus `deadline` / `afterDeadline`. Default caps: attempts 8,
+tokens 200000, wall-clock 1800000 ms; the envelope default for one attempt is
+25000 tokens.
 
 ## Run skeleton
 
 `init-run.mjs init --runs-root .math/runs --run-id <id> [--manifest <file>]`
-creates the §9.1 directory (`run-manifest.json` with defaults materialized,
+creates the run directory (`run-manifest.json` with defaults materialized,
 `problems/`, `population/`, `claims.jsonl`, `budget.json`, `evidence/`,
 `report.md`) and refuses to reinitialize an existing run.
