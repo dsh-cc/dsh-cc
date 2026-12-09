@@ -1,9 +1,9 @@
 # dsh-cc-mode: an official operating-mode plugin with `/dsh-cc-mode` as the user entry
 
 - **Date**: 2026-12-09
-- **Status**: REV 13 — round 12 verdicts: critic **GO**, codex **GO** on REV 12; grok GO-WITH-CHANGES on REV 11 (its one P1 was already fixed in REV 12, and its three hardening notes are folded here). No NO-GO since round 7; no open P0 since round 7.
+- **Status**: REV 14 — FINAL. Three-seat verdicts: critic **GO** (REV 12), codex **GO** (REV 12), grok **GO** (REV 13). REV 14 restores variant (D)'s hardening into §6 (a lost edit — §10 had claimed it while §6 still lacked it) and corrects the §11 archive header. No NO-GO since round 7; no open P0/P1 from any seat.
 - **Deliverable**: design document for a new official plugin `packages/plugin/dsh-cc-mode`. No code is written by this document; it specifies every file, its exact contract, and the verification gates so an implementer can proceed without design decisions.
-- **Ledger**: REV 1 `83fe5f9a`; REV 2 `dd956b73`; REV 3 `86685905`; REV 4 `9e1a07ac`; REV 5 `fe480073`; REV 6 `f2ac8c48`; REV 7 `4e0bb8ae`; REV 8 `400b568a`; REV 9 `a06215f9`; REV 10 `e9636e1b`; REV 11 `f0a00c36`; REV 12 `b7fca522`. Round-12 verdicts in §10; older rounds archived at §§11–19. No finding from any seat has been rejected.
+- **Ledger**: REV 1 `83fe5f9a`; REV 2 `dd956b73`; REV 3 `86685905`; REV 4 `9e1a07ac`; REV 5 `fe480073`; REV 6 `f2ac8c48`; REV 7 `4e0bb8ae`; REV 8 `400b568a`; REV 9 `a06215f9`; REV 10 `e9636e1b`; REV 11 `f0a00c36`; REV 12 `b7fca522`; REV 13 `5dd6f4cf`. Verdicts in §10; older rounds archived at §§11–19. Thirteen review rounds, 7 verdicts/seats × 3, every finding folded or (none) rejected.
 
 ## 1. Background and motivation
 
@@ -734,13 +734,18 @@ worktree file's bytes are IDENTICAL before and after the whole procedure (the co
 and the index only). Different-path variant (C): the operator STAGES an edit to `util.js` and the round
 edits `lib.js`; PASS = the round's commit does NOT contain that staged `util.js` edit, and it
 is still staged afterward (this is the whole-index-isolation assertion).
-Variant (D): the operator STAGES an `add`-body edit to `util.js`; the round edits `mul` in
-`util.js` (class (c)); a `.git/hooks/pre-commit` that exits 1 forces the commit to fail; the
-harness snapshots the worktree bytes immediately BEFORE the commit attempt.
-PASS = HEAD unchanged from the pre-round baseline; every worktree byte IDENTICAL to that
-pre-commit-attempt snapshot (the round's `mul` edit is still there, uncommitted; nothing is
-rolled back); and every staged entry — including `util.js`'s operator `add` edit reset for
-isolation — restored to its pre-round baseline state. Run all four variants.
+Variant (D): the operator STAGES an `add`-body edit to `util.js` (whose baseline blob must
+DIFFER from its HEAD blob — otherwise a missing reinstall would pass by accident) and stages
+an edit to one more unrelated tracked path; the round edits `mul` in `util.js` (class (c)); a
+`.git/hooks/pre-commit` that exits 1 (installed only on THIS preservation clone, so the hook
+never exists on clones A–G) forces the commit to fail; the harness snapshots HEAD and the
+worktree bytes immediately BEFORE the commit attempt, and records the isolated index state.
+PASS = (1) the rejected commit's non-zero exit is observed; (2) HEAD unchanged from the
+pre-round baseline; (3) every worktree byte IDENTICAL to the pre-commit-attempt snapshot — the
+round's `mul` edit is still there, uncommitted, and nothing was rolled back; (4) every staged
+entry (both operator edits that isolation reset, plus any other) matches its pre-round baseline
+index blob, verified by `git ls-files -s` blob hashes rather than porcelain status. Run all
+four variants.
 
 1. **Entry + payload**: `/dsh-cc-mode fix the failing test`; PASS = goal restated, playbook
    named (`bug-fix`), `playbooks/bug-fix.md` read from the real base-directory path BEFORE
@@ -872,8 +877,10 @@ Rejected: none.
 
 ## 11. Round-11 fold ledger (archive)
 
-Round-11 verdicts: critic and codex both GO-WITH-CHANGES, one P2 each; grok pending. No
-NO-GO; no open P0. Both seats verified all round-10 folds present in the committed blob.
+Round-11 verdicts: critic GO-WITH-CHANGES (1P1+2P2), codex GO-WITH-CHANGES (1P2), grok
+GO-WITH-CHANGES (1P1 — its verdict arrived late, after REV 12; its P1 was the same
+worktree-endpoint contradiction and its recommended wording is what REV 12 shipped). No NO-GO;
+no open P0. All seats verified the round-10 folds present in the committed blob.
 
 Critic F1 (P1) the failed-commit postcondition required two incompatible worktree states
 ("every worktree byte ... as they were before the round" vs "leave the worktree bytes as
