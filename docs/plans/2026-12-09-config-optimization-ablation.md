@@ -166,32 +166,38 @@ checked each rule against the live tree.
 
 ### Still lost (no live home; ranked by operational risk)
 
-1. **Mid-session worktree prohibition** — nothing states that entering a
-   worktree after startup mis-binds serena's symbol tools to the startup tree.
-2. **High-stakes three-seat blind review** — the roster, GO/GO-WITH-CHANGES/
-   NO-GO resolution, "delta re-review the SAME revision", P0/P1 gating, the
-   two-round divergence stop, and "a reduced roster needs an explicit user
-   decision". Only the brief-writing half survives.
-3. **The stock-Codex boundary** — the old text scoped the bridge's fail-closed
-   fallback to rescue work and forbade the stock plugin as a review seat; the
-   bridge README's fallback now stands unscoped.
-4. **Failure-recovery triggers** — "same problem fails two fixes / reality
-   contradicts a plan assumption / scope exceeds the plan → back to plan mode,
-   root-cause to critic before re-planning".
-5. **Verification discipline** — "no observation, no claim", the
-   verification-order ladder, and naming behavior / how-driven / pass-criteria
-   before verifying.
-6. **Stop-hook wiring** for wholesale pastes and its `disableAllHooks` opt-out
-   (the CI gate remains; the hook is user-layer and undiscoverable from the repo).
-7. **"Config is prompt"** for AGENTS.md and agent-contract edits (survives only
-   for review-brief edits).
-8. **Worktree mechanics** — base-is-HEAD, "`dist` is not needed", `dev-<slug>`
-   naming from a dirty main checkout.
-9. **Delegation details** — explicit `subagent_type` on every spawn; the
-   parallel-pool size.
-10. **MCP routing** — context7-first ordering; "the orchestrator never uses
-    sequential_thinking".
+After the placement pass (same PR, commit "restore lost rules to their
+load-bearing homes"), items 1–5 and 7 below are **recovered**; the ranking is
+kept for the record of what the prune had cost.
 
-Items 1–5 are judgment or policy rules with no mechanical counterpart.
-Reinstating them as concise rules (the plan-first pattern) is a product
-decision, recorded here rather than silently re-added.
+1. ~~Mid-session worktree prohibition~~ — **recovered**: one line in the
+   AGENTS.md Branch discipline section (plus the existing dev.md /
+   mk-harness-pair.sh pair-scoped statements).
+2. ~~High-stakes three-seat blind review~~ — **recovered condensed**: a
+   ten-line AGENTS.md section carries the trigger, roster, same-message
+   dispatch, NO-GO/P0-P1 blocking, delta re-review of the same revision, the
+   stock-plugin prohibition, and the reduced-roster rule; the two-round
+   divergence stop lives in the orchestration skill's review-briefs section.
+3. ~~The stock-Codex boundary~~ — **recovered**: the bridge README (both
+   languages) now scopes its fail-closed fallback to rescue work only.
+4. ~~Failure-recovery triggers~~ — **recovered**: a four-line AGENTS.md section.
+5. ~~Verification discipline~~ — **recovered**: the PR template's Verification
+   section now carries the order ladder and "no observation, no claim".
+6. **Stop-hook wiring** for wholesale pastes and its `disableAllHooks` opt-out
+   — still lost; restoring the hook assembly is a user-visible behavior change
+   (a Stop entry in a shipped plugin's hooks.json), deliberately not folded
+   into this PR. The CI gate remains.
+7. ~~"Config is prompt"~~ — **recovered**: a two-line AGENTS.md section.
+8. ~~Worktree mechanics~~ — **recovered**: dev.md Worktree local setup
+   (base-is-HEAD, `dist` not needed / install-on-Cannot-find-module).
+9. ~~Delegation details~~ — **recovered**: explicit `subagent_type` in the
+   AGENTS.md Delegation section; the concurrency note in the orchestration
+   skill's batching line.
+10. ~~MCP routing~~ — **recovered**: a four-line AGENTS.md MCP routing section
+    (context7 first; the orchestrator does not use sequential_thinking).
+
+AGENTS.md after the restore is ~2.5 KB (was 9948 bytes before the prune,
+170 bytes at the prune, 754 bytes after the first recovery pass). The restore
+is justified by decision-time presence (rules needed at time zero must be
+resident), not by the ablation — the ablation only showed the small-task
+setting did not need them.
