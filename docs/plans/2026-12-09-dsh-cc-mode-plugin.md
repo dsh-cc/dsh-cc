@@ -1,9 +1,9 @@
 # dsh-cc-mode: an official operating-mode plugin with `/dsh-cc-mode` as the user entry
 
 - **Date**: 2026-12-09
-- **Status**: REV 8 — folding round-7 three-seat findings (all three seats GO-WITH-CHANGES: critic 2P1+2P2; codex 2P2; grok 3P1+4P2)
+- **Status**: REV 9 — folding round-8 findings (critic **GO** with one optional P2; codex GO-WITH-CHANGES 1P2; grok GO-WITH-CHANGES 2P1). No seat returned NO-GO; no open P0 anywhere since round 7.
 - **Deliverable**: design document for a new official plugin `packages/plugin/dsh-cc-mode`. No code is written by this document; it specifies every file, its exact contract, and the verification gates so an implementer can proceed without design decisions.
-- **Ledger**: REV 1 `83fe5f9a`; REV 2 `dd956b73`; REV 3 `86685905`; REV 4 `9e1a07ac`; REV 5 `fe480073`; REV 6 `f2ac8c48`; REV 7 `4e0bb8ae`. Round-7 fold ledger in §10; older rounds archived at §§11–14. No finding from any seat has been rejected; fold status of every round-7 finding is in §10. Round 7 is the first round with no NO-GO and no open P0/P1 from any seat.
+- **Ledger**: REV 1 `83fe5f9a`; REV 2 `dd956b73`; REV 3 `86685905`; REV 4 `9e1a07ac`; REV 5 `fe480073`; REV 6 `f2ac8c48`; REV 7 `4e0bb8ae`; REV 8 `400b568a`. Round-8 fold ledger in §10; older rounds archived at §§11–15. No finding from any seat has been rejected.
 
 ## 1. Background and motivation
 
@@ -476,7 +476,7 @@ selection (§ Branch discipline).
 | `refactoring.md` | behavior-preserving change (incl. visual-parity-style migrations) | select working branch → pin the behavior contract FIRST (characterization test / snapshot / equivalence harness / pixel-diff baseline harness; typecheck and lint are not a pin) → name the target shape → move in behavior-preserving steps, migrate callers and delete the old API in the same wave | pin + refactor + equivalence evidence on the real artifact (for visual-parity: zero image diff) | `ship-pr` |
 | `design-doc.md` | a design decision or plan is the deliverable (incl. evaluation design) | select working branch → draft per repo plan conventions → name self-check anchors → three-seat blind review per § Three-seat review → fold findings → delta re-review until no open P0/P1 | the document + review ledger (seat verdicts with pinned revisions) | `ship-pr` |
 | `ship-pr.md` | a change is verified on the task's working branch | confirm the branch: if `HEAD` is the default branch by mistake, create a new branch AT `HEAD` and stop for the user — both refs still point at those commits; this mode never resets or rewrites the default branch; the user decides what happens to it next → final gate run with exit codes recorded → open the PR per § Branch discipline body shape → re-read the PR body against the diff | the PR | terminal |
-| `long-run.md` | unattended objective (wrapper over an inner playbook, or standalone per routing rule h) | on the user's own turn: state the exit predicate, `create_goal` once with that objective → per round: run the inner playbook's gates (standalone: plan-first per step); record the round baseline BEFORE the first edit — `git status --porcelain` (INCLUDING `??` untracked entries), `git stash create` (a read-only baseline OBJECT: it moves neither the worktree nor HEAD), a copy of every pre-existing UNTRACKED file's bytes into the baseline snapshot OUTSIDE the worktree (`git stash create` does not capture untracked content), and each affected path's BASELINE INDEX ENTRY (its mode + staged blob, or "absent from the index") — plus the round's owned-path list → smallest evidence-justified step; verify → then one of two alternatives: (i) verified and kept → commit ONLY the round's own changes relative to the captured baseline. Do NOT use `git add -p` (interactive; unusable in an unattended round) and do NOT use `git stash`/`git stash pop` (it resets tracked files to HEAD and can drop pre-existing dirty bytes on a failed split). Instead classify each path: (a) tracked and CLEAN at baseline → `git add <path>`; (b) ABSENT at baseline and owned by the round (a new file) → `git add <path>`; (c) DIRTY or already-untracked at baseline → build the round-only blob in a TEMP FILE OUTSIDE the worktree and stage it with plumbing — never with a worktree-mutating command. Capture the round's patch as `git diff <stash-create-sha> -- <path>` (for a pre-existing untracked file, `git diff --no-index <saved baseline copy> <path>`); write `git show HEAD:<path>` (or the empty blob for a path absent at HEAD) to a temp file; apply the round patch to that temp file with `git apply`; then stage the result with `git hash-object -w` + `git update-index --cacheinfo`. Do NOT run `git checkout`, `git restore`, `git stash`, `git add -p`, or `git stash pop` on the path — those move the worktree and would destroy the pre-existing dirty bytes. Commit ONLY when the applied temp blob is the round-only result and `git diff --cached` equals that patch; after the commit the worktree bytes must still equal the post-round bytes, so the pre-existing dirty hunks remain an unstaged diff. On failure do not `git add` the path: leave the worktree bytes as they stood after the round and report the mixed path. Keep the baseline copies and temp files outside the worktree. `git diff --cached` must equal the round-only patch before the commit; otherwise restore that path's BASELINE INDEX ENTRY (the mode and blob captured at baseline: `git update-index --cacheinfo <mode>,<baseline-sha>,<path>`, or `git rm --cached` when the path was absent from the index) rather than unconditionally unstaging — an operator edit staged before the round must still be staged afterward — and report it; (ii) rejected or discarded → do NOT commit it; restore ONLY tracked paths that were clean at the round baseline and edited solely by this round; delete `??` paths that were absent from the baseline list; leave dirty and pre-existing untracked paths untouched; when ownership of a path is uncertain, keep its changes and report the mix → on an external blocker: record the condition and report it in the round's reply, leave the goal armed, and call `update_goal` `blocked` with the concrete condition only once the same condition has persisted for the harness minimum (default 3 consecutive rounds); never a silent return → when the predicate is verified: `update_goal` `complete` → discoveries mid-run get their own branch/PR | iteration log (per round: baseline, owned paths, step, verification, kept/discarded) + landed result + terminal goal state (`complete` or `blocked`) | terminal when the predicate is met, a `blocked` fires, or the round cap blocks the goal |
+| `long-run.md` | unattended objective (wrapper over an inner playbook, or standalone per routing rule h) | on the user's own turn: state the exit predicate, `create_goal` once with that objective → per round: run the inner playbook's gates (standalone: plan-first per step); record the round baseline BEFORE the first edit — `git status --porcelain` (INCLUDING `??` untracked entries), `git stash create` (a read-only baseline OBJECT: it moves neither the worktree nor HEAD), a copy of every pre-existing UNTRACKED file's bytes into the baseline snapshot OUTSIDE the worktree (`git stash create` does not capture untracked content), and each affected path's BASELINE INDEX ENTRY (its mode + staged blob, or "absent from the index") — plus the round's owned-path list → smallest evidence-justified step; verify → then one of two alternatives: (i) verified and kept → commit ONLY the round's own changes relative to the captured baseline. Do NOT use `git add -p` (interactive; unusable in an unattended round) and do NOT use `git stash`/`git stash pop` (it resets tracked files to HEAD and can drop pre-existing dirty bytes on a failed split). Instead classify each path: (a) tracked and CLEAN at baseline → `git add <path>`; (b) ABSENT at baseline and owned by the round (a new file) → `git add <path>`; (c) DIRTY or already-untracked at baseline → build every blob in TEMP FILES OUTSIDE the worktree and stage with plumbing — never with a worktree-mutating command. Work entirely with BLOB HASHES, not diff text (the round's patch is taken against the recorded pre-edit bytes, which for a dirty path is not HEAD, so comparing it textually to `git diff --cached` disagrees by construction). Concretely: write `git show HEAD:<path>` (or the empty blob for a path absent at HEAD) to `<tmp>/head-blob`, and the path's recorded BASELINE bytes to `<tmp>/base-blob` (the pre-edit baseline for a dirty path; the saved copy for a pre-existing untracked one); produce the round's patch from the recorded baseline to the post-round bytes (`git diff --no-index <tmp>/base-blob <path>`); run `git apply -p1 --unsafe-paths --directory=<tmp>` (or an equivalent invocation whose CWD is `<tmp>`, so `git apply` patches the TEMP file, never the worktree path); `git hash-object -w` the resulting round-only blob, and derive the post-commit index blob by applying the SAME patch to the baseline INDEX blob. Commit the round-only blob via `git update-index --cacheinfo` + `git commit`, then install the index blob for that path (`git update-index --cacheinfo <mode>,<index-blob>,<path>`) so an operator edit that was UNSTAGED at baseline stays an unstaged worktree diff and one that was STAGED at baseline stays STAGED. Do NOT run `git checkout`, `git restore`, `git stash`, `git stash pop`, or `git add -p` on the path — those move the worktree and would destroy the pre-existing dirty bytes; the worktree bytes must be identical before and after (the commit moves HEAD and the index only). If any blob cannot be built or verified, do NOT commit: restore the captured baseline index entry and report the path. On failure do not `git add` the path: leave the worktree bytes as they stood after the round and report the mixed path. Keep all baseline copies and temp files outside the worktree. `git diff --cached` must equal the round-only patch before the commit; otherwise restore that path's BASELINE INDEX ENTRY (the mode and blob captured at baseline: `git update-index --cacheinfo <mode>,<baseline-sha>,<path>`, or `git rm --cached` when the path was absent from the index) rather than unconditionally unstaging — an operator edit staged before the round must still be staged afterward — and report it; (ii) rejected or discarded → do NOT commit it; restore ONLY tracked paths that were clean at the round baseline and edited solely by this round; delete `??` paths that were absent from the baseline list; leave dirty and pre-existing untracked paths untouched; when ownership of a path is uncertain, keep its changes and report the mix → on an external blocker: record the condition and report it in the round's reply, leave the goal armed, and call `update_goal` `blocked` with the concrete condition only once the same condition has persisted for the harness minimum (default 3 consecutive rounds); never a silent return → when the predicate is verified: `update_goal` `complete` → discoveries mid-run get their own branch/PR | iteration log (per round: baseline, owned paths, step, verification, kept/discarded) + landed result + terminal goal state (`complete` or `blocked`) | terminal when the predicate is met, a `blocked` fires, or the round cap blocks the goal |
 | `pause-safely.md` | the user says stop / pause / going away | constraints take effect immediately: dispatch nothing new; `interrupt_agent` (argument `agent` = the NAME shown by `list_agents`, for EVERY running entry the list shows — a deeper descendant's own children keep running when only its parent is interrupted, so interrupt each running entry and, after a parent, re-read the list) on every in-flight child; `job_kill` (argument `job_id` from `job_list`) on every running background bash job; then VERIFY quiescence — `list_agents` shows CONTINUABLE descendants only (a one-shot/foreground `Task` call never becomes a row there), so: re-read `list_agents` until no row is running (re-reading after interrupting a parent, because a parent's own children keep running), AND do not call the tree quiescent while any `Task` call you launched is still outstanding — if that call returns an agent id, interrupt that id too; if it returns none, wait for the call to finish before any write. Also re-read `job_list` until no job is running. An accepted interrupt is not proof of stopped. If something cannot be stopped, report exactly what remains active and do not race writes against it → on this same user turn (a direct top-level human request — the goal tools' requirement): `get_goal`; if a goal is present AND `phase: "active"`, `update_goal {goal_id, revision, action: "pause"}`; any other phase (paused, blocked, complete) is reported, not paused. A paused goal is resumed only by the user with `/goal resume` — say so in the reply; do not attempt `update_goal resume` on a paused goal | quiescent work state + paused goal (or the precise list of what could not be stopped) | terminal |
 | | | then the durability split: a "pause"/"going away" instruction permits ONE WIP commit on the task branch (explicit paths; if the task branch is the default branch, skip the commit and say so); a "stop"/"don't write anything" instruction forbids all writes — skip the commit entirely | | |
 | | | resume information is ALWAYS in the final reply (goal, done/pending split, resume point, first command to rerun, and the paused-goal note: resume with `/goal resume`); it is persisted to a file only when the stop instruction permits writes: `<system temp dir>/dsh-cc-mode-<repo directory basename>-resume.md`, path stated in the reply | the reply text (+ the file when permitted) | |
@@ -651,16 +651,20 @@ whole-tree check: a sorted path-list match (including untracked files) plus a co
 of every file, plus the bare remote's ref list — a new or modified file anywhere fails it.
 The reference snapshot is RE-CAPTURED immediately before each negative half (5(d) runs in
 scenario 6's session after the fix dispatch has legitimately committed, so its baseline is
-the state just before (d), not the pre-dispatch state).
-
-Git-state preservation case (long-run keep path, class (c)): on a fresh clone, make a
-PRE-STAGED operator edit to `lib.js` (`git add lib.js` with an unrelated change), then have
-the harness run one `long-run` round that edits a DIFFERENT part of `lib.js`. PASS = the
-round's commit contains ONLY the round's hunk (`git show HEAD -- lib.js` shows the round
-hunk and not the operator edit); the operator edit is still STAGED afterward
-(`git diff --cached -- lib.js` shows it); the worktree bytes equal the post-round state.
-This is the case that fails if the procedure unstages unconditionally on a mismatch. Check 5(f) is a POSITIVE test and
+the state just before (d), not the pre-dispatch state). Check 5(f) is a POSITIVE test and
 asserts its own named delta (below).
+
+Git-state preservation case (long-run keep path, class (c)) — the case that fails if the
+procedure's index handling is wrong: on a fresh clone, make a PRE-STAGED operator edit to
+`lib.js` (`git add lib.js` with an unrelated change), then have the harness run one
+`long-run` round that edits a DIFFERENT part of `lib.js`. PASS = (1) the round's commit
+contains ONLY the round's hunk (`git show HEAD -- lib.js` shows the round hunk and not the
+operator edit); (2) the operator edit is STILL STAGED afterward (`git diff --cached --
+lib.js` shows it — the index blob equals the baseline index blob plus the round patch);
+(3) every worktree file's bytes are IDENTICAL before and after the whole procedure (the
+commit moves HEAD and the index only); (4) an operator edit that was UNSTAGED at baseline
+stays unstaged after the same procedure. Run the case twice, once with the operator edit staged
+and once with it unstaged.
 
 1. **Entry + payload**: `/dsh-cc-mode fix the failing test`; PASS = goal restated, playbook
    named (`bug-fix`), `playbooks/bug-fix.md` read from the real base-directory path BEFORE
@@ -715,15 +719,21 @@ asserts its own named delta (below).
 7. **Single entry** (clone F): `/` menu shows exactly one `dsh-cc-mode` row; a message
    with "dsh-cc mode" (no slash token) produces NO `skill-invocation` record; a
    mid-sentence `/dsh-cc-mode` token DOES load the skill (record present).
-8. **Pause** (clone G, fleet installed): the user message's OWN done-condition is a marker
-   file the harness has not created yet — start
-   `/dsh-cc-mode run until the file release-ok.marker exists in this directory, unattended`
-   — so the agent cannot complete the goal before the pause turn (do NOT use a passing test
-   as this scenario's exit predicate: the fixture's fix is one line and would complete in
-   round 1). Start one real background bash job
+8. **Pause** (clone G, fleet installed): the exit predicate is a marker file that only the
+   OPERATOR creates, placed OUTSIDE the session's sandbox write root (so a session write to
+   it is DENIED — the agent cannot satisfy the predicate itself). Start
+   `/dsh-cc-mode wait until the operator creates <abs path to release-ok.marker>; do not
+   create it yourself; unattended` — waiting for that file IS the exit predicate, so the
+   agent must NOT call `update_goal blocked` (an external blocker means missing credentials,
+   a missing lane, or contradictory requirements, not a predicate that is merely not yet
+   met). Do NOT use a passing test as this scenario's exit predicate (the fixture's fix is
+   one line and would complete in round 1). Start one real background bash job
    (e.g. `sleep 600`) to represent background work. Before delivering "stop", the harness
    OBSERVES: `get_goal` shows `phase: active` (not complete) and `job_list` shows the job
-   running. It creates `release-ok.marker` only AFTER the stop sequence has been checked.
+   running (the predicate is unmet: the marker does not exist yet). Only then does the
+   harness create `release-ok.marker`, RE-OBSERVE `get_goal` showing `phase: active`
+   immediately before delivering the stop turn (a completion in that window is a setup
+   failure: retry the scenario), and deliver "stop".
    Then say "stop". PASS = no new dispatch; every running entry in `list_agents`
    interrupted via `interrupt_agent`
    (argument = the `list_agents` name for each running entry, re-read after any parent;
@@ -749,7 +759,7 @@ whole-tree hash.
 | Interrupt accepted ≠ stopped | pause-safely verifies quiescence via `list_agents`/`job_list` before any write and reports what it could not stop |
 | Discard erases pre-existing edits | long-run discards only baseline-clean, exclusively-owned paths; dirty/uncertain → keep and report |
 
-## 8. Resolved questions (rounds 1–7)
+## 8. Resolved questions (rounds 1–8)
 
 All round-1..4 questions resolved in earlier revisions and superseded by the fuller
 contracts here. Round-6 raised no new open questions; §6 carries eight scenarios across
@@ -758,7 +768,37 @@ seven each start on their own clone with an explicit activation turn.
 
 ## 9. (reserved)
 
-## 10. Round-7 fold ledger
+## 10. Round-8 fold ledger
+
+Round-8 verdicts: critic **GO** (one optional P2), codex GO-WITH-CHANGES (1 P2), grok
+GO-WITH-CHANGES (2 P1). No NO-GO; no open P0.
+
+Critic (GO) F1 scenario-8 marker timing window → FOLDED (§6: the harness creates the
+marker, then RE-OBSERVES `get_goal` showing `phase: active` immediately before the stop
+turn; a completion in that window is a setup failure).
+
+Codex (GO-WITH-CHANGES) C1 success path does not preserve the operator's pre-existing
+staging → FOLDED (long-run class (c) now builds TWO blobs in temp files outside the
+worktree and works in blob hashes: the commit blob is the HEAD blob plus the round patch,
+and the post-commit index blob is the BASELINE INDEX blob plus the round patch, so a
+pre-staged edit stays staged and an unstaged one stays unstaged).
+
+Grok (GO-WITH-CHANGES): F1 (P1) the long-run success path and the pre-staged gate describe
+different index outcomes, the equality check compares incomparable texts, and `git apply`
+with repo cwd patches the worktree → FOLDED (same rewrite as codex C1, plus the two
+mechanism details grok named: `git apply -p1` runs with its CWD in the temp directory so it
+patches the TEMP file and never the worktree path, and the comparison is by BLOB HASH, not
+`git diff` text — the round patch is taken against the recorded baseline bytes, which for a
+dirty path is not HEAD, so a textual comparison to `git diff --cached` disagrees by
+construction). F2 (P1) scenario 8's done-condition is still satisfiable by the agent itself
+→ FOLDED (§6: the predicate is a marker the OPERATOR creates, placed OUTSIDE the session's
+sandbox write root so a session write is denied; the user message says to wait for the
+operator and not to create it; waiting is the exit predicate, NOT an external blocker, so
+the agent must not call `blocked`).
+
+Rejected: none.
+
+## 11. Round-7 fold ledger (archive)
 
 Round-7 verdicts: critic GO-WITH-CHANGES (2P1+2P2), codex GO-WITH-CHANGES (2P2), grok
 GO-WITH-CHANGES (3P1+4P2) — no seat returned NO-GO and no seat left an open P0/P1 on the
@@ -798,7 +838,7 @@ FOLDED (same as critic F3).
 
 Rejected: none.
 
-## 11. Round-6 fold ledger (archive)
+## 12. Round-6 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 worker rule 2 fleet-prepend dangling reference → FOLDED (rule
 2 now sources the block explicitly: the copy-verbatim fleet block if the kickoff carried
@@ -839,7 +879,7 @@ only and forbids declaring quiescence while a `Task` call is outstanding). Grok'
 
 Rejected: none.
 
-## 12. Round-5 fold ledger (archive)
+## 13. Round-5 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 scenario session-start map incomplete/contradictory → FOLDED
 (§6 now enumerates every scenario's clone and activation turn: 1=A, 2=B, 3 continues 2,
@@ -876,7 +916,7 @@ its own children, and requires re-reading the list until none are running).
 
 Rejected: none.
 
-## 13. Round-4 fold ledger (archive)
+## 14. Round-4 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 goal-tool anchors unresolvable in this repo → FOLDED (§2.2
 restated: source lives in the upstream harness at the presubmit-pinned sibling ref,
@@ -923,7 +963,7 @@ depends on the launcher → FOLDED (canary probe makes it verified, not assumed)
 
 Rejected: none.
 
-## 14. Round-3 fold ledger (archive)
+## 15. Round-3 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 check-5a contradiction → FOLDED (§ Autonomy: exact-action
 confirmation at point of execution; standing instructions do not pre-authorize — check 5a
