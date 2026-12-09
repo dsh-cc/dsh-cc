@@ -2,7 +2,10 @@
   "schemaVersion": 1,
   "id": "research",
   "description": "Literature review or research summary in Chinese or English. Separate what a source reports from the synthesis, compare methods and evidence, and explain disagreement and gaps.",
-  "applicableLanguages": ["zh", "en"],
+  "applicableLanguages": [
+    "zh",
+    "en"
+  ],
   "rules": [
     {
       "id": "separate-report-from-synthesis",
@@ -18,7 +21,7 @@
     },
     {
       "id": "compare-evidence-strength",
-      "instruction": "State the evidence strength that each cited source carries.",
+      "instruction": "State the evidence strength that each cited source carries, and label the kind of claim it is: a proved result, a measured observation, an interpretation, or an untested hypothesis.",
       "rationale": "A single case study and a controlled trial support the same sentence with very different force.",
       "severity": "required"
     },
@@ -51,6 +54,24 @@
       "instruction": "Group sources by question or method, not by the order in which you read them.",
       "rationale": "A reading-order narrative hides the comparison that a review exists to provide.",
       "severity": "advisory"
+    },
+    {
+      "id": "effect-size-and-variation",
+      "instruction": "Report each improvement with its magnitude and its variation (error bars, seeds, or repeats); when a source gives neither, write \"variation unstated\" rather than inventing a number.",
+      "rationale": "an improvement inside the noise is not an improvement; a missing error bar must not be manufactured (protocol §4)",
+      "severity": "required"
+    },
+    {
+      "id": "comparison-conditions",
+      "instruction": "State what the comparison held fixed — baseline tuning, budget, scale, data, training length — and whether counterexamples were sought; say \"unstated\" where the source does not.",
+      "rationale": "an improvement whose controls are unknown cannot be attributed (protocol §4)",
+      "severity": "required"
+    },
+    {
+      "id": "source-claim-limit",
+      "instruction": "A source's own claim that a method or configuration is best is that source's claim, not evidence: report the comparison and the margin behind it, or mark it as the source's assertion.",
+      "rationale": "an author's statement of efficacy is not an isolated mechanism (protocol §4)",
+      "severity": "required"
     }
   ],
   "protectedTerms": []
