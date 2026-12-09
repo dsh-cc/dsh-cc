@@ -1,11 +1,13 @@
 ---
 name: article-review
-description: Review an existing Markdown article's structure, logic, evidence, and prose in Chinese or English, and report findings without changing the body. Use for a structural critique, a logic review, or a review-only request; Chinese triggers include 文章评审、逻辑审查. Use article-writing for a rewrite, and language-editing for copy edits. Do not use for translation or for evidence delivery receipts.
+description: Review an existing Markdown article or a short research inquiry in Chinese or English for structure, logic, evidence, and prose, and report findings without changing the body. Use for a structural critique, a logic review, or a review-only request for a document or a research email; Chinese triggers include 文章评审、逻辑审查. Use article-writing for a rewrite, and language-editing for copy edits. Do not use for translation or for evidence delivery receipts.
 ---
 
 # Article review
 
-Review an article and report findings. Change no body bytes.
+Review an article and report findings. Change no body bytes. Where the draft
+under review is a short research inquiry, change no body bytes either; use the
+same run, the same rubric, and the same report.
 
 1. Read `../writing-workflow/SKILL.md` from this skill directory. It defines the
    run directory, the nine script commands, the counters, and the resume rules.
@@ -16,7 +18,9 @@ Review an article and report findings. Change no body bytes.
    rules.
 4. Read `../writing-workflow/references/contracts.md` before you write an
    artifact.
-5. Read `../writing-workflow/references/vwa-adapter.md` only when the user asks
+5. Read `../writing-workflow/profiles/<id>.json` for the profile the brief names
+   before you judge the draft against it.
+6. Read `../writing-workflow/references/vwa-adapter.md` only when the user asks
    for VWA evidence review as well.
 
 Resolve every path from this skill directory, not from a repository root.
@@ -37,7 +41,7 @@ Apply these defaults and record each adopted default in
 | requiredQuestions | from the user, or exactly `[{id:"q1", text: question}]` | 〔src:ws:docs/plans/2026-10-25-writing-harness-plugin.md#L154-L154〕
 | allowBodyChanges | false | 〔src:ws:docs/plans/2026-10-25-writing-harness-plugin.md#L159-L159〕
 | plan | descriptive only |
-| profile | the closest profile for the article under review: `technical`, `research`, `opinion`, `technical-ste`, `technical-essay`, `academic`, `natural-prose`, or `engineering-strategy`; ask if ambiguous |
+| profile | the closest profile for the draft under review: `technical`, `research`, `opinion`, `technical-ste`, `technical-essay`, `academic`, `natural-prose`, `engineering-strategy`, or `research-email` — a message is not an article — ask if ambiguous |
 | repairRounds | 0 unless the user asks for a repair plan | 〔src:ws:docs/plans/2026-10-25-writing-harness-plugin.md#L140-L140〕
 | evidenceMode | `ordinary` unless VWA review is requested explicitly | 〔src:ws:docs/plans/2026-10-25-writing-harness-plugin.md#L135-L135〕
 
