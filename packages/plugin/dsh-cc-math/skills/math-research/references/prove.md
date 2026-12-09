@@ -48,7 +48,7 @@ budget-ledger.mjs settle --run <run> --op-id op-7 --prompt-tokens … --completi
 ```
 
 The reservation comes first and carries the opId, because the write-ahead
-intent is what makes a crash recoverable (§3.3). A child never reserves and
+intent is what makes a crash recoverable. A child never reserves and
 never writes shared state; it writes `attempts/<id>/` and returns.
 
 `result.json` (per attempt) is the typed record:
@@ -70,7 +70,7 @@ A result whose only evidence is a diagnostics report is refused (exit 2) and
 closes nothing. If a result claims `passed` without that record, the whole
 result is refused: there is no "probably fine" path.
 
-## Repair rounds (§5.2)
+## Repair rounds
 
 At most **2** repair rounds per attempt. A repair round is a new prompt with
 the full diagnostics JSON + current `proof.lean` + the statement type; it
@@ -78,7 +78,7 @@ consumes that attempt's token envelope and does **not** mint a new attempt id
 (so it does not consume the attempts axis). The third `add-repair` exits 2 with
 `repair-cap-exceeded`: escalate to a new attempt, a scaffold, or a stop.
 
-## Scaffolding (§5.4)
+## Scaffolding
 
 Retrieval first (reformulate the query, extend the import set). If the goal
 stays stuck, degrade it into a subgoal **with a required connecting
@@ -110,7 +110,7 @@ and the problem keeps its other goals and stays running. Cycles are rejected
 through `lineage`/`scaffoldOf`, so a child may never be this problem or one of
 its ancestors.
 
-## Resume (§3.3/§5.1 fixed order)
+## Resume (fixed order)
 
 ```
 search-state.mjs resume --search <search.json> [--results <dir>]
@@ -130,7 +130,8 @@ budget-ledger.mjs resume --run <run> --results <dir>
    `discarded`, and their `opIds` are reported so the charge side can run.
 
 The charge side is `budget-ledger.mjs` (never refunds). `search-state.mjs` does
-not touch `budget.json` — two writers on one file is exactly what §3.3 forbids.
+not touch `budget.json` — two writers on one file is exactly what the
+single-writer rule forbids.
 
 ## Stop conditions
 

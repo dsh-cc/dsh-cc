@@ -229,10 +229,9 @@ The driver is the agent. There is no runner and no daemon. The batch directory
 state file, and a resumed session recomputes every checkpoint from disk evidence
 instead of trusting the state cache.
 
-The one user action is `/permissions grant .dsh/vwa/batches/<batchId>/grant-descriptor.json`.
-That command comes from the task-grant chain, delivered separately. Until it
-lands, the batch aborts at the grant checkpoint; the contract is the same either
-way.
+The one user action is `/permissions grant .dsh/vwa/batches/<batchId>/grant-descriptor.json`,
+a host `/permissions` subcommand. Without an active grant the batch aborts at the
+grant checkpoint; the contract is the same either way.
 
 See the [skill](skills/vwa-batch/SKILL.md), [state contract](skills/vwa-batch/references/state-contract.md)
 and [report template](skills/vwa-batch/references/batch-report-template.md).
