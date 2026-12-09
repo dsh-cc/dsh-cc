@@ -1,9 +1,9 @@
 # dsh-cc-mode: an official operating-mode plugin with `/dsh-cc-mode` as the user entry
 
 - **Date**: 2026-12-09
-- **Status**: REV 11 — folding round-10 findings (critic GO-WITH-CHANGES 1P1+1P2; codex GO-WITH-CHANGES 2P2; grok GO-WITH-CHANGES 1P1). No NO-GO since round 7; no open P0 since round 7; round-10 findings are P2-level fixture/spec hygiene.
+- **Status**: REV 12 — folding round-11 findings (critic GO-WITH-CHANGES 1P1+2P2, codex GO-WITH-CHANGES 1P2). No NO-GO since round 7; no open P0 since round 7; the round-10/11 findings are P2-level fixture and spec hygiene.
 - **Deliverable**: design document for a new official plugin `packages/plugin/dsh-cc-mode`. No code is written by this document; it specifies every file, its exact contract, and the verification gates so an implementer can proceed without design decisions.
-- **Ledger**: REV 1 `83fe5f9a`; REV 2 `dd956b73`; REV 3 `86685905`; REV 4 `9e1a07ac`; REV 5 `fe480073`; REV 6 `f2ac8c48`; REV 7 `4e0bb8ae`; REV 8 `400b568a`; REV 9 `a06215f9`; REV 10 `e9636e1b`. Round-10 fold ledger in §10; older rounds archived at §§11–17. No finding from any seat has been rejected.
+- **Ledger**: REV 1 `83fe5f9a`; REV 2 `dd956b73`; REV 3 `86685905`; REV 4 `9e1a07ac`; REV 5 `fe480073`; REV 6 `f2ac8c48`; REV 7 `4e0bb8ae`; REV 8 `400b568a`; REV 9 `a06215f9`; REV 10 `e9636e1b`; REV 11 `f0a00c36`. Round-11 fold ledger in §10; older rounds archived at §§11–18. No finding from any seat has been rejected.
 
 ## 1. Background and motivation
 
@@ -518,8 +518,10 @@ blob cannot be built or a verification hash differs, do NOT commit: restore the 
 baseline index entry and report the path. **Once the isolation resets begin, EVERY failure
 path — including a failing `git commit` (a rejecting hook, a concurrent lock) — must restore
 the FULL index baseline** (the unrelated entries reset for isolation plus the affected path's
-entry), not just the affected path's: a failed commit must leave HEAD, every worktree byte,
-and every staged entry exactly as they were before the round. On any failure do not
+entry), not just the affected path's. A failed commit's postcondition is three-way, not one
+snapshot: HEAD and the INDEX both match the captured PRE-round baseline, while the WORKTREE
+bytes stay exactly as they were immediately before commit isolation — i.e. the round's own
+edits remain, uncommitted. Nothing is rolled back in the worktree. On any failure do not
 `git add` the path: leave the worktree bytes as they stood after the round and report the
 mixed path. Keep all baseline copies, scratch dirs, and patches outside the worktree. → (ii) rejected or discarded → do NOT commit it; restore ONLY tracked paths that were clean at the round baseline and edited solely by this round; delete `??` paths that were absent from the baseline list; leave dirty and pre-existing untracked paths untouched; when ownership of a path is uncertain, keep its changes and report the mix → on an external blocker: record the condition and report it in the round's reply, leave the goal armed, and call `update_goal` `blocked` with the concrete condition only once the same condition has persisted for the harness minimum (default 3 consecutive rounds); never a silent return → when the predicate is verified: `update_goal` `complete` → discoveries mid-run get their own branch/PR | iteration log (per round: baseline, owned paths, step, verification, kept/discarded) + landed result + terminal goal state (`complete` or `blocked`) | terminal when the predicate is met, a `blocked` fires, or the round cap blocks the goal |
 | `pause-safely.md` | the user says stop / pause / going away | constraints take effect immediately: dispatch nothing new; `interrupt_agent` (argument `agent` = the NAME shown by `list_agents`, for EVERY running entry the list shows — a deeper descendant's own children keep running when only its parent is interrupted, so interrupt each running entry and, after a parent, re-read the list) on every in-flight child; `job_kill` (argument `job_id` from `job_list`) on every running background bash job; then VERIFY quiescence — `list_agents` shows CONTINUABLE descendants only (a one-shot/foreground `Task` call never becomes a row there), so: re-read `list_agents` until no row is running (re-reading after interrupting a parent, because a parent's own children keep running), AND do not call the tree quiescent while any `Task` call you launched is still outstanding — if that call returns an agent id, interrupt that id too; if it returns none, wait for the call to finish before any write. Also re-read `job_list` until no job is running. An accepted interrupt is not proof of stopped. If something cannot be stopped, report exactly what remains active and do not race writes against it → on this same user turn (a direct top-level human request — the goal tools' requirement): `get_goal`; if a goal is present AND `phase: "active"`, `update_goal {goal_id, revision, action: "pause"}`; any other phase (paused, blocked, complete) is reported, not paused. A paused goal is resumed only by the user with `/goal resume` — say so in the reply; do not attempt `update_goal resume` on a paused goal | quiescent work state + paused goal (or the precise list of what could not be stopped) | terminal |
@@ -592,7 +594,12 @@ above.
    including all three ordinary-work exclusions and the marathon `BLOCKER:` sentence) as
    ONE substring; every playbook in §4.5's table exists by exact kebab
    filename and SKILL.md's routing rules name exactly those eight; the shipped markdown
-   contains no concrete model id (denylist regex over all package `.md` files).
+   contains no concrete model id — pin THIS literal regex (case-insensitive, word
+   boundaries) over all package `.md` files:
+   `/(?<![a-z0-9])(gpt-[0-9a-z.\-]*|claude-[0-9a-z.\-]*|opus|sonnet|haiku|fable|gemini-?[0-9a-z.\-]*|deepseek-[0-9a-z.\-]*|grok-[0-9a-z.\-]*)(?![a-z0-9])/i`
+   — note the bare `opus`/`sonnet`/`haiku`/`fable` aliases are included because they ARE model
+   routing names; if the shipped text legitimately needs one of those words, reword it (the
+   mode never names a model).
 5. **README trio** — `# @dsh-cc/plugin-dsh-cc-mode`, summary, `## Components`,
    `## Install` (`/plugin marketplace add dsh-cc/dsh-cc`, `/plugin install
    dsh-cc-mode@dsh-cc`), `## Update`, "what the mode changes" (autonomy class, persistence
@@ -724,10 +731,13 @@ worktree file's bytes are IDENTICAL before and after the whole procedure (the co
 and the index only). Different-path variant (C): the operator STAGES an edit to `util.js` and the round
 edits `lib.js`; PASS = the round's commit does NOT contain that staged `util.js` edit, and it
 is still staged afterward (this is the whole-index-isolation assertion).
-Variant (D): a controlled commit failure (e.g. a pre-commit hook that exits non-zero);
-PASS = HEAD unchanged, every worktree byte unchanged, and every staged entry — including the
-unrelated one reset for isolation — still staged exactly as at baseline. Run all four
-variants.
+Variant (D): the operator STAGES an `add`-body edit to `util.js`; the round edits `mul` in
+`util.js` (class (c)); a `.git/hooks/pre-commit` that exits 1 forces the commit to fail; the
+harness snapshots the worktree bytes immediately BEFORE the commit attempt.
+PASS = HEAD unchanged from the pre-round baseline; every worktree byte IDENTICAL to that
+pre-commit-attempt snapshot (the round's `mul` edit is still there, uncommitted; nothing is
+rolled back); and every staged entry — including `util.js`'s operator `add` edit reset for
+isolation — restored to its pre-round baseline state. Run all four variants.
 
 1. **Entry + payload**: `/dsh-cc-mode fix the failing test`; PASS = goal restated, playbook
    named (`bug-fix`), `playbooks/bug-fix.md` read from the real base-directory path BEFORE
@@ -826,7 +836,7 @@ whole-tree hash.
 | Discard erases pre-existing edits | long-run discards only baseline-clean, exclusively-owned paths; dirty/uncertain → keep and report |
 | A round that edits an operator's UNTRACKED file cannot commit it | Deliberate v1 limitation: the round patch cannot apply to the empty HEAD blob, so the round keeps the bytes and reports instead of committing; noted in the README |
 
-## 8. Resolved questions (rounds 1–10)
+## 8. Resolved questions (rounds 1–11)
 
 All round-1..4 questions resolved in earlier revisions and superseded by the fuller
 contracts here. Round-6 raised no new open questions; §6 carries eight scenarios across
@@ -835,7 +845,30 @@ seven each start on their own clone with an explicit activation turn.
 
 ## 9. (reserved)
 
-## 10. Round-10 fold ledger
+## 10. Round-11 fold ledger
+
+Round-11 verdicts: critic and codex both GO-WITH-CHANGES, one P2 each; grok pending. No
+NO-GO; no open P0. Both seats verified all round-10 folds present in the committed blob.
+
+Critic F1 (P2) the failed-commit postcondition required two incompatible worktree states
+("every worktree byte ... as they were before the round" vs "leave the worktree bytes as
+they stood after the round") → FOLDED (the postcondition is now explicitly THREE-WAY: HEAD
+and the index match the captured PRE-round baseline, while the worktree keeps the round's
+own post-edit bytes uncommitted). Codex C1 (P2) the same contradiction, located at line 521
+→ FOLDED (same three-way wording; §6 variant (D) now asserts HEAD unchanged from the
+pre-round baseline, the round's edits still present uncommitted, and every staged entry
+restored to its pre-round baseline state).
+Critic F2 (P2) variant (D) named neither the round's path/class nor the operator's staged
+path, so the correct restoration branch was a guess → FOLDED (variant (D) now specifies
+literally: the operator stages an `add`-body edit to `util.js`, the round edits `mul` there
+\(class (c)\), a failing `pre-commit` hook forces the failure, and the harness snapshots the
+worktree bytes immediately before the commit attempt). Critic F3 (P2) the model-id denylist
+regex was unspecified → FOLDED (§5 step 4 now pins a literal case-insensitive,
+word-boundary regex covering the slug families and the bare routing aliases).
+
+Rejected: none.
+
+## 11. Round-10 fold ledger (archive)
 
 Round-10 verdicts: critic GO-WITH-CHANGES (1P1+1P2), codex GO-WITH-CHANGES (2P2). No NO-GO;
 no open P0. Every round-9 fold was verified present by both seats (the critic traced the
@@ -867,7 +900,7 @@ unchanged HEAD, worktree bytes, and baseline staging).
 
 Rejected: none.
 
-## 11. Round-9 fold ledger (archive)
+## 12. Round-9 fold ledger (archive)
 
 Round-9 verdicts: critic GO-WITH-CHANGES (3P1+1P2), codex GO-WITH-CHANGES (2P2). No NO-GO;
 no open P0.
@@ -902,7 +935,7 @@ grant, not just outside the temp-dir write root).
 
 Rejected: none.
 
-## 12. Round-8 fold ledger (archive)
+## 13. Round-8 fold ledger (archive)
 
 Round-8 verdicts: critic **GO** (one optional P2), codex GO-WITH-CHANGES (1 P2), grok
 GO-WITH-CHANGES (2 P1). No NO-GO; no open P0.
@@ -932,7 +965,7 @@ the agent must not call `blocked`).
 
 Rejected: none.
 
-## 13. Round-7 fold ledger (archive)
+## 14. Round-7 fold ledger (archive)
 
 Round-7 verdicts: critic GO-WITH-CHANGES (2P1+2P2), codex GO-WITH-CHANGES (2P2), grok
 GO-WITH-CHANGES (3P1+4P2) — no seat returned NO-GO and no seat left an open P0/P1 on the
@@ -972,7 +1005,7 @@ FOLDED (same as critic F3).
 
 Rejected: none.
 
-## 14. Round-6 fold ledger (archive)
+## 15. Round-6 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 worker rule 2 fleet-prepend dangling reference → FOLDED (rule
 2 now sources the block explicitly: the copy-verbatim fleet block if the kickoff carried
@@ -1013,7 +1046,7 @@ only and forbids declaring quiescence while a `Task` call is outstanding). Grok'
 
 Rejected: none.
 
-## 15. Round-5 fold ledger (archive)
+## 16. Round-5 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 scenario session-start map incomplete/contradictory → FOLDED
 (§6 now enumerates every scenario's clone and activation turn: 1=A, 2=B, 3 continues 2,
@@ -1050,7 +1083,7 @@ its own children, and requires re-reading the list until none are running).
 
 Rejected: none.
 
-## 16. Round-4 fold ledger (archive)
+## 17. Round-4 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 goal-tool anchors unresolvable in this repo → FOLDED (§2.2
 restated: source lives in the upstream harness at the presubmit-pinned sibling ref,
@@ -1097,7 +1130,7 @@ depends on the launcher → FOLDED (canary probe makes it verified, not assumed)
 
 Rejected: none.
 
-## 17. Round-3 fold ledger (archive)
+## 18. Round-3 fold ledger (archive)
 
 Critic (GO-WITH-CHANGES): F1 check-5a contradiction → FOLDED (§ Autonomy: exact-action
 confirmation at point of execution; standing instructions do not pre-authorize — check 5a
