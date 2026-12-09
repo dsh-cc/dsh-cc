@@ -4,7 +4,7 @@ Schema version 1. This file is the authority for the batch files. The driver is
 the agent; nothing here runs by itself. A future session, a human, or another
 agent resumes a batch by reading these files and recomputing state from disk.
 
-The contract is stable whether or not `/permissions grant` exists yet. A batch
+The contract is stable whether or not a grant is active. A batch
 with no grant aborts at the grant checkpoint; it does not reinterpret the
 contract.
 

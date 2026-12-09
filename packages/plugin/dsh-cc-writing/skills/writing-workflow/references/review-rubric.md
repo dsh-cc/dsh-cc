@@ -71,7 +71,7 @@ outruns the reasoning is worth flagging as a style note — but do not confuse a
 stated limit with fluff: "I don't know the whole answer, but I may know bits
 of it" is calibrated honesty, whereas fluff is empty confidence. A diagnosis
 supported only by survey averages and no named incident merits an advisory
-note that the evidence type is weak, not a `reasoning` finding on its own.
+note that the evidence type is weak, not an `unsupported-inference` finding on its own.
 
 ## 2. Severity
 
