@@ -43,7 +43,8 @@
     "check:workflow-node": "node scripts/check-workflow-node.mjs && node scripts/check-workflow-node.test.mjs",
     "smoke:profile-boot": "bash scripts/smoke-profile-boot.sh",
     "smoke:acp": "node scripts/smoke-acp.mjs",
-    "check:agent-prose": "node scripts/check-agent-prose.mjs"
+    "check:agent-prose": "node scripts/check-agent-prose.mjs",
+    "check:branch-discipline": "node scripts/check-branch-discipline.mjs"
   },
   "devDependencies": {
     "husky": "^9.1.7",
