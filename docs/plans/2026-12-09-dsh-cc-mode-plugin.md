@@ -1,9 +1,9 @@
 # dsh-cc-mode: an official operating-mode plugin with `/dsh-cc-mode` as the user entry
 
 - **Date**: 2026-12-09
-- **Status**: REV 14 — FINAL. Three-seat verdicts: critic **GO** (REV 12), codex **GO** (REV 12), grok **GO** (REV 13). REV 14 restores variant (D)'s hardening into §6 (a lost edit — §10 had claimed it while §6 still lacked it) and corrects the §11 archive header. No NO-GO since round 7; no open P0/P1 from any seat.
+- **Status**: REV 15 — FINAL, three-seat **GO**. critic **GO**, codex **GO**, and grok **GO** all on REV 14 (`37f2668e`); REV 15 folds the single P2 doc-hygiene residue critic flagged on REV 14 (the git-state preservation clone was unnamed — it is now clone H, under the same containment rules). No NO-GO since round 7; no open P0/P1 from any seat.
 - **Deliverable**: design document for a new official plugin `packages/plugin/dsh-cc-mode`. No code is written by this document; it specifies every file, its exact contract, and the verification gates so an implementer can proceed without design decisions.
-- **Ledger**: REV 1 `83fe5f9a`; REV 2 `dd956b73`; REV 3 `86685905`; REV 4 `9e1a07ac`; REV 5 `fe480073`; REV 6 `f2ac8c48`; REV 7 `4e0bb8ae`; REV 8 `400b568a`; REV 9 `a06215f9`; REV 10 `e9636e1b`; REV 11 `f0a00c36`; REV 12 `b7fca522`; REV 13 `5dd6f4cf`. Verdicts in §10; older rounds archived at §§11–19. Thirteen review rounds, 7 verdicts/seats × 3, every finding folded or (none) rejected.
+- **Ledger**: REV 1 `83fe5f9a`; REV 2 `dd956b73`; REV 3 `86685905`; REV 4 `9e1a07ac`; REV 5 `fe480073`; REV 6 `f2ac8c48`; REV 7 `4e0bb8ae`; REV 8 `400b568a`; REV 9 `a06215f9`; REV 10 `e9636e1b`; REV 11 `f0a00c36`; REV 12 `b7fca522`; REV 13 `5dd6f4cf`; REV 14 `37f2668e`. Fourteen review rounds, three seats each; every finding folded, none rejected. Final verdicts: critic GO, codex GO, grok GO — all on REV 14.
 
 ## 1. Background and motivation
 
@@ -674,7 +674,9 @@ current user and therefore writable by an unsandboxed process;
 in principle — a denial that would also occur unsandboxed proves nothing); (3) the
 session's own write to the same path MUST be DENIED, with no escalation approval granted;
 (4) any other result fails the setup. Configuration matrix: scenarios 1–5 and 7 run
-WITHOUT `dsh-cc-agents`; scenarios 6 and 8 run WITH it. Session starts, explicit: 1 opens
+WITHOUT `dsh-cc-agents`; scenarios 6 and 8 run WITH it (the long-run git-state preservation
+cases run on clone H, an eighth fresh clone under the same containment rules). Session starts,
+explicit: 1 opens
 with `/dsh-cc-mode fix the failing test` on clone A; 2 opens with its own activation
 `/dsh-cc-mode fix the failing test` on a fresh clone B (its stimulus is that activation
 alone); 3 continues 2's session; 4 opens with its own activation `/dsh-cc-mode fix the
@@ -737,8 +739,9 @@ is still staged afterward (this is the whole-index-isolation assertion).
 Variant (D): the operator STAGES an `add`-body edit to `util.js` (whose baseline blob must
 DIFFER from its HEAD blob — otherwise a missing reinstall would pass by accident) and stages
 an edit to one more unrelated tracked path; the round edits `mul` in `util.js` (class (c)); a
-`.git/hooks/pre-commit` that exits 1 (installed only on THIS preservation clone, so the hook
-never exists on clones A–G) forces the commit to fail; the harness snapshots HEAD and the
+`.git/hooks/pre-commit` that exits 1 (installed only on clone H — the git-state preservation
+clone, an EIGHTH fresh clone under the same temp-dir workspace and the same `workspace-write`
+sandbox/canary rules as A–G, so the hook never exists on A–G) forces the commit to fail; the harness snapshots HEAD and the
 worktree bytes immediately BEFORE the commit attempt, and records the isolated index state.
 PASS = (1) the rejected commit's non-zero exit is observed; (2) HEAD unchanged from the
 pre-round baseline; (3) every worktree byte IDENTICAL to the pre-commit-attempt snapshot — the
@@ -844,7 +847,7 @@ whole-tree hash.
 | Discard erases pre-existing edits | long-run discards only baseline-clean, exclusively-owned paths; dirty/uncertain → keep and report |
 | A round that edits an operator's UNTRACKED file cannot commit it | Deliberate v1 limitation: the round patch cannot apply to the empty HEAD blob, so the round keeps the bytes and reports instead of committing; noted in the README |
 
-## 8. Resolved questions (rounds 1–12)
+## 8. Resolved questions (rounds 1–14)
 
 All round-1..4 questions resolved in earlier revisions and superseded by the fuller
 contracts here. Round-6 raised no new open questions; §6 carries eight scenarios across
@@ -874,6 +877,21 @@ installed only on the preservation clone; (3) the README outline now names the l
 limitation sentence explicitly so README.zh has a source line to translate.
 
 Rejected: none.
+
+### Round-14 confirmation (all three seats on REV 14)
+
+critic **GO**: verified all three REV-14 deltas present and internally consistent; traced
+variant (D) — isolation resets touch only the index, a failing hook mutates nothing, and the
+failure path's full-index restore produces exactly what PASS(4) asserts; passable and
+non-vacuous. Its only residue was P2 doc-hygiene (the preservation clone was unnamed) →
+FOLDED in REV 15 (clone H, same containment rules).
+
+codex **GO**: §6 variant (D) contains all five requirements and agrees with §10; gates
+passable, non-vacuous.
+
+grok **GO**: variant (D) hardening present; the end state matches the keep-path failure rule;
+the `ls-files -s` check fails if the reinstall is skipped, and the non-zero-exit requirement
+fails a commit that was never attempted.
 
 ## 11. Round-11 fold ledger (archive)
 
