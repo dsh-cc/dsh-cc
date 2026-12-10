@@ -1,6 +1,6 @@
 ---
 name: dsh-cc-mode
-description: dsh-cc operating mode: plan-first, three-seat review, evidence discipline, playbook-routed work. Activate with /dsh-cc-mode.
+description: "dsh-cc operating mode: plan-first, three-seat review, evidence discipline, playbook-routed work. Activate with /dsh-cc-mode."
 disable-model-invocation: true
 ---
 

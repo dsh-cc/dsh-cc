@@ -54,3 +54,4 @@ node scripts/check-workflow-node.mjs
 node packages/evaluation/vwa-eval/scripts/select-gold.mjs --check
 node scripts/check-inject.mjs
 node scripts/check-model-literals.mjs
+node scripts/check-skill-frontmatter.mjs

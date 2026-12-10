@@ -386,6 +386,15 @@ jobs:
         working-directory: dsh-cc
         run: node scripts/check-model-literals.mjs && node scripts/check-model-literals.test.mjs
 
+      # Every shipped SKILL.md must survive the mount path's own frontmatter
+      # parser: one unparseable skill unwinds its plugin's whole mount, so the
+      # plugin ships nothing and its slash command silently never appears
+      # (dsh-cc-mode, 2026-12-10). Parses TS via type stripping — no build, but
+      # it needs node_modules for the loader's `yaml` dependency.
+      - name: Skill frontmatter (check:skill-frontmatter)
+        working-directory: dsh-cc
+        run: node scripts/check-skill-frontmatter.mjs && node scripts/check-skill-frontmatter.test.mjs
+
       - name: Typecheck ≡ Build (tsc -b project references)
         working-directory: dsh-cc
         run: pnpm typecheck
