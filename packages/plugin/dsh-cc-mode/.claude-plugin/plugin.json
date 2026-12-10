@@ -1,5 +1,5 @@
 {
   "name": "dsh-cc-mode",
   "description": "Official dsh-cc plugin for the dsh-cc operating mode: plan-first, three-seat review, evidence discipline, playbook-routed work.",
-  "version": "0.9.7-rc.1"
+  "version": "0.9.7-rc.2"
 }
