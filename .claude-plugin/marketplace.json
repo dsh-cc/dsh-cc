@@ -30,6 +30,11 @@
       "name": "dsh-cc-math",
       "source": "./packages/plugin/dsh-cc-math",
       "description": "Official dsh-cc plugin: mathematical research harness — Lean-4 formalization with fidelity gating, verifier-driven proof search, and discovery workflows; plus structure-only evaluation tooling."
+    },
+    {
+      "name": "dsh-cc-mode",
+      "source": "./packages/plugin/dsh-cc-mode",
+      "description": "Official dsh-cc-mode plugin: the dsh-cc operating discipline behind the /dsh-cc-mode user token — plan-first, three-seat review, evidence rules, playbook routing, and a plain-spawn worker contract."
     }
   ]
 }
