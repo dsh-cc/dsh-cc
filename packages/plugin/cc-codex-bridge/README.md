@@ -53,6 +53,9 @@ NOT shared: the two lanes clean up temp homes differently.
 5. **Fail closed.** If the SessionStart block is absent or reports NOT armed,
    the model must not guess or construct the canonical invocation — the rescue
    falls back to the normal, approval-requiring path (stock `/codex:rescue`).
+   This fallback is for rescue work only: a review pass never falls back —
+   a missing or NOT-armed lane stops the review, and the user decides whether
+   to proceed on the reduced roster.
 
 ## Dev-session degradation
 

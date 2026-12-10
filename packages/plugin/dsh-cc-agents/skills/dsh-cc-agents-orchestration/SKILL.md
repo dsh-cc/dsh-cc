@@ -26,7 +26,8 @@ match a plugin definition.
   ground and lands the changes itself.
 
 Independent delegations: batch them in one message (multiple Task calls in
-the same turn) instead of serializing them.
+the same turn) instead of serializing them — the loop's parallel pool runs
+them concurrently.
 
 Data-analysis tasks (metrics-caliber/口径 doubt, cross-caliber
 reconciliation/对账, external deliverable reports) route per the
@@ -177,3 +178,6 @@ material instead of summarizing it:
 Send the same brief blind to more than one seat; never feed one seat's findings
 into another's brief. A brief edit is a prompt change: name the expected
 behavior change when you commit it, then observe it in a later real review.
+If two consecutive review rounds add no new P0/P1 while none remain open, the
+review is churning — stop and surface the divergence to the user; a stop
+never authorizes proceeding with a P0/P1 still open.

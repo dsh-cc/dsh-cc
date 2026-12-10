@@ -119,7 +119,7 @@ and `docs/plans/2026-11-07-harness-0.2.2-rc.1-migration.md` D4).
    `agentInfo: { name: 'dsh-cc', version: readOwnVersion() }` (new
    `src/version.ts`, the `command-version` readOwnVersion pattern, ESM-safe
    with a compile-time fallback) 〔src:ws:packages/acp/cc-acp/src/index.ts#L237-L237〕
-   〔src:ws:packages/acp/cc-acp/src/version.ts#L20-L30〕, and the SDK `agent()`
+   〔src:ws:packages/acp/cc-acp/src/version.ts#L14-L14〕, and the SDK `agent()`
    builder name is `'dsh-cc'` 〔src:ws:packages/acp/cc-acp/src/index.ts#L430-L430〕.
    Upstream hardcodes `'deepseek-harness-acp'` / `'0.0.1'`. Capability
    advertisement unchanged.

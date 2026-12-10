@@ -47,8 +47,9 @@ mysteriously may simply be a startup failure. Check the harness logs first.
 ## Prompt-level fallback rules
 
 These are prompt rules, not hook-enforced behavior: class (c) failures look like
-successful tool results, so the model must apply them itself. They are stated in
-AGENTS.md (MCP routing) and expanded here.
+successful tool results, so the model must apply them itself. They are injected
+by the `serena-first` prompt section
+(`packages/compat/cc-prompt-extras/src/serena-first.ts`) and expanded here.
 
 - An EMPTY `find_symbol` / `get_symbols_overview` is not ground truth — confirm
   with one cheap probe (a `grep` for an obvious token in that file, or

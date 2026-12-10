@@ -53,10 +53,9 @@ The batch lives in `.dsh/vwa/batches/<batchId>/`, where `batchId` is
 5. Create `state.json` with every page `pending`, then start the page loop in
    manifest order.
 
-`/permissions grant` is delivered by a separate change (the task-grant chain).
-Until that change is present the command does not exist and the batch aborts at
-this checkpoint. The contract is stable either way: never work around a missing
-grant.
+`/permissions grant` ships with dsh-cc as a host `/permissions` subcommand. If no
+grant is active when the batch reaches this checkpoint it aborts here. The
+contract is stable either way: never work around a missing grant.
 
 ## 2. Run one page
 
