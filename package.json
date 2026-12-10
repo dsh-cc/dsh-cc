@@ -39,6 +39,7 @@
     "check:identity": "node scripts/check-project-identity.mjs",
     "check:inject": "node scripts/check-inject.mjs && node scripts/check-inject.test.mjs",
     "check:model-literals": "node scripts/check-model-literals.mjs && node scripts/check-model-literals.test.mjs",
+    "check:skill-frontmatter": "node scripts/check-skill-frontmatter.mjs && node scripts/check-skill-frontmatter.test.mjs",
     "check:workflow-pipefail": "node scripts/check-workflow-pipefail.mjs && node scripts/check-workflow-pipefail.test.mjs",
     "check:workflow-node": "node scripts/check-workflow-node.mjs && node scripts/check-workflow-node.test.mjs",
     "smoke:profile-boot": "bash scripts/smoke-profile-boot.sh",
