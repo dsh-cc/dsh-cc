@@ -29,7 +29,32 @@ const PROFILE_IDS = [
   'academic',
   'natural-prose',
   'engineering-strategy',
+  'research-email',
 ]
+
+/** The three profile-id sets must be the same set: the schema enum (loaders use
+ * it), the profiles directory on disk (loadProfile hard-fails if a file is
+ * missing), and this list (which drives both pack/extract existence checks and
+ * the schema loop below). */
+const SCHEMA_PROVIDERS = new Set(
+  (() => {
+    const src = readFileSync(join(PKG_DIR, 'skills', 'writing-workflow', 'scripts', 'schema.lib.mjs'), 'utf8')
+    const m = /export const PROFILES = \[([^\]]+)\]/.exec(src)
+    if (!m) throw new Error('PROFILES enum not found in schema.lib.mjs')
+    const entries = [...m[1].matchAll(/'([^']+)'/g)].map((match) => match[1])
+    if (entries.length === 0) throw new Error('PROFILES enum has no entries')
+    return entries
+  })(),
+)
+const DISK_PROFILES = new Set(
+  (() => {
+    const dir = join(PKG_DIR, 'skills', 'writing-workflow', 'profiles')
+    return execFileSync('ls', [dir], { encoding: 'utf8' })
+      .split('\n')
+      .filter((line) => line.endsWith('.json'))
+      .map((line) => line.slice(0, -'.json'.length))
+  })(),
+)
 
 const scratch: string[] = []
 const temporary = (prefix: string) => {
@@ -157,6 +182,11 @@ describe('packages/plugin/dsh-cc-writing package shape', () => {
     expect(workflow['description']).toBeTruthy()
     expect(workflow['user-invocable']).toBe('false')
     expect(workflow['disable-model-invocation']).toBe('true')
+  })
+
+  it('the schema enum, the disk directory, and PROFILE_IDS are the same set', () => {
+    expect(SCHEMA_PROVIDERS).toEqual(new Set(PROFILE_IDS))
+    expect(DISK_PROFILES).toEqual(new Set(PROFILE_IDS))
   })
 
   it('every profile satisfies the §9 profile schema', () => {
