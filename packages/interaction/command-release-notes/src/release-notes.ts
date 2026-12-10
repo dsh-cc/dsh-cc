@@ -17,6 +17,58 @@
 /** The bundled changelog, newest section first. */
 export const CHANGELOG = `# Release notes
 
+## 0.9.7-rc.1 — an operating mode, the SystemOne verdict ledger and a leaner instruction set
+
+- **\`/dsh-cc-mode\`** — a new official plugin ships the operating-mode
+  entry point as a skill-only package: a plan-first gate, the three-seat
+  review protocol with its degradation table, delegation routing to the
+  existing \`dsh-cc-agents\` fleet, goal-continuation mechanics, and eight
+  playbooks (investigation, bug-fix, feature, refactoring, design-doc,
+  ship-pr, long-run, pause-safely). Its payload is expressed only in
+  primitives that exist on this host, so it carries no vendor translation
+  layer, no duplicate subagent and no reference to a tool that does not
+  resolve here.
+- **Shadow-verdict ledger** — shadow decisions now record the judgment,
+  not just availability: \`shadow-verdicts.jsonl\` carries one
+  evaluation-grain row per extraction window, per ToolSearch evaluation
+  and per skill-recommendation request, joined to \`usage.jsonl\` on
+  \`decisionId\`. \`shadow-verdict-report.mjs\` prints one boolean \`GATE\`
+  line per feature, faithful to each pre-registered conjunct (100 windows
+  with every would-skip labeled; ≥ 60 labeled disagreements at Wilson LCB
+  ≥ 0.60; 100 requests with coverage ≥ 0.99). Recording is
+  fire-and-forget, closed-schema and rotation-bounded, and the decision
+  paths themselves are unchanged.
+- **Agent-prose gate** — \`check-agent-prose.mjs\` mechanizes what the
+  instruction audit found enforceable: link and marker resolution with
+  line-range validation, rubric category-name checking, stale-claim
+  detection, and no citation of a section that does not exist. AGENTS.md
+  drops from 163 lines to 50 after a pre-registered blinded ablation tied
+  all three instruction conditions, with each rule the prune lost restored
+  where its decision moment occurs — branch discipline as a real gate, the
+  fix-order ladder in the PR template, the concurrency note in the
+  orchestration skill.
+- **Dream lease wait** — memory consolidation no longer starves behind a
+  shadow/active extraction. A dream that finds the mutation lease held now
+  queues in a bounded FIFO wait (ten minutes, \`.unref()\`-ed) instead of
+  balking, and the lease's own drain hands a released slot to the queued
+  dream ahead of any later extraction. Disposal races close on both sides
+  of the acquire, the disk lock is stamped fresh at grant instead of being
+  born aged, and a timeout leaves a durable \`lease-timeout\` breadcrumb
+  where the failure was previously visible only in a debug log.
+- **Resume pins fail soft** — \`list_agents\` and \`send_message\` stop
+  returning \`cannot get property "subagents" without inject\`. The
+  realm-guarded read goes through a \`readService\` seam that tries
+  \`ctx.get(name)\` before the property form, and a liveness check that
+  cannot read its evidence now passes the message through instead of
+  blocking it. Reverting the two source files fails 11 of the new tests.
+- **Writing correspondence** — a ninth writing profile,
+  \`research-email\`, covers the message genre the tree was missing, and
+  \`academic\` and \`research\` gain mathematical-clarity, effect-size and
+  comparison-condition rules with the four-kind claim taxonomy. The review
+  rubric routes the new rule ids into its closed category enum, and the
+  bilingual READMEs, marketplace entry and enum pins move in the same
+  commit.
+
 ## 0.9.6 — a mathematical research harness and two writing-citation repairs
 
 - **Math harness** — a new marketplace plugin, \`dsh-cc-math\`, adds a
