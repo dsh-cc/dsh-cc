@@ -17,6 +17,22 @@
 /** The bundled changelog, newest section first. */
 export const CHANGELOG = `# Release notes
 
+## 0.9.7-rc.2 — a mode plugin that actually mounts, and the gate that would have caught it
+
+- **\`/dsh-cc-mode\` mounts again** — the skill's \`description\` was an
+  unquoted YAML plain scalar containing \`": "\`, which the parser rejects.
+  \`mountSkills\` calls the parser unguarded, so the throw unwound that
+  plugin's whole component mount and none of its skills were ever
+  registered: the slash command was simply absent, with nothing surfaced
+  above a debug warning. Quoting the value restores the mount, and the
+  description text is byte-identical.
+- **\`check:skill-frontmatter\`** — every shipped \`packages/**/SKILL.md\`
+  is now parsed by the mount path's own parser in presubmit's
+  \`quality-gates\` and in pre-commit, so a file that cannot parse fails
+  the gate instead of silently taking its plugin down. A name the skill
+  registry rejects stays out of scope: the loader skips that one skill
+  with a tally and keeps mounting the rest.
+
 ## 0.9.7-rc.1 — an operating mode, the SystemOne verdict ledger and a leaner instruction set
 
 - **\`/dsh-cc-mode\`** — a new official plugin ships the operating-mode
