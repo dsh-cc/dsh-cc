@@ -280,7 +280,7 @@ MCP 客户端提供工具、资源、提示词和 OAuth 2.1 认证。用 `/mcp` 
 没有 Serena 时，agent 使用内置 Read/Grep 工具。需要符号工具时，请安装 Serena。
 
 ```sh
-uv tool install git+https://github.com/oraios/serena@v1.7.0
+uv tool install git+https://github.com/oraios/serena@v2.1.0
 ```
 
 将服务器加入 `~/.dsh/.mcp.json` 或项目 `.mcp.json`。
@@ -507,7 +507,7 @@ pnpm test
 官方 agents 插件包含 Serena 提醒和会话清理 hooks，前置条件见其 [README](packages/plugin/dsh-cc-agents/README.zh.md#serena-hooks)。
 
 ```sh
-uv tool install git+https://github.com/oraios/serena@v1.7.0
+uv tool install git+https://github.com/oraios/serena@v2.1.0
 ```
 
 本仓库包含 `.serena/project.yml`。插件启用且 `serena-hooks` 位于 PATH 时，hooks 可以运行。
@@ -516,7 +516,7 @@ Hooks 使用 `SERENA_HOME=<repo>/.serena`，使其状态位于会话沙箱的写
 
 默认 home 可能不可写，且 Serena 可能不报告此错误。请勿将 `.serena/hook_data/` 加入版本控制。
 
-所固定的安装版本还提供 `serena` 和 `serena-agent`。健康检查和索引使用一次性 uvx 命令。
+所固定的安装版本还提供 `serena`、`serena-agent` 和 `serena-hooks`。健康检查和索引使用已安装的 `serena` 二进制。
 
 这些命令见[代码智能健康检查](docs/code-intelligence-health.md)。
 

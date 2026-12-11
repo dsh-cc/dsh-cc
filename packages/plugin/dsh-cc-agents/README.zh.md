@@ -245,7 +245,7 @@ SessionEnd hook 清理该会话的 hook 状态。两个 hook 都要求项目已�
 用以下命令安装二进制。
 
 ```sh
-uv tool install git+https://github.com/oraios/serena@v1.7.0
+uv tool install git+https://github.com/oraios/serena@v2.1.0
 ```
 
 Hook 状态通过 `SERENA_HOME=<repo>/.serena` 保持在沙箱写入边界内，请勿将 `.serena/hook_data/` 加入版本控制。

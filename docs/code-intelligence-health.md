@@ -6,12 +6,17 @@ path; see the "IDE integration / LSP" row in `docs/cc-parity-matrix.md`).
 ## Health check
 
 ```
-uvx --from git+https://github.com/oraios/serena@v1.7.0 serena project health-check
+serena project health-check
 ```
+
+Uses the installed `serena` binary (see the Serena install pin in the root
+README) — the same binary the MCP mount starts, so the check exercises the
+production version instead of re-resolving a possibly different one via
+`uvx`.
 
 - Exits 1 on failure (since v1.7.0); a zero-match `find_symbol` during the
   check counts as failure.
-- **Caveat**: this spawns a separate uvx instance with its own language
+- **Caveat**: this spawns a separate process with its own language
   server. It validates project configuration, not the live session's
   server — a passing health check does not prove the in-session LS is
   healthy, and vice versa.
@@ -19,7 +24,7 @@ uvx --from git+https://github.com/oraios/serena@v1.7.0 serena project health-che
 ## Index pre-warming
 
 ```
-uvx --from git+https://github.com/oraios/serena@v1.7.0 serena project index
+serena project index
 ```
 
 The symbol cache is per-worktree: a fresh worktree starts cold even if the
@@ -62,5 +67,5 @@ by the `serena-first` prompt section
   built-ins by default.
 - Where these rules conflict with Serena's injected `initial_instructions`, these
   rules win.
-- The pinned v1.7.0 already carries the v1.6.0 Svelte↔TypeScript routing fixes;
-  these rules target the general class.
+- The pinned install (v2.1.0) carries the v1.6.0 Svelte↔TypeScript routing
+  fixes; these rules target the general class.
