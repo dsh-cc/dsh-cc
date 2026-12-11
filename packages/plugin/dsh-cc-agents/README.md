@@ -267,7 +267,7 @@ The project check searches from the session directory to the Git root for `.sere
 Install the binary with this command.
 
 ```sh
-uv tool install git+https://github.com/oraios/serena@v1.7.0
+uv tool install git+https://github.com/oraios/serena@v2.1.0
 ```
 
 Hook state uses `SERENA_HOME=<repo>/.serena` to stay in the sandbox write boundary. Keep `.serena/hook_data/` out of version control.
