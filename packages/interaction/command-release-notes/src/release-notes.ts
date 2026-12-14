@@ -17,6 +17,10 @@
 /** The bundled changelog, newest section first. */
 export const CHANGELOG = `# Release notes
 
+## 0.10.0-rc.1
+
+- No user-facing changes since 0.9.7-rc.2.
+
 ## 0.9.7-rc.2 — a mode plugin that actually mounts, and the gate that would have caught it
 
 - **\`/dsh-cc-mode\` mounts again** — the skill's \`description\` was an
