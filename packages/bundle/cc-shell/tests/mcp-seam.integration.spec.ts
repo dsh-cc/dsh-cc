@@ -18,6 +18,7 @@ import type { McpConnectionsService } from '@dsh-cc/mcp-client'
 import * as CcMcpClient from '@dsh-cc/mcp-client'
 import { createPluginMcpSeam } from '../src/mcpSeam.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 // The mcp-client fixture: a real stdio MCP server exposing add/greet/... tools.
 const fixtureServerPath = new URL('../../../../packages/mcp/mcp-client/tests/fixture-server.ts', import.meta.url).pathname
@@ -28,6 +29,7 @@ beforeEach(async () => {
   ctx = new Context()
   // The canonical mcp-client composition: tools runtime (mcp-client injects
   // 'tools') plus the system prompt it requires.
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

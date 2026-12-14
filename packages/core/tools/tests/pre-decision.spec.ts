@@ -22,6 +22,7 @@ async function setup() {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   return ctx
@@ -85,7 +86,7 @@ describe('PreToolDecision executor contract', () => {
     const ctx = await setup()
     // ApprovalService injects `sessionProjections`; without it the plugin does
     // not activate and every ask degrades to the no-seam deny.
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService)
     ctx.tools.register(echoTool)
     const seen: ApprovalRequest[] = []

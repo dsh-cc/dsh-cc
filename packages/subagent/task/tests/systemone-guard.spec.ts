@@ -18,6 +18,7 @@ import { AgentRegistry } from '../src/registry.ts'
 import { registerTaskTool, TASK_TOOL } from '../src/tool.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const BLESSED = {
   gauge: { provider: 'orchestrix', model: 'llmbox_systemone/laya', protocol: 'systemone' },
@@ -44,6 +45,7 @@ function workspaceWith(agents: Record<string, string>): string {
 /** Real Task tool + real routes service; a recording in-process seam stands in for the harness. */
 async function mount() {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

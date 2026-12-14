@@ -75,7 +75,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0]): Prom
 }
 
 describe('fork-seed effort restoration (D3.6 probe surface)', () => {
-  it('a fork-seed child reports the restored parent effort, not the options stamp (restoration still occurs)', async () => {
+  it('a fork-seed child reports the options-stamped effort: alpha.3 persists the resolved selection over the seed', async () => {
     const { ctx, adapter, parent, subagents } = await setup([textResponse('parent turn')])
     parent.model.select({ provider: 'mock', model: 'mock', reasoningEffort: ReasoningEffortId('high') })
     parent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
@@ -93,10 +93,14 @@ describe('fork-seed effort restoration (D3.6 probe surface)', () => {
       delivery: 'caller',
     })
     const child = ctx.agents.get(SessionId(run.childId))
-    // The probe finding: the seeded request/header (with 'high') wins over the
-    // stamped options effort — the request-time overlay was NOT a no-op, so
-    // D3.6's spawn-path select (integration.spec.ts) is load-bearing.
-    expect(child?.model.current()).toMatchObject({ provider: 'mock', model: 'mock', reasoningEffort: 'high' })
+    // 0.2.3-alpha.3 (harness 04a735f556 "persist model choices outside
+    // descriptors"): a fresh creation appends an explicit model/selection
+    // event carrying the RESOLVED agentOptions AFTER the seed replay, so the
+    // stamped options effort ('max') now wins over the seeded request/header
+    // ('high'). The rc.5 probe finding (seeded header wins) is superseded —
+    // the child's selection is deterministic from the spawn options, which is
+    // the D3.6 restoration goal achieved upstream.
+    expect(child?.model.current()).toMatchObject({ provider: 'mock', model: 'mock', reasoningEffort: 'max' })
     await run.dispose().catch(() => {})
   })
 

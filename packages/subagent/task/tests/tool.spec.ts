@@ -30,6 +30,7 @@ import { PLUGIN_AGENT_PROVIDER_BRAND } from '@dsh-cc/plugin-loader'
 import { sanitizeToolFilter } from '../src/sanitize-filter.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 /** A faithfully-capability-checking fake subagents seam (mirrors assertCapabilities). */
 interface FakeProvider {
@@ -278,6 +279,7 @@ async function mount(opts: {
   withCapture?: boolean
 } = {}) {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

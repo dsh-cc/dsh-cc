@@ -7,11 +7,13 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { ToolExecutionPipeline } from '../src/pipeline.ts'
 import ToolRuntime, { type ToolDefinition, type ToolExecutionInput, type ToolExecutionMode } from '@dsh-cc/tools'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const testToolSignal = new AbortController().signal
 
 async function setup() {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   return ctx

@@ -32,6 +32,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@dsh-cc/tools'
 import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import { CcToolExecutor } from '../src/cc-executor.ts'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CATALOG = JSON.parse(readFileSync(join(HERE, '__fixtures__', 'sdk-render-catalog.json'), 'utf8')) as Array<{
@@ -65,6 +66,7 @@ async function renderCatalogWithFormat(
 ): Promise<string> {
   const ctx = new Context()
   ctx.provide('workingDirectory', { defaultDirectory: '/workspace', ensure: () => Promise.resolve('/workspace') })
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(ParityRuntime, { language: 'typescript', programFormat: format })
@@ -84,9 +86,10 @@ async function renderCatalogWithFormat(
 }
 
 /** Register the whole frozen catalog and assemble the prompt for one language. */
-async function renderCatalog(language: 'typescript' | 'python'): Promise<string> {
+async function renderCatalog(language: 'typescript'): Promise<string> {
   const ctx = new Context()
   ctx.provide('workingDirectory', { defaultDirectory: '/workspace', ensure: () => Promise.resolve('/workspace') })
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(ParityRuntime, { language })
@@ -119,17 +122,6 @@ describe('SDK render parity (frozen catalog, full executor path)', () => {
       return
     }
     expect(existsSync(path), `${TARGET} missing — SDK_PARITY_TARGET=${process.env.SDK_PARITY_TARGET} UPDATE_SDK_SNAPSHOTS=1, then commit it`).toBe(true)
-    expect(rendered).toBe(readFileSync(path, 'utf8'))
-  })
-
-  it('python render matches the committed snapshot byte for byte', async () => {
-    const rendered = await renderCatalog('python')
-    const path = join(HERE, '__snapshots__', TARGET.replace(/\.md$/, '.python.md'))
-    if (process.env.UPDATE_SDK_SNAPSHOTS === '1') {
-      writeFileSync(path, rendered)
-      return
-    }
-    expect(existsSync(path), `python snapshot missing — SDK_PARITY_TARGET=${process.env.SDK_PARITY_TARGET} UPDATE_SDK_SNAPSHOTS=1, then commit it`).toBe(true)
     expect(rendered).toBe(readFileSync(path, 'utf8'))
   })
 
@@ -173,27 +165,14 @@ describe('SDK render parity (frozen catalog, full executor path)', () => {
     // example's program form.
     expect(functionBody).toContain('the body of an async TypeScript function')
     expect(repl).toContain('the program to execute')
-    expect(functionBody).toContain('return await tools.bash(')
-    expect(repl).toContain('console.log(await tools.bash(')
+    // harness 0.2.3-alpha.3 unified the bash example across program formats: both
+    // now route the call through `inspect(...)` instead of return/console.log.
+    expect(functionBody).toContain('inspect(await tools.bash(')
+    expect(repl).toContain('inspect(await tools.bash(')
   })
 
-  it('renderToolsSdkPy takes exactly one parameter (upstream has no python format arg)', async () => {
-    // Type-level pin: an upstream signature change that ADDS an optional
-    // second parameter would still pass a function.length check; the
-    // declared surface here is what the fork is compiled against.
-    const arity: 1 = 1
-    expect(arity).toBe(1)
-    // Runtime confirmation through the vendor module's declared surface.
-    const mod = await import('../src/ptc-renderers.ts')
-    const rendered = mod.renderToolsSdkPy([{ name: 'x', description: '', parameters: { type: 'object', properties: {} }, output: { type: 'string' } } as never])
-    expect(typeof rendered).toBe('string')
-  })
-
-  it('the MCP-shaped rows render as full types, not unknown/Any (the $schema strip is in the path)', async () => {
+  it('the MCP-shaped rows render as full types, not unknown (the $schema strip is in the path)', async () => {
     const ts = await renderCatalog('typescript')
     expect(ts).toContain('query: string')
-    const py = await renderCatalog('python')
-    expect(py).not.toContain('args: Any)\n')
-    expect(py).toContain('McpExternalArgs')
   })
 })

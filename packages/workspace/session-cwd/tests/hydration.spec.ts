@@ -11,7 +11,7 @@ function appendEntered(agent: Agent, path: string): void {
 
 /** Append the native durable change event. */
 function appendNative(agent: Agent, cwd: string): void {
-  ;(agent.session.append as unknown as (type: string, payload: { cwd: string }) => void)('working-directory/change', { cwd })
+  ;(agent.session.append as unknown as (type: string, payload: { cwd: string }) => void)('workspace-root/change', { cwd })
 }
 
 /** Count one event type in the session log. */
@@ -42,7 +42,7 @@ describe('legacy cwd hydration', () => {
     rig.ctx.on('agent/created', () => { observed.push(rig.service.get(session)) })
     await created(rig, agent)
     expect(rig.service.get(session)).toBe(realpathSync(target))
-    expect(count(agent, 'working-directory/change')).toBe(1)
+    expect(count(agent, 'workspace-root/change')).toBe(1)
     expect(observed).toEqual([realpathSync(target)])
   })
 
@@ -56,7 +56,7 @@ describe('legacy cwd hydration', () => {
     appendNative(agent, '/native/newer')
     await created(rig, agent)
     expect(rig.service.get(session)).toBe('/native/newer')
-    expect(count(agent, 'working-directory/change')).toBe(1)
+    expect(count(agent, 'workspace-root/change')).toBe(1)
   })
 
   it('is a no-op on a second resume', async () => {
@@ -70,7 +70,7 @@ describe('legacy cwd hydration', () => {
     await created(rig, agent)
     await created(rig, agent)
     expect(rig.service.get(session)).toBe(realpathSync(target))
-    expect(count(agent, 'working-directory/change')).toBe(1)
+    expect(count(agent, 'workspace-root/change')).toBe(1)
   })
 
   it('warns without throwing when the legacy directory vanished', async () => {
@@ -82,7 +82,7 @@ describe('legacy cwd hydration', () => {
     appendEntered(agent, '/definitely/missing/session-cwd-dir')
     await expect(created(rig, agent)).resolves.toBeUndefined()
     expect(rig.service.get(session)).toBe(ws)
-    expect(count(agent, 'working-directory/change')).toBe(0)
+    expect(count(agent, 'workspace-root/change')).toBe(0)
   })
 
   it('is a pure no-op for a new session without legacy events', async () => {
@@ -93,6 +93,6 @@ describe('legacy cwd hydration', () => {
     const agent = rig.agent(session)
     await created(rig, agent)
     expect(rig.service.get(session)).toBe(ws)
-    expect(count(agent, 'working-directory/change')).toBe(0)
+    expect(count(agent, 'workspace-root/change')).toBe(0)
   })
 })

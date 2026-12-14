@@ -19,12 +19,14 @@ import DeferredToolRegistry, { TOOL_SEARCH_NAME } from '@dsh-cc/tool-search'
 import type { DeferredToolRegistration } from '@dsh-cc/tool-search'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const signal = new AbortController().signal
 
 /** A host plane with the tool registry, system prompt, and the ToolSearch service. */
 async function host(options: { toolSearch?: boolean } = {}) {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime, {})
   // Upstream split execution into pluggable executors: a composition that

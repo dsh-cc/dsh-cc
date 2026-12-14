@@ -18,6 +18,7 @@ import PermissionRules, { PERMISSION_SETTINGS_NAMESPACE, CRITICAL_BASH_PATTERNS,
 import type { PermissionMode } from '@dsh-cc/permission-rules'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const testToolSignal = new AbortController().signal
 
@@ -39,6 +40,7 @@ class MemorySettings extends SettingsProvider {
 async function mount(config: Config = {}, settings: Record<string, unknown> = {}): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

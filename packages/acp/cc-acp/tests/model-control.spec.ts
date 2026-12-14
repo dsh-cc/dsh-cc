@@ -1,14 +1,15 @@
 // Vendored from @deepseek-ai/dsh-acp (packages/acp/acp/tests/model-control.spec.ts)
-// Source ref: 9c2670d3bce5275e0d1610272958121af87787bb (deepseek-harness, MIT — see LICENSE-harness)
-// Copied 2026-10-09. Structural fixes flow from upstream during harness
+// Source ref: 841f76d3c51966375ebed9b25512ebce4ac02079 (deepseek-harness, MIT — see LICENSE-harness)
+// Copied 2026-12-04. Structural fixes flow from upstream during harness
 // migrations; CC-specific divergences must be recorded in DIVERGENCE.md.
 import { Context } from '@deepseek-ai/cordis'
 import { AgentModel, modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
 import AgentRegistry, { type ModelSelection } from '@deepseek-ai/dsh-agent'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { ReasoningEffortId, type LlmRuntime } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ReasoningEffortId, LlmRuntime } from '@deepseek-ai/dsh-llm'
 import { AcpModelControl } from '../src/model-control.ts'
 
 /** Minimal LLM catalog/runtime double for pure standard-option tests. */
@@ -20,8 +21,8 @@ function llmRuntime(overrides: Partial<LlmRuntime> = {}): LlmRuntime {
       provider: selection.provider ?? 'mock',
       model: selection.model ?? 'mock',
       ...selection.reasoningEffort === undefined
-        ? { reasoningEffort: ReasoningEffortId('high') }
-        : { reasoningEffort: ReasoningEffortId(selection.reasoningEffort) },
+        ? { reasoningEffort: brandString<ReasoningEffortId>('high') }
+        : { reasoningEffort: brandString<ReasoningEffortId>(selection.reasoningEffort) },
     }),
     resolveModelInfo: (provider: string, model: string) => Promise.resolve({
       provider,
@@ -29,14 +30,14 @@ function llmRuntime(overrides: Partial<LlmRuntime> = {}): LlmRuntime {
       name: model,
       reasoning: {
         efforts: [
-          { id: ReasoningEffortId('low'), name: 'Low', description: 'Less thought.' },
-          { id: ReasoningEffortId('high'), name: 'High' },
+          { id: brandString<ReasoningEffortId>('low'), name: 'Low', description: 'Less thought.' },
+          { id: brandString<ReasoningEffortId>('high'), name: 'High' },
         ],
-        defaultEffort: ReasoningEffortId('high'),
+        defaultEffort: brandString<ReasoningEffortId>('high'),
       },
     }),
     ...overrides,
-  } as unknown as LlmRuntime
+  } as LlmRuntime
 }
 
 async function createControl(runtime: LlmRuntime, initial?: ModelSelection) {
@@ -45,7 +46,7 @@ async function createControl(runtime: LlmRuntime, initial?: ModelSelection) {
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
-  const session = ctx.sessions.create(SessionId('model-control'))
+  const session = ctx.sessions.create(brandString<SessionId>('model-control'))
   const options = initial ?? {}
   const projection = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)
   const model = new AgentModel(() => projection.stateOf(session), session, options)
@@ -122,7 +123,7 @@ describe('ACP model configuration control', () => {
         model: selection.model ?? 'mock',
         ...selection.reasoningEffort === undefined
           ? {}
-          : { reasoningEffort: ReasoningEffortId(selection.reasoningEffort) },
+          : { reasoningEffort: brandString<ReasoningEffortId>(selection.reasoningEffort) },
       }),
       resolveModelInfo: (provider: string, model: string) => Promise.resolve({
         provider,
@@ -130,8 +131,8 @@ describe('ACP model configuration control', () => {
         name: model,
         reasoning: {
           efforts: [
-            { id: ReasoningEffortId('low'), name: 'Low' },
-            { id: ReasoningEffortId('high'), name: 'High' },
+            { id: brandString<ReasoningEffortId>('low'), name: 'Low' },
+            { id: brandString<ReasoningEffortId>('high'), name: 'High' },
           ],
         },
       }),

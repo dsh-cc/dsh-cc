@@ -8,6 +8,7 @@
  * `tool-workflow.spec.ts`; journal paths are seeded under a temp DSH_HOME.
  */
 
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -101,6 +102,7 @@ async function withHome<T>(body: () => Promise<T>): Promise<T> {
 
 async function setup() {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntimeCC)
   // Upstream split execution into pluggable executors: a composition that

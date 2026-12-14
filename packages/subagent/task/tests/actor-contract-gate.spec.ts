@@ -5,6 +5,7 @@
  * uniform) and integration coverage at the two spawn seams: the Task dispatch
  * persona fold and the worktree-isolation persona.
  */
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { mkdirSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -74,6 +75,7 @@ async function mount(opts: {
   routes?: { resolve(model: string | undefined): { provider?: string; model?: string } | undefined }
 } = {}): Promise<Mount> {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

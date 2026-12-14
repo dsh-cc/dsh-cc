@@ -18,6 +18,7 @@ import { AgentRegistry } from '../src/registry.ts'
 import { registerTaskTool, TASK_TOOL } from '../src/tool.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const DEFERRED_MCP = 'mcp__github__create_issue'
 
@@ -88,6 +89,7 @@ async function mount(opts: { toolSearch?: unknown; order?: string[] } = {}): Pro
   warn: ReturnType<typeof vi.fn>
 }> {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -291,6 +293,7 @@ describe('integration: real DeferredToolRegistry preload', () => {
     const ws = freshWorkspace()
     writeAgent(ws, 'mcp-user', '---\nname: mcp-user\ndescription: MCP\ntools: [mcp__fakesrv__heavy_tool]\n---\nMCP.\n')
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that

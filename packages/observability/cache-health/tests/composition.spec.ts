@@ -20,7 +20,7 @@ async function composed() {
   ctx.dshHomePath = (...segments: string[]) => join(home, ...segments)
   await ctx.plugin(SessionStore)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const plugin = await ctx.plugin(cacheHealth, { enabled: true })
   const session = ctx.sessions.create(SessionId(`cache-health-${Math.random()}`), {

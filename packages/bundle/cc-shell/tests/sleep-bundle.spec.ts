@@ -6,10 +6,12 @@ import ToolRuntime from '@dsh-cc/tools'
 import * as ToolSleep from '@dsh-cc/tool-sleep'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 /** Mount the vendored ToolRuntime swap + the tool-sleep bundle row. */
 async function mountToolSleep(): Promise<{ ctx: Context; dispose: () => Promise<void> }> {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

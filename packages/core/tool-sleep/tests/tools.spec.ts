@@ -13,9 +13,11 @@ import ToolRuntime, { TOOL_ABORTED } from '@dsh-cc/tools'
 import * as ToolSleep from '@dsh-cc/tool-sleep'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 async function setup() {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -57,6 +59,7 @@ describe('Sleep registration', () => {
 
   it('is concurrency-safe and self-cleaning on dispose', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that

@@ -105,7 +105,7 @@ type MountResult = { ok: true } | { ok: false; error: string }
  * root realm. The preset invariant also rejects a preset fiber publishing a
  * service into the root realm, so the sanctioned shape (the invariant's own
  * "move to the host composition") is used instead: the instance is provided
- * from the ROOT fiber via `ctx.root.provide`, making it resolvable by every
+ * from the ROOT fiber via `ctx[Context.root].provide`, making it resolvable by every
  * context (`ctx.get` and property access alike). The registry is process-global
  * discovery (cwd, `~/.claude`), so one root-realm instance is the intended
  * shape. The glue fiber keeps the lifecycle: an effect on it clears the
@@ -127,7 +127,7 @@ export class CcPluginsService {
     private readonly options: CcPluginsServiceOptions = {},
   ) {
     this.ctx = ctx
-    const root = ctx.root
+    const root = ctx[Context.root]
     const rootKey = root[Context.isolate]['ccPlugins']
     const existing = rootKey === undefined ? undefined : root.reflect.store[rootKey]
     if (existing === undefined) {

@@ -22,6 +22,7 @@ import * as ToolManageSkill from '@dsh-cc/tool-manage-skill'
 import { learnedSkillPath } from '@dsh-cc/skill-loader'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 let homeDir: string
 
@@ -45,6 +46,7 @@ interface SetupOptions {
 
 async function setup(options: SetupOptions = {}) {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntimeCC)
   // Upstream split execution into pluggable executors: a composition that

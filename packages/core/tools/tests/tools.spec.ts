@@ -16,6 +16,7 @@ const testToolSignal = new AbortController().signal
 
 async function setup() {
   const ctx = new Context()
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   ctx.tools.setExecutor(new CcToolExecutor(ctx, { mode: 'native' }))
@@ -779,7 +780,7 @@ describe('ToolRuntime', () => {
       await ctx.plugin(SessionStore)
       // ApprovalService injects `sessionProjections`; without it the plugin does
       // not activate and every ask degrades to the no-seam deny.
-      await ctx.plugin(SessionProjectionRegistry)
+      if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
       ctx.tools.setExecutor(new CcToolExecutor(ctx, { mode: 'native' }))

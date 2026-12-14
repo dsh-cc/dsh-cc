@@ -98,13 +98,14 @@ async function setup() {
   // mounted BEFORE it — a fabricated session leaves the projection cursor
   // NaN and SandboxPolicy throws `SessionSeq must be a non-negative safe
   // integer` (the upstream workflow-ptc tests/setup.ts fakeParent idiom).
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SessionStore)
   // rc.5: SubagentRuntime injects `workingDirectory` (which itself injects
   // fs/sessionProjections/systemPrompt — all must activate first), and
   // startActivation requires the parent to be the exact LIVE agent in the
   // agents registry — both mounted/registered below.
   await ctx.plugin(FileSystem)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(AgentRegistryService)
   await ctx.plugin(WorkingDirectory)

@@ -103,7 +103,7 @@ describe('cc-shell resume-pins composition (§4.10)', () => {
     const store = ctx.get('resumePinStore') as PinStore | undefined
     expect(store, 'the pins plugin must publish the `resumePinStore` service').toBeInstanceOf(PinStore)
     // Both control tools and the CC Task tool are registered exactly once.
-    const names = ctx.tools.schemas().map(schema => schema.name)
+    const names = ctx.tools.getAll().map(definition => definition.name)
     expect(names.filter(name => name === 'subagent_fork')).toHaveLength(1)
     expect(names.filter(name => name === 'send_message')).toHaveLength(1)
     expect(names.filter(name => name === 'list_agents')).toHaveLength(1)

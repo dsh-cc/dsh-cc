@@ -110,7 +110,7 @@ function callTool(
 }
 
 function visibleTools(ctx: Context, parent: unknown): string[] {
-  return ctx.tools.schemas(parent as never).map(schema => schema.name).sort()
+  return ctx.tools.getAll(parent as never).map(definition => definition.name).sort()
 }
 
 describe('dsh-coordinator mode activation', () => {

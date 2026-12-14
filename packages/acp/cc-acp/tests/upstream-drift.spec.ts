@@ -25,6 +25,21 @@ const ALLOWANCE_NOTE =
   'update DRIFT_ALLOWANCE only with review evidence (harness-migration PR)'
 
 function findHarnessRoot(): string {
+  // Explicit override first (same convention as scripts/smoke-profile-boot.sh and
+  // the tools upstream-drift gate): a pair worktree's own harness checkout lives
+  // under `.claude/`, which the walk below deprioritizes — worse, a sibling clone
+  // that is NOT the pinned pin sits above it and wins, so without this override a
+  // local run silently diffs against the wrong harness and reports drift that the
+  // pinned pin does not have (or misses drift it does).
+  const override = process.env.DSH_HARNESS_DIR
+  if (override !== undefined && override.length > 0) {
+    if (!existsSync(join(override, UPSTREAM_PACKAGE, 'src', 'index.ts'))) {
+      throw new Error(
+        `cc-acp upstream drift gate: DSH_HARNESS_DIR=${override} has no ${UPSTREAM_PACKAGE}/src/index.ts`,
+      )
+    }
+    return override
+  }
   let dir = fileURLToPath(new URL('../../../..', import.meta.url)) // repo root
   const candidates: string[] = []
   for (;;) {
@@ -215,6 +230,7 @@ const DRIFT_ALLOWANCE: Record<
       '*/',
       "import { installModelSelectionSanitizer } from '@dsh-cc/moa/sanitizer'",
       "import { noteUserSelection } from '@dsh-cc/moa'",
+      '// CC-only delta (D4c): an ACP config-set model change is an explicit USER write — notify moa exactly like the TUI /model path.',
       '// CC-only delta (D4a): the co-located model-selection notice sanitizer.',
       'export function installModelControl(agentCtx: Context): void {',
       'installModelSelection(agentCtx)',
@@ -275,7 +291,7 @@ const DRIFT_ALLOWANCE: Record<
       '// therefore routes through the same entry-point seam the TUI uses.',
       '// Inert when moa is unmounted or disarmed.',
       'await routeBeforeAdmission(this.agent, message)',
-      "meta: { cwd: options.cwd, agentPreset: options.presetId },",
+      "meta: { cwd, agentPreset: options.presetId },",
       "mount(agentCtx: Context, presetId?: string): Promise<unknown>",
       "noteAgentError(inflight, errorChain(error), () => this.settleAfterQuiescence(inflight))",
       "presetId: string",
@@ -314,7 +330,7 @@ const DRIFT_ALLOWANCE: Record<
       "inflight.cancellationDone.resolve()",
       "import { installModelSelection } from '@deepseek-ai/dsh-agent'",
       "installModelSelection(agentCtx)",
-      "meta: { cwd: options.cwd },",
+      "meta: { cwd },",
       "return",
       "this.agent.cancel({ kind: 'user' })",
       "this.settleAfterQuiescence(inflight)",
@@ -338,7 +354,7 @@ const DRIFT_ALLOWANCE: Record<
   'tests/bridge.spec.ts': {
     why: 'DIVERGENCE.md 7 — agentInfo assertion + package-local fixture paths',
     ccOnly: [
-      'import { mkdtemp, readFile, rm } from \'node:fs/promises\'',
+      "import { mkdir, mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises'",
       'import { startHttpMcpFixture }',
       "/** This package's own version",
       'const pkgVersion = (JSON.parse(await readFile',
@@ -346,7 +362,7 @@ const DRIFT_ALLOWANCE: Record<
       "const fixtureServer = fileURLToPath(new URL('./fixture-server.ts', import.meta.url))",
     ],
     upstreamOnly: [
-      "import { mkdtemp, rm } from 'node:fs/promises'",
+      "import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises'",
       "import { startHttpMcpFixture } from '../../../mcp/mcp-client/tests/http-fixture.ts'",
       "agentInfo: { name: 'deepseek-harness-acp', version: '0.0.1' },",
       "const fixtureServer = fileURLToPath(new URL('../../../mcp/mcp-client/tests/fixture-server.ts', import.meta.url))",

@@ -32,7 +32,7 @@ async function harness(): Promise<{
   await ctx.plugin(SessionStore)
   await ctx.plugin(MemorySettings)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   ctx.settings.register('ui-theme' as SettingsNamespace, THEME_SCHEMA)
   const plugin = await ctx.plugin(commandConfig)

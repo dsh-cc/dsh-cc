@@ -16,6 +16,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import type {SessionEventMap} from '@deepseek-ai/dsh-session'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const testToolSignal = new AbortController().signal
 
@@ -41,7 +42,7 @@ function executorOf(ctx: Context): CcToolExecutor {
 class FakeRuntime extends PtcRuntime {
   readonly language: string
   readonly isolation = 'fake'
-  behavior: (request: PtcRunRequest) => Promise<PtcRunResult> = () => Promise.resolve({ logs: [] })
+  behavior: (request: PtcRunRequest) => Promise<PtcRunResult> = () => Promise.resolve({ output: [] })
   lastRequest?: PtcRunRequest
 
   constructor(ctx: Context, config: { language?: string } = {}) {
@@ -77,6 +78,7 @@ async function setup(options: SetupOptions = {}) {
     // no filesystem or durable-change work.
     ctx.provide('workingDirectory', { defaultDirectory: '/workspace', ensure: () => Promise.resolve('/workspace') })
   }
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { ...options.toolOrder ? { toolOrder: options.toolOrder } : {} })
   await ctx.plugin(ToolRuntime)
   let runtime: FakeRuntime | undefined
@@ -277,7 +279,7 @@ describe('mode-aware wire contribution', () => {
     expect(sdk).not.toContain('hidden:')
 
     runtime.behavior = request => Promise.resolve({
-      logs: [],
+      output: [],
       value: Object.keys(request.bindings[0]!.functions).sort().join(','),
     })
     const result = await runCode(ctx, 'return Object.keys(tools)', { agent })
@@ -307,7 +309,7 @@ describe('mode-aware wire contribution', () => {
     expect(sdk).toContain('kept: {')
 
     runtime.behavior = request => Promise.resolve({
-      logs: [],
+      output: [],
       value: Object.keys(request.bindings[0]!.functions).sort().join(','),
     })
     const result = await runCode(ctx, 'return Object.keys(tools)', { agent })
@@ -372,7 +374,7 @@ describe('mode-aware wire contribution', () => {
       })
       const functions = request.bindings[0]!.functions
       return Promise.resolve({
-        logs: [],
+        output: [],
         value: JSON.stringify({
           names: Object.keys(functions).sort(),
           // Own-property AND prototype-chain reads both come back empty —
@@ -405,32 +407,6 @@ describe('mode-aware wire contribution', () => {
     await expect(systemPrompt.assemble()).rejects.toThrow(/no SDK renderer registered for runtime language "ruby"/)
   })
 
-  it('assembles under a python runtime by picking the Python SDK renderer', async () => {
-    const { ctx, systemPrompt } = await setup({ mode: 'code', runtime: { language: 'python' } })
-    registerEcho(ctx)
-    const assembly = await systemPrompt.assemble()
-    const sdk = assembly.sections.find(section => section.name === 'tools:sdk')
-    expect(sdk?.text).toContain('class Tools(Protocol):')
-    expect(sdk?.text).toContain('async def echo(self, args:')
-    expect(sdk?.text).toContain('the program to execute') // delta (b): upstream instruction copy
-  })
-
-  it("assembles under a python runtime in mode 'both' as well, SDK and schema together", async () => {
-    // `both` reaches the same wireSchemas/requirePtcRuntime/SDK-section code
-    // as `code`, so this pins the mode-by-language matrix rather than a
-    // separate path — including that the `wireSchemas` projection behind
-    // `assembly.tools` picks the Python flavor under `both` instead of hitting
-    // the flavor-table guard.
-    const { ctx, systemPrompt } = await setup({ mode: 'both', runtime: { language: 'python' } })
-    registerEcho(ctx)
-    const assembly = await systemPrompt.assemble()
-    expect(assembly.sections.find(section => section.name === 'tools:sdk')?.text).toContain('class Tools(Protocol):')
-    const runCodeSchema = assembly.tools.find(tool => tool.name === RUN_CODE_NAME)
-    expect(runCodeSchema?.description).toContain('Execute a Python program')
-    // `both` keeps the native tools alongside run_code; `code` does not.
-    expect(assembly.tools.map(tool => tool.name)).toContain('echo')
-  })
-
   it('emits a TypeScript-flavored run_code schema under a typescript runtime', async () => {
     const { ctx, systemPrompt } = await setup({ mode: 'code', runtime: { language: 'typescript' } })
     registerEcho(ctx)
@@ -444,19 +420,6 @@ describe('mode-aware wire contribution', () => {
     expect(runCodeSchema?.description).toContain('`description`')
     const codeParam = (runCodeSchema?.parameters as { properties: { code: { description: string } } }).properties.code
     expect(codeParam.description).toBe('The program: the body of an async TypeScript function.')
-  })
-
-  it('emits a Python-flavored run_code schema under a python runtime (matches the SDK language)', async () => {
-    const { ctx, systemPrompt } = await setup({ mode: 'code', runtime: { language: 'python' } })
-    registerEcho(ctx)
-    const assembly = await systemPrompt.assemble()
-    const runCodeSchema = assembly.tools.find(tool => tool.name === RUN_CODE_NAME)
-    expect(runCodeSchema?.description).toContain('Execute a Python program')
-    expect(runCodeSchema?.description).toContain('`return <value>`')
-    expect(runCodeSchema?.description).toContain('`description`')
-    expect(runCodeSchema?.description).not.toContain('TypeScript')
-    const codeParam = (runCodeSchema?.parameters as { properties: { code: { description: string } } }).properties.code
-    expect(codeParam.description).toBe('The program: the body of an async Python function.')
   })
 
   it('resolves the run_code schema flavor lazily and fails loud on a language absent from the flavor table', async () => {
@@ -473,7 +436,7 @@ describe('mode-aware wire contribution', () => {
     // Names the known languages, symmetric with the SDK_RENDERERS guard: this
     // is the reachable rejection, so it must be at least as diagnosable.
     expect(() => definition?.description)
-      .toThrow(/no run_code schema flavor registered for runtime language "ruby" \(known: "typescript", "python"\)/)
+      .toThrow(/no run_code schema flavor registered for runtime language "ruby" \(known: "typescript"\)/)
   })
 
   it('degrades the run_code flavor to TypeScript when no runtime is mounted', async () => {
@@ -498,6 +461,7 @@ describe('mode-aware wire contribution', () => {
 
   it('removes run_code and the SDK section when the executor fiber disposes (HMR safety)', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(FakeRuntime, {})
     await ctx.plugin(ToolRuntime)
@@ -567,7 +531,7 @@ describe('the sub-dispatch scheduler (native concurrency contract)', () => {
       // All three must be START-able without any completion (overlap proof).
       await expect.poll(() => gated.pending()).toBe(3)
       gated.releaseAll()
-      return { logs: [], value: (await all).map(String).join(',') }
+      return { output: [], value: (await all).map(String).join(',') }
     }
     const result = await runCode(ctx, 'program', { agent })
     expect(result.isError).toBe(false)
@@ -601,7 +565,7 @@ describe('the sub-dispatch scheduler (native concurrency contract)', () => {
       await expect.poll(() => safe.pending()).toBe(1)
       safe.releaseAll()
       await Promise.all([...reads, write, tail])
-      return { logs: [], value: 'ordered' }
+      return { output: [], value: 'ordered' }
     }
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(false)
@@ -628,7 +592,7 @@ describe('the sub-dispatch scheduler (native concurrency contract)', () => {
       await expect.poll(() => gated.pending()).toBe(2)
       gated.releaseAll()
       await all
-      return { logs: [], value: 'capped' }
+      return { output: [], value: 'capped' }
     }
     const result = await runCode(ctx, 'program')
     if (result.isError) console.error('CAP-FAIL:', (result.content[0] as { text: string }).text)
@@ -659,7 +623,7 @@ describe('the sub-dispatch scheduler (native concurrency contract)', () => {
       dispose()
       const message = await request.bindings[0]!.functions.ephemeral!({})
         .then(() => 'resolved', (error: unknown) => error instanceof Error ? error.message : String(error))
-      return { logs: [], value: message }
+      return { output: [], value: message }
     }
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(false)
@@ -694,7 +658,7 @@ describe('the sub-dispatch scheduler (native concurrency contract)', () => {
       await expect.poll(() => gated.pending()).toBe(2)
       gated.releaseAll()
       await all
-      return { logs: [], value: 'ordered-prepare' }
+      return { output: [], value: 'ordered-prepare' }
     }
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(false)
@@ -734,7 +698,7 @@ describe('the sub-dispatch scheduler (native concurrency contract)', () => {
       await expect.poll(() => reader.pending()).toBe(1)
       reader.releaseAll()
       await r
-      return { logs: [], value: 'barrier-through-commit' }
+      return { output: [], value: 'barrier-through-commit' }
     }
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(false)
@@ -760,7 +724,7 @@ describe('the sub-dispatch scheduler (native concurrency contract)', () => {
       gated.release()
       await expect.poll(() => releasePost !== undefined).toBe(true)
       queueMicrotask(() => { releasePost!() })
-      return { logs: [], value: 'returned-early' }
+      return { output: [], value: 'returned-early' }
     }
     const result = await runCode(ctx, 'program', { agent })
     expect(result.isError).toBe(false)
@@ -800,7 +764,7 @@ describe('the sub-dispatch scheduler (native concurrency contract)', () => {
       gated.release() // releases a (FIFO gate) — invert: release twice reversed is not possible;
       gated.releaseAll()
       await all
-      return { logs: [], value: 'ordered-commit' }
+      return { output: [], value: 'ordered-commit' }
     }
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(false)
@@ -872,7 +836,7 @@ describe('the run_code dispatch bridge', () => {
     const { agent, events } = fakeAgent()
     runtime.behavior = async (request) => {
       await request.bindings[0]!.functions.card!({})
-      return { logs: [] }
+      return { output: [] }
     }
     const result = await runCode(ctx, 'card', { agent })
     expect(result.isError).toBe(false)
@@ -890,7 +854,7 @@ describe('the run_code dispatch bridge', () => {
       const first = await tools.echo!({ value: 'one' })
       const second = await tools.echo!({ value: 'two' })
       if (typeof first !== 'string' || typeof second !== 'string') throw new Error('echo returned a non-string')
-      return { logs: [`saw ${first}`], value: second }
+      return { output: [{ type: 'text', text: `saw ${first}` }], value: second }
     }
     const result = await runCode(ctx, 'const …: string = …', { agent })
     expect(result.isError).toBe(false)
@@ -917,7 +881,7 @@ describe('the run_code dispatch bridge', () => {
     registerEcho(ctx)
     runtime.behavior = async (request) => {
       await request.bindings[0]!.functions.echo!({ value: 'nested' })
-      return { logs: [], value: 'done' }
+      return { output: [], value: 'done' }
     }
 
     // Freeze the nested observer's parent correlation. If that were the live
@@ -956,7 +920,7 @@ describe('the run_code dispatch bridge', () => {
     }))
     runtime.behavior = async (request) => {
       await request.bindings[0]!.functions.finalize!({})
-      return { logs: [], value: 'program complete' }
+      return { output: [], value: 'program complete' }
     }
 
     const concluded = await runCode(ctx, 'await tools.finalize({})')
@@ -971,7 +935,7 @@ describe('the run_code dispatch bridge', () => {
     })
     runtime.behavior = async (request) => {
       await request.bindings[0]!.functions.finalize!({}).catch(() => undefined)
-      return { logs: [], value: 'recovered' }
+      return { output: [], value: 'recovered' }
     }
     const recovered = await runCode(ctx, 'await tools.finalize({}).catch(() => {})')
     veto()
@@ -1005,7 +969,7 @@ describe('the run_code dispatch bridge', () => {
       const tools = request.bindings[0]!.functions
       const values = await Promise.all([tools.probe!({ id: 'a' }), tools.probe!({ id: 'b' }), tools.probe!({ id: 'c' })])
       if (!values.every(value => typeof value === 'string')) throw new Error('probe returned a non-string')
-      return { logs: [], value: values.join(',') }
+      return { output: [], value: values.join(',') }
     }
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(false)
@@ -1028,9 +992,9 @@ describe('the run_code dispatch bridge', () => {
     runtime.behavior = async (request) => {
       try {
         await request.bindings[0]!.functions.fail!({})
-        return { logs: [], value: 'unreachable' }
+        return { output: [], value: 'unreachable' }
       } catch (error: unknown) {
-        return { logs: [], value: `caught: ${error instanceof Error ? error.message : String(error)}` }
+        return { output: [], value: `caught: ${error instanceof Error ? error.message : String(error)}` }
       }
     }
     const result = await runCode(ctx, 'program')
@@ -1044,7 +1008,7 @@ describe('the run_code dispatch bridge', () => {
     const { agent, events } = fakeAgent()
     runtime.behavior = async (request) => {
       const value = await request.bindings[0]!.functions.echo!({ value: 'x' })
-      return { logs: [], value: value as string }
+      return { output: [], value: value as string }
     }
     const result = await runCode(ctx, 'program', { agent })
     expect(result.isError).toBe(false)
@@ -1068,7 +1032,7 @@ describe('the run_code dispatch bridge', () => {
     runtime.behavior = async (request) => {
       const message = await request.bindings[0]!.functions.echo!({ value: 'x' })
         .then(() => 'resolved', (error: unknown) => error instanceof Error ? error.message : String(error))
-      return { logs: [], value: message }
+      return { output: [], value: message }
     }
     const result = await runCode(ctx, 'program', { agent })
     expect(result.isError).toBe(false)
@@ -1093,9 +1057,9 @@ describe('the run_code dispatch bridge', () => {
     runtime.behavior = async (request) => {
       try {
         await request.bindings[0]!.functions.echo!({ value: 'x' })
-        return { logs: [], value: 'unreachable' }
+        return { output: [], value: 'unreachable' }
       } catch (error: unknown) {
-        return { logs: [], value: `denied: ${error instanceof Error ? error.message : String(error)}` }
+        return { output: [], value: `denied: ${error instanceof Error ? error.message : String(error)}` }
       }
     }
     const result = await runCode(ctx, 'program')
@@ -1110,9 +1074,9 @@ describe('the run_code dispatch bridge', () => {
     runtime.behavior = async (request) => {
       try {
         await request.bindings[0]!.functions.echo!({ value: 'x', big: 1n })
-        return { logs: [], value: 'unreachable' }
+        return { output: [], value: 'unreachable' }
       } catch (error: unknown) {
-        return { logs: [], value: error instanceof Error ? error.message : String(error) }
+        return { output: [], value: error instanceof Error ? error.message : String(error) }
       }
     }
     const result = await runCode(ctx, 'program', { agent })
@@ -1128,7 +1092,7 @@ describe('the run_code dispatch bridge', () => {
     runtime.behavior = async (request) => {
       const args = Object.assign(Object.create(null) as Record<string, unknown>, { value: 'x', nested: ['same'] })
       await request.bindings[0]!.functions.echo!(args)
-      return { logs: [] }
+      return { output: [] }
     }
     await runCode(ctx, 'program', { agent })
     expect(calls).toEqual([{ value: 'x', nested: ['same'] }])
@@ -1154,7 +1118,7 @@ describe('the run_code dispatch bridge', () => {
     runtime.behavior = async (request) => {
       await request.bindings[0]!.functions.echo!({ value: 'x' })
       await request.bindings[0]!.functions.echo!({ value: 'y' })
-      return { logs: [], value: 'done' }
+      return { output: [], value: 'done' }
     }
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(false)
@@ -1187,7 +1151,7 @@ describe('the run_code dispatch bridge', () => {
     })
     runtime.behavior = async (request) => {
       await request.bindings[0]!.functions.echo!({ value: 'x' })
-      return { logs: [], error: { kind: 'exception', message: 'program failed later' } }
+      return { output: [], error: { kind: 'exception', message: 'program failed later' } }
     }
 
     const result = await runCode(ctx, 'program')
@@ -1204,7 +1168,7 @@ describe('the run_code dispatch bridge', () => {
   it('converts a failed run into a structured isError result carrying kind, message, and captured logs', async () => {
     const { ctx, runtime } = await setup({ mode: 'code' })
     runtime.behavior = () => Promise.resolve({
-      logs: ['got this far'],
+      output: [{ type: 'text', text: 'got this far' }],
       error: { kind: 'timeout', message: 'compute budget exhausted (300ms busy)' },
     })
     const result = await runCode(ctx, 'program')
@@ -1247,7 +1211,7 @@ describe('the run_code dispatch bridge', () => {
       await Promise.all(calls)
       // A real runtime would be terminated by the abort; the fake honors the
       // contract by reporting the abort as the run failure.
-      return { logs: [], error: { kind: 'abort', message: 'user-cancel' } }
+      return { output: [], error: { kind: 'abort', message: 'user-cancel' } }
     }
     const result = await runCode(ctx, 'program', { signal: controller.signal })
     expect(result.isError).toBe(true)
@@ -1296,7 +1260,7 @@ describe('the run_code dispatch bridge', () => {
     const calls = registerEcho(ctx)
     runtime.behavior = async (request) => {
       await request.bindings[0]!.functions.echo!({ value: 'x' })
-      return { logs: [], value: 'ok' }
+      return { output: [], value: 'ok' }
     }
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(false)
@@ -1305,6 +1269,7 @@ describe('the run_code dispatch bridge', () => {
 
   it('executing run_code under a missing runtime is a structured isError, not a crash', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(ToolRuntime)
     const executor = new CcToolExecutor(ctx, { mode: 'code' })
@@ -1336,10 +1301,10 @@ describe('the run_code dispatch bridge', () => {
   })
 
   it.each([
-    ['logs only', { logs: ['printed'] }, 'printed'],
-    ['result only', { logs: [], value: 'returned' }, 'returned'],
-    ['logs plus result', { logs: ['printed'], value: 'returned' }, 'printed\nreturned'],
-    ['no output', { logs: [] }, '(run_code completed with no output)'],
+    ['logs only', { output: [{ type: 'text', text: 'printed' }] }, 'printed'],
+    ['result only', { output: [], value: 'returned' }, 'returned'],
+    ['logs plus result', { output: [{ type: 'text', text: 'printed' }], value: 'returned' }, 'printed\nreturned'],
+    ['no output', { output: [] }, '(run_code completed with no output)'],
   ] as [string, PtcRunResult, string][])('keeps %s in durable content without a result presenter', async (_name, output, text) => {
     const { ctx, runtime } = await setup({ mode: 'code' })
     runtime.behavior = () => Promise.resolve(output)
@@ -1357,7 +1322,7 @@ describe('the run_code dispatch bridge', () => {
   it('keeps a post-policy spill preview in durable content without a result presenter', async () => {
     const { ctx, runtime } = await setup({ mode: 'code' })
     const preview = 'HEAD\n\n(Omitted 100 bytes. Full formatted result stored at: /tmp/run-code.txt.)\n\nTAIL'
-    runtime.behavior = () => Promise.resolve({ logs: ['printed'], value: 'returned' })
+    runtime.behavior = () => Promise.resolve({ output: [{ type: 'text', text: 'printed' }], value: 'returned' })
     ctx.on('tools/post-execute', (exec, _result, next): Promise<PostToolDecision> => {
       if (exec.name !== RUN_CODE_NAME) return next()
       return Promise.resolve({ kind: 'accept', content: [{ type: 'text', text: preview }] })
@@ -1373,7 +1338,7 @@ describe('the run_code dispatch bridge', () => {
   it('keeps canonical failure content durable without a result presenter', async () => {
     const { ctx, runtime } = await setup({ mode: 'code' })
     runtime.behavior = () => Promise.resolve({
-      logs: ['captured before failure'],
+      output: [{ type: 'text', text: 'captured before failure' }],
       error: { kind: 'output-limit', message: 'outer output exceeded 8 bytes' },
     })
 
@@ -1409,7 +1374,7 @@ describe('the run_code dispatch bridge', () => {
     }))
     runtime.behavior = async (request) => {
       const value = await request.bindings[0]!.functions.mixed!({})
-      return { logs: [], value }
+      return { output: [], value }
     }
     const result = await runCode(ctx, 'program', { agent })
     expect(result.isError).toBe(false)
@@ -1429,7 +1394,7 @@ describe('the run_code dispatch bridge', () => {
       const echo = request.bindings[0]!.functions.echo!
       const catchMessage = (promise: Promise<unknown>) => promise.then(() => 'resolved', (error: unknown) => error instanceof Error ? error.message : String(error))
       return {
-        logs: [],
+        output: [],
         value: [
           // Root undefined must reject up front: the event log rejects it as
           // data, and nothing may execute unlogged.
@@ -1483,7 +1448,7 @@ describe('the run_code dispatch bridge', () => {
       let nested: JsonValue = 'leaf'
       for (let index = 0; index < depth; index++) nested = [nested]
       const value = await request.bindings[0]!.functions.deep_args!({ nested })
-      return { logs: [], value }
+      return { output: [], value }
     }
 
     const result = await runCode(ctx, 'return tools.deep_args(...)', { agent })
@@ -1519,7 +1484,7 @@ describe('the run_code dispatch bridge', () => {
     }))
     runtime.behavior = async (request) => {
       await request.bindings[0]!.functions.mutator!({ list: ['original'] })
-      return { logs: [] }
+      return { output: [] }
     }
     const result = await runCode(ctx, 'program', { agent })
     expect(result.isError).toBe(false)
@@ -1544,7 +1509,7 @@ describe('the run_code dispatch bridge', () => {
       const functions = request.bindings[0]!.functions
       expect(Object.getPrototypeOf(functions)).toBeNull()
       const value = await functions['__proto__']!({})
-      return { logs: [], value }
+      return { output: [], value }
     }
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(false)
@@ -1553,22 +1518,22 @@ describe('the run_code dispatch bridge', () => {
 
   it('renders every non-string JSON root as pretty JSON while preserving strings raw', async () => {
     const { ctx, runtime } = await setup({ mode: 'code' })
-    runtime.behavior = () => Promise.resolve({ logs: [], value: { n: 42, ok: true } })
+    runtime.behavior = () => Promise.resolve({ output: [], value: { n: 42, ok: true } })
     expect((await runCode(ctx, 'object')).content[0]).toEqual({ type: 'text', text: '{\n  "n": 42,\n  "ok": true\n}' })
-    runtime.behavior = () => Promise.resolve({ logs: [], value: {} })
+    runtime.behavior = () => Promise.resolve({ output: [], value: {} })
     expect((await runCode(ctx, 'empty object')).content[0]).toEqual({ type: 'text', text: '{}' })
     const nested = { outer: [{ inner: true }] }
-    runtime.behavior = () => Promise.resolve({ logs: [], value: nested })
+    runtime.behavior = () => Promise.resolve({ output: [], value: nested })
     expect((await runCode(ctx, 'nested')).content[0]).toEqual({ type: 'text', text: JSON.stringify(nested, null, 2) })
-    runtime.behavior = () => Promise.resolve({ logs: [], value: ['x', 2] })
+    runtime.behavior = () => Promise.resolve({ output: [], value: ['x', 2] })
     expect((await runCode(ctx, 'array')).content[0]).toEqual({ type: 'text', text: '[\n  "x",\n  2\n]' })
-    runtime.behavior = () => Promise.resolve({ logs: [], value: [] })
+    runtime.behavior = () => Promise.resolve({ output: [], value: [] })
     expect((await runCode(ctx, 'empty array')).content[0]).toEqual({ type: 'text', text: '[]' })
-    runtime.behavior = () => Promise.resolve({ logs: [], value: null })
+    runtime.behavior = () => Promise.resolve({ output: [], value: null })
     expect((await runCode(ctx, 'null')).content[0]).toEqual({ type: 'text', text: 'null' })
-    runtime.behavior = () => Promise.resolve({ logs: [], value: 'raw' })
+    runtime.behavior = () => Promise.resolve({ output: [], value: 'raw' })
     expect((await runCode(ctx, 'string')).content[0]).toEqual({ type: 'text', text: 'raw' })
-    runtime.behavior = () => Promise.resolve({ logs: [] })
+    runtime.behavior = () => Promise.resolve({ output: [] })
     const absent = await runCode(ctx, 'undefined')
     expect(absent.content[0]).toEqual({ type: 'text', text: '(run_code completed with no output)' })
     expect(absent.isError ? undefined : absent.value).toEqual({ logs: [] })
@@ -1583,7 +1548,7 @@ describe('the run_code dispatch bridge', () => {
       record: { first: true, second: null },
     }
     for (let depth = 0; depth < 5_000; depth++) value = [value]
-    runtime.behavior = () => Promise.resolve({ logs: [], value })
+    runtime.behavior = () => Promise.resolve({ output: [], value })
 
     const result = await runCode(ctx, 'deep result')
 
@@ -1600,8 +1565,8 @@ describe('the run_code dispatch bridge', () => {
     const calls = registerEcho(ctx)
     runtime.behavior = (request) => {
       // The fake honors the seam contract for an already-aborted signal.
-      if (request.signal?.aborted) return Promise.resolve({ logs: [], error: { kind: 'abort' as const, message: String(request.signal.reason) } })
-      return Promise.resolve({ logs: [], value: 'unreachable' })
+      if (request.signal?.aborted) return Promise.resolve({ output: [], error: { kind: 'abort' as const, message: String(request.signal.reason) } })
+      return Promise.resolve({ output: [], value: 'unreachable' })
     }
     const controller = new AbortController()
     controller.abort('too-late')
@@ -1627,7 +1592,7 @@ describe('the run_code dispatch bridge', () => {
       controller.abort('cancelled-mid-run')
       const message = await request.bindings[0]!.functions.echo!({ value: 'x' })
         .then(() => 'resolved', (error: unknown) => error instanceof Error ? error.message : String(error))
-      return { logs: [], value: message }
+      return { output: [], value: message }
     }
     const result = await runCode(ctx, 'program', { signal: controller.signal })
     expect(result.isError).toBe(true)
@@ -1660,6 +1625,7 @@ describe('the run_code dispatch bridge', () => {
 
   it('direct construction in code mode builds the reserved transport', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(ToolRuntime)
     const executor = new CcToolExecutor(ctx, { mode: 'code' })
@@ -1668,6 +1634,7 @@ describe('the run_code dispatch bridge', () => {
 
   it('defaults to native mode under direct construction with no config', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(ToolRuntime)
     const executor = new CcToolExecutor(ctx)
@@ -1678,6 +1645,7 @@ describe('the run_code dispatch bridge', () => {
 
   it('denies a model-direct native-tool call under code mode as UNKNOWN_TOOL', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(ToolRuntime)
     const executor = new CcToolExecutor(ctx, { mode: 'code' })
@@ -1701,6 +1669,7 @@ describe('the run_code dispatch bridge', () => {
 
   it('routes a pre-aborted collapsed call through ABORTED_BEFORE_DISPATCH', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(ToolRuntime)
     const executor = new CcToolExecutor(ctx, { mode: 'code' })

@@ -1,14 +1,15 @@
 # DIVERGENCE.md — @dsh-cc/acp vs upstream @deepseek-ai/dsh-acp
 
 Vendored from `packages/acp/acp` (deepseek-harness, source ref
-`9c2670d3bce5275e0d1610272958121af87787bb`, `release(dsh): 0.2.2-rc.5`,
-@deepseek-ai/dsh-acp 0.2.2-rc.5), **re-vendored in full** for the
-harness-0.2.2-rc.5 migration (design D4, carried by the 2026-11-20 true-up
-§3.5): every source and test file is the
-upstream file with the deltas below re-applied, and the drift gate
-(`tests/upstream-drift.spec.ts`) compares them line by line against a sibling
-checkout at that ref 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L83-L83〕.
-Two upstream bodies live in `src/cancellation-status.ts`
+`841f76d3c51966375ebed9b25512ebce4ac02079`, `release(dsh): 0.2.3-alpha.3`,
+@deepseek-ai/dsh-acp 0.2.3-alpha.3), **re-vendored in full** for the
+harness-0.2.3-alpha.3 migration (the alpha channel line; design
+`docs/plans/2026-12-03-alpha-harness-adaptation.md` W12C): every source and
+test file is the upstream file with the deltas below re-applied, and the drift
+gate (`tests/upstream-drift.spec.ts`) compares them line by line against a
+sibling checkout at that ref
+〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L83-L83〕. Two
+upstream bodies live in `src/cancellation-status.ts`
 (agent error/status handling, prompt cancellation and the quiescence loop)
 〔src:ws:packages/acp/cc-acp/src/cancellation-status.ts#L1-L124〕 and the two
 lifecycle listener registrations live in `src/lifecycle.ts`
@@ -18,6 +19,14 @@ both are verbatim moves — `session.ts` imports them at
 〔src:ws:packages/acp/cc-acp/src/session.ts#L24-L24〕 and `index.ts` at
 〔src:ws:packages/acp/cc-acp/src/index.ts#L201-L201〕.
 
+The gate resolves its comparison checkout in this order: `DSH_HARNESS_DIR` when
+set (the pair-worktree convention also used by `scripts/smoke-profile-boot.sh`
+and the tools gate — without it a sibling clone higher up the tree shadows the
+pair's own checkout and the gate diffs against the wrong harness), then the
+nearest sibling `deepseek-harness` without `.claude` in its path. CI satisfies
+the second form by checking out `dsh-cc` and `deepseek-harness` side by side at
+`DSH_HARNESS_REF`.
+
 **What the re-vendor adopted from upstream** (deltas the previous vendoring
 carried are now upstream's own code, so they are no longer listed here):
 `AcpModelControl` wraps the Agent's `Model` (`agent.model.current()` /
@@ -25,7 +34,15 @@ carried are now upstream's own code, so they are no longer listed here):
 admission pins the route through `agent.model.current()`; ordinary forks are
 resumable/listable regardless of `parentSession` lineage; a recorded pending
 model selection is restored without a request header
-〔src:ws:packages/acp/cc-acp/src/model-control.ts#L57-L70〕.
+〔src:ws:packages/acp/cc-acp/src/model-control.ts#L57-L70〕. The 0.2.3-alpha.3
+re-vendor additionally adopts: `brandString<…>` brands in the vendored specs and
+the vendored `harness.ts`/`mock-adapter.ts` fixtures (`ReasoningEffortId`,
+`SessionId`, `ToolCallId`, `AttachmentId`); the `fs`-service workspace
+canonicalization in `AcpSession.create` (`ctx.get('fs')` →
+`fs.processPath(await fs.resolve(cwd))`, `meta: { cwd }`), which the CC fork
+keeps while it also stamps `agentPreset`; and the stateful
+`http-fixture.ts`/`mock-adapter.ts` upstream versions (session ids,
+`authorizationFailure`, `sessions`), re-copied rather than patched.
 
 Each intentional divergence from upstream behavior is listed here with its design
 reference (`docs/plans/2026-10-09-acp-m2-own-plugin.md`, slice S2 = §5.2/§5.3 + PR-B 1–3,
@@ -182,12 +199,12 @@ and `docs/plans/2026-11-07-harness-0.2.2-rc.1-migration.md` D4).
 
 | file | allowance covers |
 |---|---|
-| `src/index.ts` | 1, 2, 3, 4, 6 + the `lifecycle.ts` extraction 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L87-L166〕 |
-| `src/model-control.ts` | 11, 13 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L168-L213〕 |
-| `src/session.ts` | 2, 4, 5, 11, 12 + the `cancellation-status.ts` extraction 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L215-L295〕 |
-| `tests/bridge.spec.ts` | 7 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L307-L323〕 |
-| `tests/harness.ts` | 8 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L324-L365〕 |
-| `tests/turns.spec.ts` | package-local fixture copies 〔src:ws:packages/acp/cc-acp/tests/turns.spec.ts#L6-L15〕 |
+| `src/index.ts` | 1, 2, 3, 4, 6 + the `lifecycle.ts` extraction 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L104-L213〕 |
+| `src/model-control.ts` | 11, 13 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L214-L261〕 |
+| `src/session.ts` | 2, 4, 5, 11, 12 + the `cancellation-status.ts` extraction and the `agentPreset` stamp on the canonicalized `cwd` 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L262-L342〕 |
+| `tests/turns.spec.ts` | package-local fixture copies 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L343-L353〕 |
+| `tests/bridge.spec.ts` | 7 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L354-L370〕 |
+| `tests/harness.ts` | 8 〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L371-L471〕 |
 
 Every other `src/` and `tests/` file is byte-identical to upstream at the pin
-〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L441-L449〕.
+〔src:ws:packages/acp/cc-acp/tests/upstream-drift.spec.ts#L547-L547〕.

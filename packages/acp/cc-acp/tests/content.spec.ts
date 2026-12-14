@@ -1,10 +1,12 @@
 // Vendored from @deepseek-ai/dsh-acp (packages/acp/acp/tests/content.spec.ts)
-// Source ref: 9c2670d3bce5275e0d1610272958121af87787bb (deepseek-harness, MIT — see LICENSE-harness)
-// Copied 2026-10-09. Structural fixes flow from upstream during harness
+// Source ref: 841f76d3c51966375ebed9b25512ebce4ac02079 (deepseek-harness, MIT — see LICENSE-harness)
+// Copied 2026-12-04. Structural fixes flow from upstream during harness
 // migrations; CC-specific divergences must be recorded in DIVERGENCE.md.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
-import { AttachmentError, AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { AttachmentError } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import type { ModelSelection } from '@deepseek-ai/dsh-agent'
 import {
@@ -15,7 +17,7 @@ import {
 } from '../src/content.ts'
 
 const REF: ImageAttachmentRef = {
-  attachmentId: AttachmentId(`sha256:${'1'.repeat(64)}`),
+  attachmentId: brandString<AttachmentId>(`sha256:${'1'.repeat(64)}`),
   mediaType: 'image/png',
   bytes: 1,
   width: 1,
@@ -37,7 +39,7 @@ function admissionFixture(options: {
 } = {}): AdmissionFixture {
   const saveImages = vi.fn(async (inputs: readonly SaveImageAttachment[]) => inputs.map((input, index) => ({
     ...REF,
-    attachmentId: AttachmentId(`sha256:${String(index + 1).padStart(64, '0')}`),
+    attachmentId: brandString<AttachmentId>(`sha256:${String(index + 1).padStart(64, '0')}`),
     mediaType: input.mediaType,
     bytes: input.data.byteLength,
   })))

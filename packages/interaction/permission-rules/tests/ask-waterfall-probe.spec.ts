@@ -57,6 +57,7 @@ async function probe(
 ): Promise<{ asked: ApprovalRequest[]; result: ToolExecutionResult; ran: boolean }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -65,7 +66,7 @@ async function probe(
   if (withApproval) {
     // ApprovalService injects `sessionProjections`; without it the plugin does
     // not activate and every ask degrades to the no-seam deny.
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService, { policy: 'ask' })
   }
   await ctx.plugin(MemorySettings)
