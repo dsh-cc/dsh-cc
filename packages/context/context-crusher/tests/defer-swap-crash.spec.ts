@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId, createMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import type { Message } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 // Type-only: the `compaction/prune` shadow-price SessionEventMap merge.
@@ -38,7 +39,7 @@ function meter(): TokenMeter {
 }
 
 function fixture(id: string): { session: Session; seq: number } {
-  const s = Session.create(SessionId(id))
+  const s = detachedSession(SessionId(id))
   const callId = ToolCallId('call-1')
   s.append('turn/start', { turn: 1 })
   s.append('step/start', { turn: 1, step: 1 })
@@ -131,7 +132,7 @@ describe('F-4: crash between the swap prune and its replace', () => {
     const restore = crashOnNthAppend(session, 2)
     expect(() => swap(session)).toThrow('simulated crash')
     restore()
-    const resumed = Session.create(SessionId('swap-crash-resumed'), JSON.parse(JSON.stringify(session.snapshotEvents())))
+    const resumed = detachedSession(SessionId('swap-crash-resumed'), JSON.parse(JSON.stringify(session.snapshotEvents())))
     expect(swap(resumed).outcome).toBe('applied')
 
     // Exactly one deduction: same total as the clean run, never double-debited.

@@ -89,7 +89,7 @@ export async function dispatchEphemeral(
   // so the composition plan can be keyed before the agent is announced. A
   // provider without the continuable capability allocates its own id (external
   // execution), so composition is applied post-publication there instead.
-  const local = (seam.getProvider(PROVIDER_SPAWN) as { prepareContinuable?: unknown } | undefined)?.prepareContinuable !== undefined
+  const local = (seam.getProvider(PROVIDER_SPAWN) as { continuable?: boolean } | undefined)?.continuable === true
   const childId = local ? randomUUID() : undefined
   if (childId !== undefined && folded.composition !== undefined) planComposition(childId, folded.composition)
   let activation: ActivationLike

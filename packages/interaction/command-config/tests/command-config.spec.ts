@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -12,6 +12,13 @@ import SettingsProvider, { type SettingsNamespace } from '@dsh-cc/settings'
 import z from '@deepseek-ai/schemastery'
 import * as commandConfig from '@dsh-cc/command-config'
 import { keyAllowed, parseConfigArgs, parseValue, renderConfig } from '@dsh-cc/command-config/config'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 /** Minimal in-memory settings provider for the test. */
 class MemorySettings extends SettingsProvider {
@@ -39,7 +46,7 @@ async function harness(): Promise<{
   await ctx.plugin(AgentRegistry)
   ctx.settings.register('ui-theme' as SettingsNamespace, THEME_SCHEMA)
   const plugin = await ctx.plugin(commandConfig)
-  const session = ctx.sessions.create(SessionId(`command-config-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`command-config-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},

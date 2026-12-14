@@ -8,7 +8,8 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -46,7 +47,7 @@ const echoTool = defineTool({
 
 /** Minimal real-Session Agent stand-in satisfying the approval seam's audit enclosure. */
 function fakeAgent(): Agent {
-  const session = Session.create(SessionId('pre-decision-fake-agent'))
+  const session = detachedSession(SessionId('pre-decision-fake-agent'))
   session.append('turn/start', { turn: 1 })
   return { session } as unknown as Agent
 }

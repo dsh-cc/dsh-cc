@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -13,10 +13,17 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as commandDoctor from '@dsh-cc/command-doctor'
 import { doctorJsonPath } from '../src/json.ts'
 
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
+
 const savedHome = process.env.DSH_HOME
 
-function makeAgent(ctx: Context): Agent {
-  const session = ctx.sessions.create(SessionId(`doctor-json-${Math.random()}`))
+async function await makeAgent(ctx: Context): Agent {
+  const session = await liveSession(ctx, SessionId(`doctor-json-${Math.random()}`))
   return {
     id: session.id,
     options: {},
@@ -42,7 +49,7 @@ async function run(flags: string): Promise<{ kind: string; text: string }> {
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(commandDoctor)
-  const agent = makeAgent(ctx)
+  const agent = await makeAgent(ctx)
   await ctx.agents.register(agent)
   const line = flags.length === 0 ? '/doctor' : `/doctor ${flags}`
   const execution = await ctx.commands.execute(agent, line, [], new AbortController().signal)

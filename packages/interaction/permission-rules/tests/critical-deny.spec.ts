@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
@@ -85,7 +86,7 @@ function text(result: ToolExecutionResult): string {
 }
 
 function agentWithSandbox(id: string, sandbox?: string): Agent {
-  const session = Session.create(SessionId(id))
+  const session = detachedSession(SessionId(id))
   session.append('turn/start', { turn: 1 })
   if (sandbox !== undefined) {
     ;(session.append as (type: string, payload: { mode: string }) => unknown)('sandbox/mode', { mode: sandbox })

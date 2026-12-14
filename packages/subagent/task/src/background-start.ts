@@ -86,7 +86,8 @@ export interface SubagentsLike {
 
 /** A structural subset of a provider descriptor exposing the capability probe. */
 interface ProviderLike {
-  prepareContinuable?: unknown
+  /** Harness 0.3.0: the capability is a declared flag, not a method. */
+  continuable?: boolean
 }
 
 /**
@@ -200,18 +201,17 @@ export function assertContinuableCapable(seam: SubagentsLike): void {
   if (typeof seam.startActivation !== 'function') {
     throw new Error(
       'background subagents are unavailable: the subagents seam does not expose '
-      + 'startActivation. Background subagents require a subagent service with the '
-      + 'continuable-creation capability (prepareContinuable on the provider) and a '
-      + 'session-persistence backend.',
+      + 'startActivation. Background subagents require a subagent service with '
+      + 'the continuable capability and a session-persistence backend.',
     )
   }
-  const provider = seam.getProvider(PROVIDER_SPAWN) as ProviderLike | undefined
-  if (provider !== undefined && provider !== null && provider.prepareContinuable === undefined) {
+  const provider = seam.getProvider(PROVIDER_SPAWN) as ProviderLike | undefined | null
+  if (provider != null && provider.continuable !== true) {
     throw new Error(
-      `background subagents are unavailable: provider "${PROVIDER_SPAWN}" does not support `
-      + 'continuable children (UNSUPPORTED_CAPABILITY: no prepareContinuable). Background '
-      + 'subagents require a provider that implements the continuable-creation capability '
-      + 'and a session-persistence backend.',
+      `background subagents are unavailable: provider "${PROVIDER_SPAWN}" does not `
+      + 'support continuable children (UNSUPPORTED_CAPABILITY: not continuable). '
+      + 'Background subagents require a provider that declares the continuable '
+      + 'capability and a session-persistence backend.',
     )
   }
 }
@@ -386,7 +386,7 @@ export async function collectForeground(
       if (startFailed && isContinuableCapabilityError(error)) {
         throw new Error(
           `background subagents are unavailable: ${message}. Background subagents require a `
-          + 'provider that implements the continuable-creation capability (prepareContinuable) '
+          + 'provider that declares the continuable capability '
           + 'and a session-persistence backend.',
         )
       }
@@ -494,7 +494,7 @@ export async function startBackground(
       if (isContinuableCapabilityError(error)) {
         throw new Error(
           `background subagents are unavailable: ${message}. Background subagents require a `
-          + 'provider that implements the continuable-creation capability (prepareContinuable) '
+          + 'provider that declares the continuable capability '
           + 'and a session-persistence backend.',
         )
       }

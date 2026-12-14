@@ -9,11 +9,18 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as commandCost from '@dsh-cc/command-cost'
 import { foldDecisionUsage, type DecisionCostRow } from '@dsh-cc/command-cost'
 import { formatCostReport, type CostReport, type ModelPrice } from '@dsh-cc/command-cost/cost'
 import { appendDecisionRow, decisionUsageDir, usageFilePath } from '@dsh-cc/decision-usage'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 /** Report-merge regressions: the generative section's own rendering is untouched. */
 
@@ -122,7 +129,7 @@ describe('/cost report merge', () => {
     await ctx.plugin(AgentRegistry)
     ctx.provide('dshHomePath', (...segments: string[]) => join(home, ...segments))
     const plugin = await ctx.plugin(commandCost, { modelTable: TABLE })
-    const session = ctx.sessions.create(SessionId(`decision-cost-nocwd-${Math.random()}`))
+    const session = await liveSession(ctx, SessionId(`decision-cost-nocwd-${Math.random()}`))
     const agent: Agent = {
       id: session.id,
       options: {},

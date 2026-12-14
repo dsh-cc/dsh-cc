@@ -10,8 +10,15 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as cacheHealth from '@dsh-cc/cache-health'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 /** Real preset-style composition: real session store + command runtime, a stub
  * dshHomePath pointing into a temp DSH_HOME, and llm/stream waterfall dispatch
@@ -26,9 +33,7 @@ async function composed() {
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const plugin = await ctx.plugin(cacheHealth, { enabled: true })
-  const session = ctx.sessions.create(SessionId(`cache-health-${Math.random()}`), {
-    meta: { cwd: home },
-  })
+  const session = await liveSession(ctx, SessionId(`cache-health-${Math.random()}`), { cwd: home })
   return { ctx, plugin, session, home }
 }
 

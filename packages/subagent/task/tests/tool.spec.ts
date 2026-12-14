@@ -37,8 +37,8 @@ import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 interface FakeProvider {
   name: string
   capabilities: { outputSchema: boolean; depthLimit: boolean; toolFilter: boolean; persona: boolean }
-  /** Present only on providers implementing the continuable-creation capability. */
-  prepareContinuable?: () => Promise<unknown>
+  /** Harness 0.3.0: the capability is a declared flag. */
+  continuable?: boolean
   start(request: Record<string, unknown>): Promise<{ result: Promise<{ stopReason: string; output?: readonly { type: string; text?: string }[] }> }>
   /** Present only on plugin agent providers (the AgentProvider shape). */
   definition?: AgentDefinition
@@ -53,8 +53,7 @@ function pluginProvider(
   return {
     name: id,
     capabilities: { outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-    prepareContinuable: async () => ({}),
-    start: async () => ({ result: Promise.resolve(COMPLETED) }),
+        start: async () => ({ result: Promise.resolve(COMPLETED) }),
     [PLUGIN_AGENT_PROVIDER_BRAND]: true,
     definition: {
       agentType: def.agentType ?? id.split(':').pop()!,
@@ -134,7 +133,7 @@ function makeSeam(
       const caps = provider.capabilities as unknown as Record<string, boolean>
       if (request['maxDepth'] !== undefined && caps['depthLimit'] === false) throw new Error('UNSUPPORTED_CAPABILITY maxDepth')
       if (request['outputSchema'] !== undefined && caps['outputSchema'] === false) throw new Error('UNSUPPORTED_CAPABILITY outputSchema')
-      const local = provider.prepareContinuable !== undefined
+      const local = provider.continuable === true
       const reserved = spec['childId'] as string | undefined
       if (!local && reserved !== undefined) {
         const error = new Error('reserved child ids require a local backend') as Error & { code?: string }
@@ -143,7 +142,7 @@ function makeSeam(
       }
       if (!local && spec['delivery'] === 'parent') {
         const error = new Error(
-          `subagent provider "${providerName}" does not support continuable children (no prepareContinuable capability)`,
+          `subagent provider "${providerName}" does not support continuable children (not continuable)`,
         ) as Error & { code?: string }
         error.code = 'UNSUPPORTED_CAPABILITY'
         throw error
@@ -222,7 +221,7 @@ function capableProvider(
   return {
     name,
     capabilities: { outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-    ...(continuable ? { prepareContinuable: async () => ({}) } : {}),
+    ...(continuable ? { continuable: true } : {}),
     start: async () => ({ result: Promise.resolve(result) }),
   }
 }
@@ -232,7 +231,7 @@ function pendingProvider(name = 'spawn'): FakeProvider {
   return {
     name,
     capabilities: { outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-    prepareContinuable: async () => ({}),
+    continuable: true,
     start: async () => ({ result: new Promise(() => {}) }),
   }
 }
@@ -855,9 +854,9 @@ describe('Task tool', () => {
       expect(continuableStarts).toHaveLength(0)
     })
 
-    it('maps a provider without prepareContinuable to an actionable capability error', async () => {
+    it('maps a non-continuable provider to an actionable capability error', async () => {
       const seamProviders = defaultProviders().map(p =>
-        p.name === 'spawn' ? { ...p, prepareContinuable: undefined } : p,
+        p.name === 'spawn' ? { ...p, continuable: false } : p,
       )
       const { ctx, runs, continuableStarts } = await mount({ seamProviders })
       const result = await call(ctx, { description: 'x', prompt: 't', run_in_background: true }, agentAt('/any'))

@@ -9,6 +9,7 @@
  * cancellation protocol.
  */
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -342,6 +343,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     // SystemPrompt PENDING forever and every tools-dependent plugin after it
     // unactivated: the mcp-client fiber never applied, so the connections
     // registry read as empty).
+    if (bootCtx.get('sessionData', false) === undefined) await bootCtx.plugin(MemorySessionDataService)
     if (bootCtx.get('sessionProjections', false) === undefined) await bootCtx.plugin(SessionProjectionRegistry)
     await bootCtx.plugin(SystemPrompt)
     await bootCtx.plugin(ToolRuntime)

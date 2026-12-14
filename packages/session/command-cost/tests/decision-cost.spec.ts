@@ -303,7 +303,7 @@ describe('/cost command with a decision ledger', () => {
     await ctx.plugin(AgentRegistry)
     ctx.provide('dshHomePath', (...segments: string[]) => join(home, ...segments))
     const plugin = await ctx.plugin(commandCost, { modelTable: TABLE })
-    const session = ctx.sessions.create(SessionId(`decision-cost-${Math.random()}`), { meta: { cwd } })
+    const session = await liveSession(ctx, SessionId(`decision-cost-${Math.random()}`), { meta: { cwd } })
     const agent: Agent = {
       id: session.id,
       options: {},

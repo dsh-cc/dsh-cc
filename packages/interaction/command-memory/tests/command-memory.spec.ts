@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -14,6 +14,13 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as commandMemory from '@dsh-cc/command-memory'
 import { firstLine, formatIndex, formatIndexLine, type MemoryIndexLine } from '@dsh-cc/command-memory/memory'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 let tempDir: string | undefined
 afterAll(async () => {
@@ -53,7 +60,7 @@ async function harness(): Promise<{
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const plugin = await ctx.plugin(commandMemory, { memoryHome: join(tempDir, 'mem') })
-  const session = ctx.sessions.create(SessionId(`command-memory-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`command-memory-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},

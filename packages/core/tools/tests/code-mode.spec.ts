@@ -14,7 +14,8 @@ import { CcToolExecutor } from '../src/cc-executor.ts'
 import type { Config } from '../src/cc-executor.ts'
 import { executeThroughExecutor } from './executor-fixture.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type {SessionEventMap} from '@deepseek-ai/dsh-session'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
@@ -1446,7 +1447,7 @@ describe('the run_code dispatch bridge', () => {
         return Promise.resolve(observedDepth)
       },
     }))
-    const session = Session.create(SessionId('deep-code-arguments'))
+    const session = detachedSession(SessionId('deep-code-arguments'))
     const agent = { session } as Agent
     runtime.behavior = async (request) => {
       let nested: JsonValue = 'leaf'
@@ -1609,7 +1610,7 @@ describe('the run_code dispatch bridge', () => {
   })
 
   it('a tool/code-dispatch event never derives a model message', () => {
-    const session = Session.create(SessionId('code-mode-derive'))
+    const session = detachedSession(SessionId('code-mode-derive'))
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })

@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { MessageId } from '@deepseek-ai/dsh-llm'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -13,6 +13,13 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import * as commandStats from '@dsh-cc/command-stats'
 import { foldStats, formatStatsReport } from '@dsh-cc/command-stats/stats'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 function ev(type: string, data: unknown, seq: number): SessionEvent {
   return Object.freeze({ seq, time: seq * 10, type, data }) as SessionEvent
@@ -51,7 +58,7 @@ async function harness(): Promise<{
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const plugin = await ctx.plugin(commandStats)
-  const session = ctx.sessions.create(SessionId(`command-stats-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`command-stats-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},
@@ -184,7 +191,7 @@ describe('/stats trailing help request', () => {
         if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandStats)
-  const session = ctx.sessions.create(SessionId(`stats-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`stats-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},

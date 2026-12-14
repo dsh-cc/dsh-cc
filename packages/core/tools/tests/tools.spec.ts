@@ -6,7 +6,8 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import ApprovalService, { type ApprovalOutcome, type ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { executeToolInvocation } from './executor-fixture.ts'
@@ -772,7 +773,7 @@ describe('ToolRuntime', () => {
      * precondition.
      */
     function fakeAgent(): Agent {
-      const session = Session.create(SessionId('approval-fake-agent'))
+      const session = detachedSession(SessionId('approval-fake-agent'))
       session.append('turn/start', { turn: 1 })
       return { session } as unknown as Agent
     }

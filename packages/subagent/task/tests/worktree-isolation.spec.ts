@@ -176,7 +176,7 @@ async function mount(opts: { parentCwdInSubdir?: boolean; definitionBody?: strin
         dispose: () => Promise.resolve(),
       }
     },
-    getProvider: () => ({ prepareContinuable: async () => ({}) }),
+    getProvider: () => ({ continuable: true }),
     list: () => ['spawn'],
   })
 

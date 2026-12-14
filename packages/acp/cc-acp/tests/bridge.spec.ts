@@ -286,7 +286,9 @@ describe('automation-only ACP bridge', () => {
     harness = await makeBridgeHarness()
     await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     const sessionId = brandString<SessionId>('other-frontend-live')
-    harness.ctx.sessions.create(sessionId, { meta: { cwd: process.cwd() } })
+    // Harness 0.3.0: createLiveSession replaces the removed direct create.
+    const { createLiveSession } = await import('@deepseek-ai/dsh-agent-loop-testkit')
+    await createLiveSession(harness.ctx, { id: sessionId, meta: { cwd: process.cwd() } })
     vi.spyOn(harness.ctx.sessionPersistence, 'list').mockResolvedValue([snapshotOf({
       version: SESSION_FORMAT_VERSION,
       id: sessionId,

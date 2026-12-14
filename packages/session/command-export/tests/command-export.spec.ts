@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { MessageId } from '@deepseek-ai/dsh-llm'
 import CommandRuntime, { type CommandResult } from '@deepseek-ai/dsh-commands'
@@ -22,6 +22,13 @@ import {
   renderTranscript,
 } from '@dsh-cc/command-export/transcript'
 import { parseExport, resolveOutput } from '@dsh-cc/command-export'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 let tempDir: string | undefined
 
@@ -80,7 +87,7 @@ async function harness(overrides: unknown): Promise<{
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const plugin = await ctx.plugin(commandExport, config)
-  const session = ctx.sessions.create(SessionId(`command-export-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`command-export-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},
@@ -222,7 +229,7 @@ describe('/export trailing help request', () => {
         if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandExport)
-  const session = ctx.sessions.create(SessionId(`export-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`export-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},

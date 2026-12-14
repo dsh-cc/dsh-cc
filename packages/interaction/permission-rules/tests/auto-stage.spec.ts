@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type { ToolExecution } from '@dsh-cc/tools'
 import type { RiskAssessment } from '../src/classifier.ts'
 import type { DecidedCall } from '../src/decide.ts'
@@ -28,7 +29,7 @@ function exec(opts: { name?: string; args?: unknown; session?: Session; signal?:
 }
 
 function sessionOf(id: string, cwd = '/work'): Session {
-  return Session.create(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
+  return detachedSession(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
 }
 
 function decided(overrides: Partial<DecidedCall> = {}): DecidedCall {

@@ -3,13 +3,20 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as commandTasks from '@dsh-cc/command-tasks'
 import {
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
   formatAgentsFooter,
   formatJobs,
   formatJobLine,
@@ -50,7 +57,7 @@ describe('/tasks human command', () => {
     if (jobs) ctx.provide('jobs', jobs)
     await ctx.plugin(commandTasks)
     if (agentsSnapshot !== undefined) ctx[Context.root].provide('ccAgents', agentsSnapshot)
-    const session = ctx.sessions.create(SessionId(`command-tasks-human-${Math.random()}`))
+    const session = await liveSession(ctx, SessionId(`command-tasks-human-${Math.random()}`))
     const agent: Agent = {
       id: session.id,
       options: {},
@@ -124,7 +131,7 @@ describe('/tasks trailing help request', () => {
         if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandTasks)
-  const session = ctx.sessions.create(SessionId(`tasks-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`tasks-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},

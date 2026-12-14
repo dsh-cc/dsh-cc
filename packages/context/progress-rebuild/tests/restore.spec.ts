@@ -18,10 +18,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { KNOWN_SESSION_EVENT_TYPES, Session, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { KNOWN_SESSION_EVENT_TYPES, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkSessionLog } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
+import { createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -53,7 +57,9 @@ function seedProgress(session: Agent['session']): void {
   appendEvent(session, 'todo/write', { todos: [{ content: 'write the restore spec', status: 'in_progress' }] })
   appendEvent(session, 'tool/call', { callId: 'c1', name: 'bash', arguments: JSON.stringify({ command: 'pnpm test' }) })
   appendEvent(session, 'tool/result', {
-    message: { isError: false, content: [{ type: 'text', text: 'ok' }], source: { callId: 'c1' } },
+    // Harness 0.3.0: seed validation requires identified messages; the
+    // factory mints the message id the replay check demands.
+    message: createToolResultMessage({ callId: 'c1', content: [{ type: 'text', text: 'ok' }], isError: false }),
   }, true)
   appendEvent(session, 'user/message', createUserMessage({
     content: [{ type: 'text', text: 'keep shipping the feature' }],
@@ -96,6 +102,21 @@ async function resumedRig(): Promise<{ ctx: Context; registry: SessionProjection
   return { ctx, registry, rows, dispatched }
 }
 
+/** Offline replay data over a recorded log — the registry's read subject. */
+function offlineData(
+  ctx: Context,
+  header: import('@deepseek-ai/dsh-session').SessionHeader,
+  events: readonly import('@deepseek-ai/dsh-session').SessionEvent[],
+): import('@deepseek-ai/dsh-session-data').SessionData {
+  // The data must bind the SAME sessionData service the registry folds
+  // through — its state cells live in that service's state registry.
+  const service = ctx.get('sessionData') as unknown as import('@deepseek-ai/dsh-session-data').SessionDataService
+  return new ArraySessionData(
+    checkSessionLog(header.id, header, [...events], undefined, 'snapshot'),
+    service,
+  )
+}
+
 describe('projection restore + measurement admission (§5 item 5, §5.3(g))', () => {
   it('cold restore of the recorded log reproduces the live-folded state (fixture equality)', async () => {
     const { ctx, agent, events } = await liveRig()
@@ -111,8 +132,11 @@ describe('projection restore + measurement admission (§5 item 5, §5.3(g))', ()
     expect(events[0]!.seq).toBe(0) // the full log: restore's cold-read base
 
     const { registry, rows, dispatched } = await resumedRig()
-    const cold = registry.restore({}, events, SessionLogOffset(0), agent.session.header, agent.session.inheritedEventCount)
-    expect(cold.checkpoint['progress-rebuild']?.val).toEqual(live)
+    // Harness 0.3.0: restore() folded a log against checkpoint rows; the
+    // equivalent read is the state cell of an ArraySessionData over the same
+    // events, bound to this composition's sessionData service.
+    const cold = offlineData(ctx, agent.session.header, events).getState('progress-rebuild')
+    expect(cold?.value).toEqual(live)
 
     // §5.3(g): the replay path dispatches nothing and emits no measurement rows.
     expect(dispatched).toBe(0)
@@ -128,9 +152,10 @@ describe('projection restore + measurement admission (§5 item 5, §5.3(g))', ()
     const cut = Math.max(1, Math.floor(events.length / 2))
     const head = events.slice(0, cut)
     const tail = events.slice(cut)
-    const first = registry.restore({}, head, SessionLogOffset(0), agent.session.header, agent.session.inheritedEventCount)
-    const second = registry.restore(first.checkpoint, tail, SessionLogOffset(tail[0]!.seq as number), agent.session.header, agent.session.inheritedEventCount)
-    expect(second.checkpoint['progress-rebuild']?.val).toEqual(live)
+    const first = offlineData(ctx, agent.session.header, head).getState('progress-rebuild')
+    expect(first?.value).not.toEqual(live)
+    const second = offlineData(ctx, agent.session.header, [...head, ...tail]).getState('progress-rebuild')
+    expect(second?.value).toEqual(live)
     expect(rows).toHaveLength(0)
   })
 
@@ -139,10 +164,10 @@ describe('projection restore + measurement admission (§5 item 5, §5.3(g))', ()
     seedProgress(agent.session)
     const live = (ctx.get('sessionProjections') as SessionProjectionRegistry).stateOf(agent.session, 'progress-rebuild')
     const { registry, rows } = await resumedRig()
-    const restored = registry.restore({}, events, SessionLogOffset(0), agent.session.header, agent.session.inheritedEventCount)
-    const session2 = Session.create(SessionId('pr-restore-resumed'))
-    registry.hydrate(session2, restored.checkpoint, events, SessionLogOffset(0))
-    expect(registry.stateOf(session2, 'progress-rebuild')).toEqual(live)
+    // Harness 0.3.0: hydrate installed restored state on a prepared Session;
+    // the equivalent cut is the state cell over the same events.
+    const restored = offlineData(ctx, agent.session.header, events).getState('progress-rebuild')
+    expect(restored?.value).toEqual(live)
     expect(rows).toHaveLength(0) // §5.3(g): materialization emits no rows
   })
 })
@@ -160,7 +185,7 @@ describe('KNOWN admission through the real jsonl backend (§5 item 5, second hal
     await ctx.plugin(Plugin, { readSettings: () => ({ enabled: true, maxLines: 120, includeVerified: true }) })
     await ctx.plugin(JsonlSessionPersistence, { root })
 
-    const seed = Session.create(SessionId('pr-jsonl-reopen'))
+    const seed = detachedSession(SessionId('pr-jsonl-reopen'))
     const write = await ctx.sessionPersistence.create(seed.header)
     await write.append([
       { type: 'turn/start', seq: SessionSeq(0), time: 1000, data: { turn: 1 } },

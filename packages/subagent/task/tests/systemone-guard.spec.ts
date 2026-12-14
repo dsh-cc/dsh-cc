@@ -56,7 +56,7 @@ async function mount() {
   const starts: Record<string, unknown>[] = []
   const provider = {
     capabilities: { outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-    prepareContinuable: async () => ({}),
+    continuable: true,
     start: async () => ({ result: Promise.resolve(COMPLETED) }),
   }
   const emit = (event: string, info: Record<string, unknown>): void => {

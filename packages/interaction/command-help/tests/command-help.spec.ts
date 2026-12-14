@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import type { CommandDescriptor } from '@deepseek-ai/dsh-commands'
@@ -12,6 +12,13 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as commandHelp from '@dsh-cc/command-help'
 import { formatHelpDetail, formatHelpList } from '@dsh-cc/command-help/help'
 import type { PluginCommandInfo } from '@dsh-cc/command-help'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 const DESCRIPTORS: readonly CommandDescriptor[] = [
   Object.freeze({ name: 'memory', description: 'list memories' }),
@@ -31,7 +38,7 @@ async function harness(): Promise<{
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const plugin = await ctx.plugin(commandHelp)
-  const session = ctx.sessions.create(SessionId(`command-help-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`command-help-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},

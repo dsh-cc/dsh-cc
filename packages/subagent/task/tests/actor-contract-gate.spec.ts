@@ -108,7 +108,7 @@ async function mount(opts: {
         dispose: () => Promise.resolve(),
       }
     },
-    getProvider: () => ({ prepareContinuable: async () => ({}) }),
+    getProvider: () => ({ continuable: true }),
     list: () => ['spawn'],
   })
   if (opts.routes !== undefined) ctx.provide('ccModelRoutes', opts.routes)

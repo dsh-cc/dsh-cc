@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
@@ -11,6 +11,13 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { TaskGrant } from '@dsh-cc/permission-rules'
 import * as commandPermissions from '@dsh-cc/command-permissions'
 import { renderGrantList, renderGrantView } from '@dsh-cc/command-permissions/permissions'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 function grant(overrides: Partial<TaskGrant> = {}): TaskGrant {
   return {
@@ -91,7 +98,7 @@ async function harness(face: Partial<GrantFace> = {}): Promise<{ ctx: Context; a
     grants,
   })
   await ctx.plugin(commandPermissions)
-  const session = ctx.sessions.create(SessionId(`grant-command-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`grant-command-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},
@@ -190,7 +197,7 @@ describe('/permissions grant | grants | revoke (§3.3)', () => {
       setMode: () => {},
     })
     await ctx.plugin(commandPermissions)
-    const session = ctx.sessions.create(SessionId(`grant-noface-${Math.random()}`))
+    const session = await liveSession(ctx, SessionId(`grant-noface-${Math.random()}`))
     const agent = { id: session.id, session, inject: () => {}, send: () => {} } as unknown as Agent
     await ctx.agents.register(agent)
     const result = await run(ctx, agent, '/permissions grant d.json')

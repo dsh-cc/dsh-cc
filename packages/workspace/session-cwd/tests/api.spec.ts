@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { realpathSync } from 'node:fs'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { getSessionCwd, resolveSessionCwd } from '../src/api.ts'
 import { WORKTREE_ENTERED_EVENT } from '../src/events.ts'
@@ -8,7 +9,7 @@ import { serviceRig, tempDir } from './rig.ts'
 
 /** Fake agent over a real Session, with an explicit header cwd. */
 function fakeAgent(headerCwd?: string): Agent {
-  const session = Session.create(SessionId(`api-${Math.random()}`))
+  const session = detachedSession(SessionId(`api-${Math.random()}`))
   const face = {
     session: {
       id: session.id,

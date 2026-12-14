@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -11,6 +11,13 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { ShellExecRequest, ShellExecSpec, ShellProcess, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import * as commandDiff from '@dsh-cc/command-diff'
 import { capDiff, formatDiffStat, MAX_DIFF_LINES } from '@dsh-cc/command-diff/diff'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 const LONG_DIFF = Array.from({ length: 500 }, (_, i) => `+line ${i}`).join('\n')
 
@@ -73,7 +80,7 @@ async function harness(): Promise<{
   const shell = new FakeShell()
   ctx.reflect.provide('shell', shell)
   const plugin = await ctx.plugin(commandDiff)
-  const session = ctx.sessions.create(SessionId(`command-diff-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`command-diff-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},

@@ -4,13 +4,20 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as commandVersion from '@dsh-cc/command-version'
 import { FALLBACK_VERSION, formatVersion, readOwnVersion } from '@dsh-cc/command-version/version'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 // Derived from this package's own manifest (readOwnVersion's data source),
 // not a literal: pins the version sync invariant (kept in lockstep by
@@ -19,8 +26,8 @@ const OWN_VERSION: string = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 ).version
 
-async function makeAgent(ctx: Context): Promise<Agent> {
-  const session = ctx.sessions.create(SessionId(`command-version-${Math.random()}`))
+async function await makeAgent(ctx: Context): Promise<Agent> {
+  const session = await liveSession(ctx, SessionId(`command-version-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},
@@ -109,7 +116,7 @@ describe('/version trailing help request', () => {
         if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandVersion)
-  const session = ctx.sessions.create(SessionId(`version-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`version-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},

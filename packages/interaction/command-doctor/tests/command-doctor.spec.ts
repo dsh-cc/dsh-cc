@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -11,7 +11,15 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as commandDoctor from '@dsh-cc/command-doctor'
 import type { DoctorReport } from '@dsh-cc/command-doctor/doctor'
 
-function makeAgent(ctx: Context, session = ctx.sessions.create(SessionId(`doctor-${Math.random()}`))): Agent {
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
+
+async function await makeAgent(ctx: Context): Promise<Agent> {
+  const session = await liveSession(ctx, SessionId(`doctor-${Math.random()}`))
   return {
     id: session.id,
     options: {},
@@ -42,7 +50,7 @@ describe('@dsh-cc/command-doctor registration', () => {
         if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const plugin = await ctx.plugin(commandDoctor)
-    const agent = makeAgent(ctx)
+    const agent = await makeAgent(ctx)
     await ctx.agents.register(agent)
     expect(ctx.commands.find(agent, 'doctor')).toBeDefined()
     const execution = await ctx.commands.execute(agent, '/doctor', [], new AbortController().signal)
@@ -60,7 +68,7 @@ describe('@dsh-cc/command-doctor registration', () => {
         if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandDoctor)
-    const agent = makeAgent(ctx)
+    const agent = await makeAgent(ctx)
     await ctx.agents.register(agent)
     const execution = await ctx.commands.execute(agent, '/doctor', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
@@ -110,7 +118,7 @@ describe('/doctor help interception', () => {
         if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandDoctor)
-    const agent = makeAgent(ctx)
+    const agent = await makeAgent(ctx)
     await ctx.agents.register(agent)
     const execution = await ctx.commands.execute(agent, '/doctor help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

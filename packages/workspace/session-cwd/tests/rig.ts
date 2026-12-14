@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session/types'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -62,7 +63,7 @@ export async function serviceRig(options: { defaultDirectory?: string } = {}): P
     session: cwd => {
       const id = SessionId(`rig-${++counter}`)
       const header = { version: 4, id, createdAt: Date.now(), isSeeded: false, ...(cwd === undefined ? {} : { cwd }) }
-      return Session.create(id, [], header as never)
+      return detachedSession(id, [], header as never)
     },
     agent: (session, agentCtx = ctx) => ({ session, ctx: agentCtx, inject() {} }) as unknown as Agent,
   }

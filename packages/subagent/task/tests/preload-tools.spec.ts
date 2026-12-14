@@ -26,7 +26,7 @@ const DEFERRED_MCP = 'mcp__github__create_issue'
 interface FakeProvider {
   name: string
   capabilities: { outputSchema: boolean; depthLimit: boolean; toolFilter: boolean; persona: boolean }
-  prepareContinuable?: () => Promise<unknown>
+  continuable?: boolean
   start(request: Record<string, unknown>): Promise<{ result: Promise<{ stopReason: string; output?: readonly { type: string; text?: string }[] }> }>
 }
 
@@ -34,7 +34,7 @@ function capableProvider(name: string): FakeProvider {
   return {
     name,
     capabilities: { outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-    prepareContinuable: async () => ({}),
+    continuable: true,
     start: async () => ({ result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: 'done' }] }) }),
   }
 }

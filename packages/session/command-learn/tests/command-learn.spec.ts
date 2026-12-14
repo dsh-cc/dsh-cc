@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { MessageId } from '@deepseek-ai/dsh-llm'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
@@ -21,6 +21,13 @@ import { canonicalMemoryRoot, projectSlug } from '@dsh-cc/memory'
 import * as commandLearn from '@dsh-cc/command-learn'
 import { LEARN_SETTINGS_NAMESPACE, applyLearnings, parseLearn, renderBlock, resolveOptions, sessionsProjectKey } from '@dsh-cc/command-learn'
 import type { ForensicsResult } from '@dsh-cc/session-forensics'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 // --- fixture helpers -------------------------------------------------------
 
@@ -95,7 +102,7 @@ async function harness(withSettings = false): Promise<{ ctx: Context; agent: Age
   await ctx.plugin(SkillRegistry)
   if (withSettings) await ctx.plugin(MemorySettings)
   await ctx.plugin(commandLearn)
-  const session = ctx.sessions.create(SessionId(`command-learn-${Math.random()}`))
+  const session = await liveSession(ctx, SessionId(`command-learn-${Math.random()}`))
   const agent: Agent = {
     id: session.id,
     options: {},
