@@ -209,6 +209,16 @@ jobs:
         working-directory: dsh-cc
         run: node scripts/check-agent-prose.test.mjs
 
+      # Harness-pin twin-copy guard: DSH_HARNESS_REF must be identical in
+      # presubmit.yml and formal-design.yml (drifted silently twice before).
+      - name: Harness pin sync (check:harness-pin-sync)
+        working-directory: dsh-cc
+        run: node scripts/check-harness-pin-sync.mjs
+
+      - name: Harness pin sync self-test
+        working-directory: dsh-cc
+        run: node scripts/check-harness-pin-sync.test.mjs
+
       # Ratchet mode: the baseline freezes existing over-budget files
       # (shrink-only); once the baseline is empty the gate becomes a hard
       # ≤500-line cap.
