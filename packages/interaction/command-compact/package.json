@@ -39,9 +39,7 @@
     "@deepseek-ai/dsh-compaction": "link:../../../../deepseek-harness/packages/compaction/compaction",
     "@deepseek-ai/dsh-compaction-basic": "link:../../../../deepseek-harness/packages/compaction/compaction-basic",
     "@deepseek-ai/dsh-llm": "link:../../../../deepseek-harness/packages/llm/llm",
-    "@deepseek-ai/dsh-session": "link:../../../../deepseek-harness/packages/core/session",
-    "@deepseek-ai/dsh-session-data-persisted": "link:../../../../deepseek-harness/packages/session/session-data-persisted",
-    "@deepseek-ai/dsh-session-store": "link:../../../../deepseek-harness/packages/core/session-store"
+    "@deepseek-ai/dsh-session": "link:../../../../deepseek-harness/packages/core/session"
   },
   "publishConfig": {
     "access": "public"

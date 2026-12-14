@@ -76,7 +76,6 @@
     "@deepseek-ai/dsh-session-persistence-jsonl": "link:../../../../deepseek-harness/packages/session/session-persistence-jsonl",
     "@deepseek-ai/dsh-session-projection": "link:../../../../deepseek-harness/packages/session/session-projection",
     "@deepseek-ai/dsh-session-query": "link:../../../../deepseek-harness/packages/session-query/session-query",
-    "@deepseek-ai/dsh-session-store": "link:../../../../deepseek-harness/packages/core/session-store",
     "@deepseek-ai/dsh-storage": "link:../../../../deepseek-harness/packages/storage/storage",
     "@deepseek-ai/dsh-storage-domain": "link:../../../../deepseek-harness/packages/storage/storage-domain",
     "@deepseek-ai/dsh-subagent": "link:../../../../deepseek-harness/packages/subagent/subagent",

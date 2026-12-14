@@ -19,10 +19,5 @@
     "type": "git",
     "url": "git+https://github.com/dsh-cc/dsh-cc.git",
     "directory": "packages/plugin/dsh-cc-agents"
-  },
-  "devDependencies": {
-    "@deepseek-ai/dsh-agent-loop-testkit": "link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit",
-    "@deepseek-ai/dsh-session-data-persisted": "link:../../../../deepseek-harness/packages/session/session-data-persisted",
-    "@deepseek-ai/dsh-session-store": "link:../../../../deepseek-harness/packages/core/session-store"
   }
 }
