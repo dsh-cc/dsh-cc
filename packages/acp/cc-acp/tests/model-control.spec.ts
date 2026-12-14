@@ -8,17 +8,13 @@ import AgentRegistry, { type ModelSelection } from '@deepseek-ai/dsh-agent'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId, LlmRuntime } from '@deepseek-ai/dsh-llm'
 import { AcpModelControl } from '../src/model-control.ts'
 
-/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
-async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
-  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
-  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
-}
 
 
 /** Minimal LLM catalog/runtime double for pure standard-option tests. */
@@ -53,10 +49,10 @@ async function createControl(runtime: LlmRuntime, initial?: ModelSelection) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
-  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
-  const session = await liveSession(ctx, brandString<SessionId>('model-control'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('model-control') })
   const options = initial ?? {}
   const projection = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)
   const model = new AgentModel(() => projection.stateOf(session), session, options)
