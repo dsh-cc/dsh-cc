@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId, createMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 // Type-only: the `compaction/prune` shadow-price SessionEventMap merge.
 import type {} from '@deepseek-ai/dsh-compaction'
@@ -28,8 +30,10 @@ function service(config: MicrocompactConfig = { retainResults: 2 }): Microcompac
   return new Microcompactor(ctx, config)
 }
 
-function session(): Session {
-  return Session.create(SessionId('test'))
+async function session(): Promise<Session> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  return createUnpublishedSession(ctx, { id: SessionId('test') })
 }
 
 const TEXT = { type: 'text' as const }
@@ -85,7 +89,7 @@ function replacementText(s: Session, call: string): string | undefined {
 }
 
 describe('microcompact configuration', () => {
-  it('resolves detached immutable defaults and partial overrides', () => {
+  it('resolves detached immutable defaults and partial overrides', async () => {
     const raw = { retainResults: 4, auto: true, placeholderChars: 100 }
     const resolved = resolveConfig(raw)
     raw.retainResults = 1
@@ -95,7 +99,7 @@ describe('microcompact configuration', () => {
     expect(Object.isFrozen(DEFAULTS)).toBe(true)
   })
 
-  it('rejects stale keys and invalid scalars', () => {
+  it('rejects stale keys and invalid scalars', async () => {
     const bad = [
       [{ retainResults: 0 }, /retainResults .* positive integer/],
       [{ retainResults: -1 }, /retainResults .* positive integer/],
@@ -110,7 +114,7 @@ describe('microcompact configuration', () => {
 })
 
 describe('spill locator extraction', () => {
-  it('extracts a rendered locator sentence', () => {
+  it('extracts a rendered locator sentence', async () => {
     expect(reuseSpillLocator('plain output')).toBeUndefined()
     expect(reuseSpillLocator('Full grep result stored at: /tmp/x/abc123. Read it with read.')).toBe(
       'Full result still available at: /tmp/x/abc123.',
@@ -119,9 +123,9 @@ describe('spill locator extraction', () => {
 })
 
 describe('Microcompactor window + freeze', () => {
-  it('keeps the most recent N tool results verbatim and collapses older ones', () => {
+  it('keeps the most recent N tool results verbatim and collapses older ones', async () => {
     const micro = service({ retainResults: 2 })
-    const s = session()
+    const s = await session()
     for (let i = 1; i <= 5; i++) appendToolStep(s, i, `call-${i}`, `result ${i}`)
 
     const before = surfaceToolResults(s)
@@ -146,9 +150,9 @@ describe('Microcompactor window + freeze', () => {
     expect(isMicrocompactPlaceholder([{ type: 'text', text: ph }])).toBe(true)
   })
 
-  it('is idempotent: a second pass emits no replacement and a byte-identical prompt', () => {
+  it('is idempotent: a second pass emits no replacement and a byte-identical prompt', async () => {
     const micro = service({ retainResults: 2 })
-    const s = session()
+    const s = await session()
     for (let i = 1; i <= 4; i++) appendToolStep(s, i, `call-${i}`, `result ${i}`)
 
     micro.microcompactSession(s)
@@ -163,9 +167,9 @@ describe('Microcompactor window + freeze', () => {
     expect(surfaceToolResults(s)).toEqual(firstEnd)
   })
 
-  it('recognizes an already-collapsed result and never re-decides it', () => {
+  it('recognizes an already-collapsed result and never re-decides it', async () => {
     const micro = service({ retainResults: 1 })
-    const s = session()
+    const s = await session()
     appendToolStep(s, 1, 'a', 'big result')
     appendToolStep(s, 2, 'b', 'kept')
     micro.microcompactSession(s)
@@ -175,9 +179,9 @@ describe('Microcompactor window + freeze', () => {
     expect(second.replaced).toHaveLength(0)
   })
 
-  it('returns the replacement decisions in the pass result (origin seqs, call ids)', () => {
+  it('returns the replacement decisions in the pass result (origin seqs, call ids)', async () => {
     const micro = service({ retainResults: 2 })
-    const s = session()
+    const s = await session()
     for (let i = 1; i <= 4; i++) appendToolStep(s, i, `call-${i}`, `result ${i}`)
     const originalSeqs = surfaceToolResults(s)
 
@@ -198,9 +202,9 @@ describe('Microcompactor window + freeze', () => {
     }
   })
 
-  it('re-embeds a cited spill locator into the placeholder', () => {
+  it('re-embeds a cited spill locator into the placeholder', async () => {
     const micro = service({ retainResults: 1 })
-    const s = session()
+    const s = await session()
     appendToolStep(s, 1, 'a', 'Full grep result stored at: /tmp/spill/xyz. Read with read.')
     appendToolStep(s, 2, 'b', 'kept')
     const result = micro.microcompactSession(s)
@@ -210,9 +214,9 @@ describe('Microcompactor window + freeze', () => {
     expect(result.replaced[0]?.spillLocator).toBe('Full result still available at: /tmp/spill/xyz.')
   })
 
-  it('keeps every result when all are within the retention window (stable pass)', () => {
+  it('keeps every result when all are within the retention window (stable pass)', async () => {
     const micro = service({ retainResults: 10 })
-    const s = session()
+    const s = await session()
     for (let i = 1; i <= 3; i++) appendToolStep(s, i, `call-${i}`, `result ${i}`)
     const result = micro.microcompactSession(s)
     expect(result.replaced).toHaveLength(0)
@@ -221,9 +225,9 @@ describe('Microcompactor window + freeze', () => {
 })
 
 describe('Microcompactor single-pass batch folding', () => {
-  it('collapses every over-window node in one pass, each shadow-priced by an adjacent compaction/prune', () => {
+  it('collapses every over-window node in one pass, each shadow-priced by an adjacent compaction/prune', async () => {
     const micro = service({ retainResults: 2 })
-    const s = session()
+    const s = await session()
     for (let i = 1; i <= 5; i++) appendToolStep(s, i, `call-${i}`, `result ${i}`)
     const originalSeqs = surfaceToolResults(s)
 
@@ -247,9 +251,9 @@ describe('Microcompactor single-pass batch folding', () => {
     }
   })
 
-  it('is a byte-level no-op when invoked immediately after a batch pass', () => {
+  it('is a byte-level no-op when invoked immediately after a batch pass', async () => {
     const micro = service({ retainResults: 2 })
-    const s = session()
+    const s = await session()
     for (let i = 1; i <= 5; i++) appendToolStep(s, i, `call-${i}`, `result ${i}`)
 
     const first = micro.microcompactSession(s)
@@ -269,9 +273,9 @@ describe('Microcompactor single-pass batch folding', () => {
     expect(JSON.stringify([...s.surface.nodes].map(seq => s.eventAt(seq)))).toBe(surfaceBytesBefore)
   })
 
-  it('folds exactly one node when the window overflows by exactly one (steady state)', () => {
+  it('folds exactly one node when the window overflows by exactly one (steady state)', async () => {
     const micro = service({ retainResults: 5 })
-    const s = session()
+    const s = await session()
     for (let i = 1; i <= 6; i++) appendToolStep(s, i, `call-${i}`, `result ${i}`)
 
     const first = micro.microcompactSession(s)
@@ -295,7 +299,7 @@ describe('Microcompactor single-pass batch folding', () => {
 })
 
 describe('Microcompactor content guard', () => {
-  it('treats non-tool-result tool/result messages safely and skips non-text placeholders', () => {
+  it('treats non-tool-result tool/result messages safely and skips non-text placeholders', async () => {
     expect(isMicrocompactPlaceholder([{ type: 'text', text: 'x' }])).toBe(false)
     expect(isMicrocompactPlaceholder([TEXT])).toBe(false)
     expect(isMicrocompactPlaceholder([

@@ -5,6 +5,7 @@
  * unregisters them — firing `tools/change` both ways. Isolated SDK mock so it
  * does not pollute other suites.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -54,6 +55,7 @@ import * as CcToolExecutor from '@dsh-cc/tools/executor'
 
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

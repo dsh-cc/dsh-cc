@@ -101,6 +101,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence
         version: link:../../../../deepseek-harness/packages/session/session-persistence
@@ -110,6 +113,9 @@ importers:
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-subagent':
         specifier: link:../../../../deepseek-harness/packages/subagent/subagent
         version: link:../../../../deepseek-harness/packages/subagent/subagent
@@ -272,6 +278,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence
         version: link:../../../../deepseek-harness/packages/session/session-persistence
@@ -284,6 +293,9 @@ importers:
       '@deepseek-ai/dsh-session-query':
         specifier: link:../../../../deepseek-harness/packages/session-query/session-query
         version: link:../../../../deepseek-harness/packages/session-query/session-query
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-storage':
         specifier: link:../../../../deepseek-harness/packages/storage/storage
         version: link:../../../../deepseek-harness/packages/storage/storage
@@ -455,6 +467,12 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-subprocess-local':
         specifier: link:../../../../deepseek-harness/packages/subprocess/subprocess-local
         version: link:../../../../deepseek-harness/packages/subprocess/subprocess-local
@@ -495,6 +513,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-compaction':
         specifier: link:../../../../deepseek-harness/packages/compaction/compaction
         version: link:../../../../deepseek-harness/packages/compaction/compaction
@@ -504,9 +525,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-token-meter':
         specifier: link:../../../../deepseek-harness/packages/llm/token-meter
         version: link:../../../../deepseek-harness/packages/llm/token-meter
@@ -547,9 +574,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-token-meter':
         specifier: link:../../../../deepseek-harness/packages/llm/token-meter
         version: link:../../../../deepseek-harness/packages/llm/token-meter
@@ -620,12 +653,18 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-subagent':
         specifier: link:../../../../deepseek-harness/packages/subagent/subagent
         version: link:../../../../deepseek-harness/packages/subagent/subagent
@@ -725,6 +764,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -737,9 +779,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-system-prompt':
         specifier: link:../../../../deepseek-harness/packages/core/system-prompt
         version: link:../../../../deepseek-harness/packages/core/system-prompt
@@ -762,12 +810,21 @@ importers:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
         version: link:../../../../deepseek-harness/vendor/cordis
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-session-title':
         specifier: link:../../../../deepseek-harness/packages/session/session-title
         version: link:../../../../deepseek-harness/packages/session/session-title
@@ -823,9 +880,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-shell-env':
         specifier: link:../../../../deepseek-harness/packages/shell/shell-env
         version: link:../../../../deepseek-harness/packages/shell/shell-env
@@ -936,12 +999,18 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-subprocess-local':
         specifier: link:../../../../deepseek-harness/packages/subprocess/subprocess-local
         version: link:../../../../deepseek-harness/packages/subprocess/subprocess-local
@@ -976,15 +1045,24 @@ importers:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
         version: link:../../../../deepseek-harness/vendor/cordis
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-home-paths':
         specifier: link:../../../../deepseek-harness/packages/util/home-paths
         version: link:../../../../deepseek-harness/packages/util/home-paths
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-skill':
         specifier: link:../../../../deepseek-harness/packages/skill/skill
         version: link:../../../../deepseek-harness/packages/skill/skill
@@ -1000,6 +1078,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
         version: link:../../../../deepseek-harness/vendor/cordis
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-fs':
         specifier: link:../../../../deepseek-harness/packages/fs/fs
         version: link:../../../../deepseek-harness/packages/fs/fs
@@ -1009,9 +1090,15 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-system-prompt':
         specifier: link:../../../../deepseek-harness/packages/core/system-prompt
         version: link:../../../../deepseek-harness/packages/core/system-prompt
@@ -1040,6 +1127,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
@@ -1049,9 +1139,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-system-prompt':
         specifier: link:../../../../deepseek-harness/packages/core/system-prompt
         version: link:../../../../deepseek-harness/packages/core/system-prompt
@@ -1070,12 +1166,21 @@ importers:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
         version: link:../../../../deepseek-harness/vendor/cordis
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-system-prompt':
         specifier: link:../../../../deepseek-harness/packages/core/system-prompt
         version: link:../../../../deepseek-harness/packages/core/system-prompt
@@ -1094,12 +1199,21 @@ importers:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
         version: link:../../../../deepseek-harness/vendor/cordis
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-system-prompt':
         specifier: link:../../../../deepseek-harness/packages/core/system-prompt
         version: link:../../../../deepseek-harness/packages/core/system-prompt
@@ -1118,12 +1232,21 @@ importers:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
         version: link:../../../../deepseek-harness/vendor/cordis
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-system-prompt':
         specifier: link:../../../../deepseek-harness/packages/core/system-prompt
         version: link:../../../../deepseek-harness/packages/core/system-prompt
@@ -1169,12 +1292,18 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-system-prompt':
         specifier: link:../../../../deepseek-harness/packages/core/system-prompt
         version: link:../../../../deepseek-harness/packages/core/system-prompt
@@ -1211,6 +1340,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
@@ -1223,9 +1355,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-system-prompt':
         specifier: link:../../../../deepseek-harness/packages/core/system-prompt
         version: link:../../../../deepseek-harness/packages/core/system-prompt
@@ -1308,9 +1446,18 @@ importers:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
         version: link:../../../../deepseek-harness/vendor/cordis
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-shell':
         specifier: link:../../../../deepseek-harness/packages/shell/shell
         version: link:../../../../deepseek-harness/packages/shell/shell
@@ -1351,6 +1498,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence
         version: link:../../../../deepseek-harness/packages/session/session-persistence
@@ -1363,6 +1513,9 @@ importers:
       '@deepseek-ai/dsh-session-query':
         specifier: link:../../../../deepseek-harness/packages/session-query/session-query
         version: link:../../../../deepseek-harness/packages/session-query/session-query
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-shell':
         specifier: link:../../../../deepseek-harness/packages/shell/shell
         version: link:../../../../deepseek-harness/packages/shell/shell
@@ -1433,9 +1586,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/schemastery':
         specifier: link:../../../../deepseek-harness/vendor/schemastery
         version: link:../../../../deepseek-harness/vendor/schemastery
@@ -1458,15 +1617,24 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@dsh-cc/subagent-resume-pins':
         specifier: workspace:^
         version: link:../../subagent/resume-pins
@@ -1492,12 +1660,21 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/schemastery':
         specifier: link:../../../../deepseek-harness/vendor/schemastery
         version: link:../../../../deepseek-harness/vendor/schemastery
@@ -1588,6 +1765,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -1603,6 +1783,12 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
 
   packages/interaction/command-config:
     dependencies:
@@ -1619,15 +1805,24 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/schemastery':
         specifier: link:../../../../deepseek-harness/vendor/schemastery
         version: link:../../../../deepseek-harness/vendor/schemastery
@@ -1650,6 +1845,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -1659,9 +1857,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-shell':
         specifier: link:../../../../deepseek-harness/packages/shell/shell
         version: link:../../../../deepseek-harness/packages/shell/shell
@@ -1684,6 +1888,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -1693,9 +1900,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@dsh-cc/hook-protocol':
         specifier: workspace:^
         version: link:../../hooks/hook-protocol
@@ -1715,15 +1928,24 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
 
   packages/interaction/command-init:
     dependencies:
@@ -1743,6 +1965,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -1752,9 +1977,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
 
   packages/interaction/command-mcp:
     dependencies:
@@ -1774,15 +2005,24 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
 
   packages/interaction/command-memory:
     dependencies:
@@ -1802,6 +2042,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -1820,9 +2063,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
 
   packages/interaction/command-permissions:
     dependencies:
@@ -1848,6 +2097,9 @@ importers:
       '@deepseek-ai/dsh-agent-loop':
         specifier: link:../../../../deepseek-harness/packages/core/agent-loop
         version: link:../../../../deepseek-harness/packages/core/agent-loop
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-api-session-controller':
         specifier: link:../../../../deepseek-harness/packages/api/session-controller
         version: link:../../../../deepseek-harness/packages/api/session-controller
@@ -1866,9 +2118,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-system-prompt':
         specifier: link:../../../../deepseek-harness/packages/core/system-prompt
         version: link:../../../../deepseek-harness/packages/core/system-prompt
@@ -1894,15 +2152,24 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
 
   packages/interaction/command-preset:
     dependencies:
@@ -1947,15 +2214,24 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
 
   packages/interaction/command-rename:
     dependencies:
@@ -1975,15 +2251,24 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-session-title':
         specifier: link:../../../../deepseek-harness/packages/session/session-title
         version: link:../../../../deepseek-harness/packages/session/session-title
@@ -2003,18 +2288,27 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
       '@deepseek-ai/dsh-session-query':
         specifier: link:../../../../deepseek-harness/packages/session-query/session-query
         version: link:../../../../deepseek-harness/packages/session-query/session-query
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-session-title':
         specifier: link:../../../../deepseek-harness/packages/session/session-title
         version: link:../../../../deepseek-harness/packages/session/session-title
@@ -2034,6 +2328,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -2046,9 +2343,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-skill':
         specifier: link:../../../../deepseek-harness/packages/skill/skill
         version: link:../../../../deepseek-harness/packages/skill/skill
@@ -2068,6 +2371,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -2077,9 +2383,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-shell':
         specifier: link:../../../../deepseek-harness/packages/shell/shell
         version: link:../../../../deepseek-harness/packages/shell/shell
@@ -2099,6 +2411,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -2108,9 +2423,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
 
   packages/interaction/command-usage:
     devDependencies:
@@ -2136,15 +2457,24 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
 
   packages/interaction/completion-gate:
     dependencies:
@@ -2176,9 +2506,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../../../../../deepseek-harness/packages/session/session-persistence-jsonl
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/schemastery':
         specifier: link:../../../../deepseek-harness/vendor/schemastery
         version: link:../../../../deepseek-harness/vendor/schemastery
@@ -2246,9 +2582,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/schemastery':
         specifier: link:../../../../deepseek-harness/vendor/schemastery
         version: link:../../../../deepseek-harness/vendor/schemastery
@@ -2279,6 +2621,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
@@ -2297,9 +2642,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-shell':
         specifier: link:../../../../deepseek-harness/packages/shell/shell
         version: link:../../../../deepseek-harness/packages/shell/shell
@@ -2364,6 +2715,12 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-shell':
         specifier: link:../../../../deepseek-harness/packages/shell/shell
         version: link:../../../../deepseek-harness/packages/shell/shell
@@ -2487,6 +2844,12 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-subprocess-local':
         specifier: link:../../../../deepseek-harness/packages/subprocess/subprocess-local
         version: link:../../../../deepseek-harness/packages/subprocess/subprocess-local
@@ -2597,9 +2960,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-shell':
         specifier: link:../../../../deepseek-harness/packages/shell/shell
         version: link:../../../../deepseek-harness/packages/shell/shell
@@ -2682,6 +3051,9 @@ importers:
       '@deepseek-ai/cordis-plugin-loader':
         specifier: link:../../../../deepseek-harness/vendor/loader
         version: link:../../../../deepseek-harness/vendor/loader
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-credentials':
         specifier: link:../../../../deepseek-harness/packages/credentials/credentials
         version: link:../../../../deepseek-harness/packages/credentials/credentials
@@ -2691,9 +3063,15 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-skill':
         specifier: link:../../../../deepseek-harness/packages/skill/skill
         version: link:../../../../deepseek-harness/packages/skill/skill
@@ -2780,12 +3158,18 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-subagent':
         specifier: link:../../../../deepseek-harness/packages/subagent/subagent
         version: link:../../../../deepseek-harness/packages/subagent/subagent
@@ -2844,9 +3228,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-subagent':
         specifier: link:../../../../deepseek-harness/packages/subagent/subagent
         version: link:../../../../deepseek-harness/packages/subagent/subagent
@@ -2887,6 +3277,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -2896,9 +3289,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/schemastery':
         specifier: link:../../../../deepseek-harness/vendor/schemastery
         version: link:../../../../deepseek-harness/vendor/schemastery
@@ -2936,9 +3335,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-subagent':
         specifier: link:../../../../deepseek-harness/packages/subagent/subagent
         version: link:../../../../deepseek-harness/packages/subagent/subagent
@@ -3013,9 +3418,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/schemastery':
         specifier: link:../../../../deepseek-harness/vendor/schemastery
         version: link:../../../../deepseek-harness/vendor/schemastery
@@ -3048,7 +3459,17 @@ importers:
 
   packages/plugin/cc-grok-bridge: {}
 
-  packages/plugin/dsh-cc-agents: {}
+  packages/plugin/dsh-cc-agents:
+    devDependencies:
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
 
   packages/plugin/dsh-cc-math: {}
 
@@ -3340,6 +3761,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -3349,9 +3773,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/schemastery':
         specifier: link:../../../../deepseek-harness/vendor/schemastery
         version: link:../../../../deepseek-harness/vendor/schemastery
@@ -3374,6 +3804,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -3389,9 +3822,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/schemastery':
         specifier: link:../../../../deepseek-harness/vendor/schemastery
         version: link:../../../../deepseek-harness/vendor/schemastery
@@ -3420,6 +3859,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -3438,9 +3880,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-skill':
         specifier: link:../../../../deepseek-harness/packages/skill/skill
         version: link:../../../../deepseek-harness/packages/skill/skill
@@ -3466,6 +3914,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-commands':
         specifier: link:../../../../deepseek-harness/packages/interaction/commands
         version: link:../../../../deepseek-harness/packages/interaction/commands
@@ -3475,9 +3926,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
 
   packages/session/session-forensics: {}
 
@@ -3543,12 +4000,21 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-skill':
         specifier: link:../../../../deepseek-harness/packages/skill/skill
         version: link:../../../../deepseek-harness/packages/skill/skill
@@ -3607,9 +4073,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-tool-testkit':
         specifier: link:../../../../deepseek-harness/packages/test-support/tool-testkit
         version: link:../../../../deepseek-harness/packages/test-support/tool-testkit
@@ -3649,6 +4121,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence
         version: link:../../../../deepseek-harness/packages/session/session-persistence
@@ -3661,6 +4136,9 @@ importers:
       '@deepseek-ai/dsh-session-query':
         specifier: link:../../../../deepseek-harness/packages/session-query/session-query
         version: link:../../../../deepseek-harness/packages/session-query/session-query
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-subagent':
         specifier: link:../../../../deepseek-harness/packages/subagent/subagent
         version: link:../../../../deepseek-harness/packages/subagent/subagent
@@ -3805,6 +4283,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
@@ -3814,6 +4295,9 @@ importers:
       '@deepseek-ai/dsh-session-query':
         specifier: link:../../../../deepseek-harness/packages/session-query/session-query
         version: link:../../../../deepseek-harness/packages/session-query/session-query
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-shell':
         specifier: link:../../../../deepseek-harness/packages/shell/shell
         version: link:../../../../deepseek-harness/packages/shell/shell
@@ -3865,6 +4349,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-fs-local':
         specifier: link:../../../../deepseek-harness/packages/fs/fs-local
         version: link:../../../../deepseek-harness/packages/fs/fs-local
@@ -3886,9 +4373,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-subagent':
         specifier: link:../../../../deepseek-harness/packages/subagent/subagent
         version: link:../../../../deepseek-harness/packages/subagent/subagent
@@ -4103,6 +4596,9 @@ importers:
       '@deepseek-ai/dsh-agent-default-model':
         specifier: link:../../../../deepseek-harness/packages/core/agent-default-model
         version: link:../../../../deepseek-harness/packages/core/agent-default-model
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-agent-preset-registry':
         specifier: link:../../../../deepseek-harness/packages/preset/agent-preset-registry
         version: link:../../../../deepseek-harness/packages/preset/agent-preset-registry
@@ -4124,9 +4620,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
         version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-user-approval':
         specifier: link:../../../../deepseek-harness/packages/interaction/user-approval
         version: link:../../../../deepseek-harness/packages/interaction/user-approval
@@ -4151,6 +4653,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: link:../../../../deepseek-harness/packages/core/agent
         version: link:../../../../deepseek-harness/packages/core/agent
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-fs-local':
         specifier: link:../../../../deepseek-harness/packages/fs/fs-local
         version: link:../../../../deepseek-harness/packages/fs/fs-local
@@ -4160,9 +4665,15 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-working-directory':
         specifier: link:../../../../deepseek-harness/packages/session/working-directory
         version: link:../../../../deepseek-harness/packages/session/working-directory
@@ -4199,9 +4710,15 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: link:../../../../deepseek-harness/packages/core/session-store
+        version: link:../../../../deepseek-harness/packages/core/session-store
       '@deepseek-ai/dsh-shell':
         specifier: link:../../../../deepseek-harness/packages/shell/shell
         version: link:../../../../deepseek-harness/packages/shell/shell

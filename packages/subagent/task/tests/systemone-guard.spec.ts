@@ -18,6 +18,7 @@ import { AgentRegistry } from '../src/registry.ts'
 import { registerTaskTool, TASK_TOOL } from '../src/tool.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const BLESSED = {
@@ -45,6 +46,7 @@ function workspaceWith(agents: Record<string, string>): string {
 /** Real Task tool + real routes service; a recording in-process seam stands in for the harness. */
 async function mount() {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -54,7 +56,7 @@ async function mount() {
   const starts: Record<string, unknown>[] = []
   const provider = {
     capabilities: { outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-    prepareContinuable: async () => ({}),
+    continuable: true as const,
     start: async () => ({ result: Promise.resolve(COMPLETED) }),
   }
   const emit = (event: string, info: Record<string, unknown>): void => {

@@ -5,7 +5,10 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { TaskGrant } from '@dsh-cc/permission-rules'
 import * as commandPermissions from '@dsh-cc/command-permissions'
 import { renderGrantList, renderGrantView } from '@dsh-cc/command-permissions/permissions'
@@ -70,6 +73,7 @@ type GrantFace = {
 async function harness(face: Partial<GrantFace> = {}): Promise<{ ctx: Context; agent: Agent; face: GrantFace }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(CommandRuntime)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
@@ -88,7 +92,7 @@ async function harness(face: Partial<GrantFace> = {}): Promise<{ ctx: Context; a
     grants,
   })
   await ctx.plugin(commandPermissions)
-  const session = ctx.sessions.create(SessionId(`grant-command-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`grant-command-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},
@@ -176,6 +180,7 @@ describe('/permissions grant | grants | revoke (§3.3)', () => {
   it('grant subcommands report unavailability on an engine without the grant surface', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(CommandRuntime)
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
@@ -186,7 +191,7 @@ describe('/permissions grant | grants | revoke (§3.3)', () => {
       setMode: () => {},
     })
     await ctx.plugin(commandPermissions)
-    const session = ctx.sessions.create(SessionId(`grant-noface-${Math.random()}`))
+    const session = await createLiveSession(ctx, { id: SessionId(`grant-noface-${Math.random()}`) })
     const agent = { id: session.id, session, inject: () => {}, send: () => {} } as unknown as Agent
     await ctx.agents.register(agent)
     const result = await run(ctx, agent, '/permissions grant d.json')

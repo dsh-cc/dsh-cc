@@ -8,6 +8,7 @@
  * dedicated fiber and isolate per-server mount failures: the healthy server
  * still mounts ready and the registry stays observable for `/mcp`.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -92,6 +93,7 @@ describe('cc-shell glue MCP registry ownership', () => {
     }), 'utf8')
 
     const ctx = new Context()
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -129,6 +131,7 @@ describe('cc-shell glue MCP registry ownership', () => {
     }), 'utf8')
 
     const ctx = new Context()
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

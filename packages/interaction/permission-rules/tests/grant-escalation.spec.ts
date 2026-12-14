@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import {
   EscalationRegistry,
   GrantEscalations,
@@ -18,8 +21,10 @@ import {
   type TaskGrant,
 } from '../src/task-grant.ts'
 
-function session(id = `esc-${Math.random()}`): Session {
-  return Session.create(SessionId(id))
+async function session(id = `esc-${Math.random()}`): Promise<Session> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  return createUnpublishedSession(ctx, { id: SessionId(id) })
 }
 
 function grant(overrides: { branch?: string | null; modeCeiling?: 'workspace-write' | 'danger-full-access'; contentScope?: 'tracked-md-only' | 'any'; rules?: string[] } = {}): TaskGrant {
@@ -123,7 +128,7 @@ describe('escalation registry', () => {
 
 describe('grant escalation consumption (§3.5)', () => {
   it('auto-approves a registered escalation through the branch guard and mode ceiling', async () => {
-    const sess = session()
+    const sess = await session()
     const built = grant()
     const { controller: c } = controller({ session: sess, built })
     c.register({ session: sess, agentId: String(sess.id), toolName: 'Bash', callId: 'c1', command: 'git commit -m x', grant: built })
@@ -138,7 +143,7 @@ describe('grant escalation consumption (§3.5)', () => {
   })
 
   it('is one-shot: the second consumption of the same call falls back', async () => {
-    const sess = session()
+    const sess = await session()
     const built = grant()
     const { controller: c } = controller({ session: sess, built })
     c.register({ session: sess, agentId: String(sess.id), toolName: 'Bash', callId: 'c1', command: 'git commit -m x', grant: built })
@@ -148,7 +153,7 @@ describe('grant escalation consumption (§3.5)', () => {
   })
 
   it('fails closed on an unknown reason shape and on a mode above the ceiling', async () => {
-    const sess = session()
+    const sess = await session()
     const built = grant()
     const { controller: c } = controller({ session: sess, built })
     c.register({ session: sess, agentId: 'a', toolName: 'Bash', callId: 'c1', command: 'git commit -m x', grant: built })
@@ -162,7 +167,7 @@ describe('grant escalation consumption (§3.5)', () => {
   })
 
   it('danger-full-access only matches an explicit danger-full-access ceiling', async () => {
-    const sess = session()
+    const sess = await session()
     const built = grant({ modeCeiling: 'danger-full-access' })
     const { controller: c } = controller({ session: sess, built })
     c.register({ session: sess, agentId: 'a', toolName: 'Bash', callId: 'c1', command: 'git commit -m x', grant: built })
@@ -173,7 +178,7 @@ describe('grant escalation consumption (§3.5)', () => {
   })
 
   it('branch drift falls back to the user', async () => {
-    const sess = session()
+    const sess = await session()
     const built = grant()
     const { controller: c } = controller({ session: sess, built, git: async () => 'main\n' })
     c.register({ session: sess, agentId: 'a', toolName: 'Bash', callId: 'c1', command: 'git commit -m x', grant: built })
@@ -184,7 +189,7 @@ describe('grant escalation consumption (§3.5)', () => {
   })
 
   it('a revoked grant makes a still-registered entry fall back', async () => {
-    const sess = session()
+    const sess = await session()
     const built = grant()
     appendTaskGrantEvent(sess, { grant: built, timestamp: Date.now() })
     appendTaskGrantEvent(sess, { cleared: built.grantId, reason: 'manual', timestamp: Date.now() })
@@ -199,7 +204,7 @@ describe('grant escalation consumption (§3.5)', () => {
   })
 
   it('a contentScope violation revokes the grant, clears its registrations and reports', async () => {
-    const sess = session()
+    const sess = await session()
     const built = grant()
     const gitRunner: GitRunner = async (_root, args) =>
       args[0] === 'rev-parse' ? 'task-grant-chain\n' : 'M\0src/a.ts\0'
@@ -220,7 +225,7 @@ describe('grant escalation consumption (§3.5)', () => {
   })
 
   it('takePostHoc verifies a commit -a after it ran and revokes on a violation', async () => {
-    const sess = session()
+    const sess = await session()
     const built = grant()
     const gitRunner: GitRunner = async (_root, args) => {
       if (args[0] === 'rev-parse') return args.includes('--verify') ? 'a'.repeat(40) : 'task-grant-chain\n'
@@ -241,7 +246,7 @@ describe('grant escalation consumption (§3.5)', () => {
   })
 
   it('takePostHoc passes an in-scope commit -a and a failed commit is not verified', async () => {
-    const sess = session()
+    const sess = await session()
     const built = grant()
     let diffTreeCalls = 0
     const gitRunner: GitRunner = async (_root, args) => {
@@ -261,7 +266,7 @@ describe('grant escalation consumption (§3.5)', () => {
   })
 
   it('contentScope any skips the git scope checks entirely', async () => {
-    const sess = session()
+    const sess = await session()
     const built = grant({ contentScope: 'any' })
     const calls: string[] = []
     const gitRunner: GitRunner = async (_root, args) => {

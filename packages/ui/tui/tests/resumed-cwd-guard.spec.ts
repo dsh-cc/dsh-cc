@@ -1,8 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { readResumeTarget, writeResumeTarget } from '@dsh-cc/tui/resume-target.ts'
 import {
@@ -17,8 +20,10 @@ import type { PersistenceLike } from '@dsh-cc/tui/src/harness/session-service-li
  * Minimal agent face over a real event-sourced Session, with an explicit
  * header cwd (same duck-typed idiom as packages/workspace/session-cwd/tests/api.spec.ts:12-23).
  */
-function agent(headerCwd?: string): Agent {
-  const session = Session.create(SessionId(`guard-${Math.random()}`))
+async function agent(headerCwd?: string): Promise<Agent> {
+  const sctx = new Context()
+  await sctx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(sctx, { id: SessionId(`guard-${Math.random()}`) })
   const fake = {
     session: {
       id: session.id,
@@ -39,26 +44,26 @@ function enterWorktree(a: Agent, path: string): void {
 }
 
 describe('resumedCwdGuard', () => {
-  it('returns undefined for an existing session cwd', () => {
+  it('returns undefined for an existing session cwd', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'guard-ok-'))
     try {
-      expect(resumedCwdGuard(agent(dir), '/launch')).toBeUndefined()
+      expect(resumedCwdGuard(await agent(dir), '/launch')).toBeUndefined()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  it('returns the path when the header cwd no longer exists', () => {
+  it('returns the path when the header cwd no longer exists', async () => {
     const missing = join(tmpdir(), 'guard-gone-does-not-exist')
-    const guard = resumedCwdGuard(agent(missing), '/launch')
+    const guard = resumedCwdGuard(await agent(missing), '/launch')
     expect(guard).toEqual({ missingCwd: missing })
   })
 
-  it('a worktree/entered fold overrides the header cwd (both directions)', () => {
+  it('a worktree/entered fold overrides the header cwd (both directions)', async () => {
     const live = mkdtempSync(join(tmpdir(), 'guard-live-'))
     try {
       // Header cwd is gone, but the fold moved the session into an existing dir.
-      const moved = agent(join(tmpdir(), 'guard-gone-header'))
+      const moved = await agent(join(tmpdir(), 'guard-gone-header'))
       enterWorktree(moved, live)
       expect(resumedCwdGuard(moved, '/launch')).toBeUndefined()
     } finally {
@@ -67,7 +72,7 @@ describe('resumedCwdGuard', () => {
     // Fold moved the session into a deleted dir even though the header exists.
     const existing = mkdtempSync(join(tmpdir(), 'guard-header-'))
     try {
-      const dead = agent(existing)
+      const dead = await agent(existing)
       enterWorktree(dead, join(tmpdir(), 'guard-gone-fold'))
       expect(resumedCwdGuard(dead, '/launch')).toEqual({
         missingCwd: join(tmpdir(), 'guard-gone-fold'),
@@ -77,11 +82,11 @@ describe('resumedCwdGuard', () => {
     }
   })
 
-  it('falls back to the launch cwd when the header cwd is absent', () => {
+  it('falls back to the launch cwd when the header cwd is absent', async () => {
     const launch = mkdtempSync(join(tmpdir(), 'guard-launch-'))
     try {
-      expect(resumedCwdGuard(agent(), launch)).toBeUndefined()
-      expect(resumedCwdGuard(agent(), join(tmpdir(), 'guard-launch-gone'))).toEqual({
+      expect(resumedCwdGuard(await agent(), launch)).toBeUndefined()
+      expect(resumedCwdGuard(await agent(), join(tmpdir(), 'guard-launch-gone'))).toEqual({
         missingCwd: join(tmpdir(), 'guard-launch-gone'),
       })
     } finally {
@@ -91,21 +96,21 @@ describe('resumedCwdGuard', () => {
 })
 
 describe('warnIfResumedCwdMissing', () => {
-  it('emits no notice when the cwd exists', () => {
+  it('emits no notice when the cwd exists', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'warn-ok-'))
     try {
       const notices: string[] = []
-      warnIfResumedCwdMissing(agent(dir), '/launch', (m) => notices.push(m))
+      warnIfResumedCwdMissing(await agent(dir), '/launch', (m) => notices.push(m))
       expect(notices).toEqual([])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  it('emits a Chinese notice naming the missing directory', () => {
+  it('emits a Chinese notice naming the missing directory', async () => {
     const missing = join(tmpdir(), 'warn-gone-dir')
     const notices: string[] = []
-    warnIfResumedCwdMissing(agent(missing), '/launch', (m) => notices.push(m))
+    warnIfResumedCwdMissing(await agent(missing), '/launch', (m) => notices.push(m))
     expect(notices).toHaveLength(1)
     expect(notices[0]).toContain(missing)
     expect(notices[0]).toContain('/clear')

@@ -8,6 +8,7 @@
  * dispose-settle pending-release ledger (D8) and the deferred-attach
  * cancellation protocol.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
@@ -342,6 +343,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     // SystemPrompt PENDING forever and every tools-dependent plugin after it
     // unactivated: the mcp-client fiber never applied, so the connections
     // registry read as empty).
+    if (bootCtx.get('sessionData', false) === undefined) await bootCtx.plugin(PersistedSessionDataService)
     if (bootCtx.get('sessionProjections', false) === undefined) await bootCtx.plugin(SessionProjectionRegistry)
     await bootCtx.plugin(SystemPrompt)
     await bootCtx.plugin(ToolRuntime)

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { currentToolExecution, type ToolDefinition, type ToolExecution } from '@dsh-cc/tools'
 import { createSandboxApprovalListener } from '../src/approval-listener.ts'
@@ -11,17 +11,20 @@ import { TaskGrantStore, appendTaskGrantEvent, buildTaskGrant, validateDescripto
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 
 const reason = 'escalate sandbox to workspace-write: needs workspace'
 async function fixture() {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
   // assembles tools must select one (the fork executor's native mode).
   await ctx.plugin(CcToolExecutor)
-  const session = Session.create(SessionId(`binding-${Math.random()}`))
+  const session = await createDetachedSession(ctx, { id: SessionId(`binding-${Math.random()}`) })
   const agent = { id: 'agent', session } as unknown as Agent
   const grant = buildTaskGrant({ root: '/work', branch: 'task', goalId: null, face: validateDescriptor({ rules: ['Bash(git add)'], tools: [], writePaths: ['docs/'], sandboxEscalation: true, contentScope: 'any' }) })
   appendTaskGrantEvent(session, { grant, timestamp: Date.now() })

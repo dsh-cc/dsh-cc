@@ -54,7 +54,7 @@ async function setup(
   await ctx.plugin(JsonlSessionPersistence, { root })
   // sendMessage's cold-resume delivery resolves sessions through session-query.
   await ctx.plugin(SessionQuery)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   const disposals = fakeDisposals()
@@ -345,7 +345,7 @@ describe('dsh-coordinator completion notification (reused subagent-settled proto
     const root = mkdtempSync(join(tmpdir(), 'dsh-coordinator-notify-'))
     roots.push(root)
     await ctx.plugin(JsonlSessionPersistence, { root })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop)
       await ctx.plugin(SubagentRuntime)
     await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
     ctx.provide('ccContinuableDisposals', fakeDisposals().service)

@@ -5,7 +5,10 @@ import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -64,6 +67,7 @@ class FakeRoutes extends Service {
 async function mount(config: Config = {}): Promise<{ ctx: Context; llm: FakeLlm }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -111,10 +115,10 @@ function text(result: ToolExecutionResult): string {
   return first?.type === 'text' ? first.text : JSON.stringify(result.content)
 }
 
-function agentOf(id: string, cwd: string): Agent {
-  const session = Session.create(SessionId(id), undefined, {
-    version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd,
-  })
+async function agentOf(id: string, cwd: string): Promise<Agent> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd } })
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }
@@ -136,7 +140,7 @@ describe('task grant on the pre-execute chain (§3.4 placement)', () => {
       writePaths: ['docs/'],
       sandboxEscalation: false,
     })
-    const agent = agentOf('grant-placement', root)
+    const agent = await agentOf('grant-placement', root)
     ctx.permissionRules.setMode(agent, 'auto')
     await ctx.permissionRules.grants.propose(agent, descriptorPath)
     await ctx.permissionRules.grants.create(agent, descriptorPath)
@@ -163,7 +167,7 @@ describe('task grant on the pre-execute chain (§3.4 placement)', () => {
     const { root, descriptorPath } = workspaceWithDescriptor({
       rules: [], tools: [], writePaths: ['docs/'], sandboxEscalation: false,
     })
-    const agent = agentOf('grant-write', root)
+    const agent = await agentOf('grant-write', root)
     ctx.permissionRules.setMode(agent, 'auto')
     await ctx.permissionRules.grants.propose(agent, descriptorPath)
     await ctx.permissionRules.grants.create(agent, descriptorPath)
@@ -182,7 +186,7 @@ describe('task grant on the pre-execute chain (§3.4 placement)', () => {
     const { root, descriptorPath } = workspaceWithDescriptor({
       rules: ['Bash(echo ok)'], tools: [], writePaths: [], sandboxEscalation: false,
     })
-    const agent = agentOf('grant-lifecycle', root)
+    const agent = await agentOf('grant-lifecycle', root)
     ctx.permissionRules.setMode(agent, 'auto')
     await ctx.permissionRules.grants.propose(agent, descriptorPath)
     const grant = await ctx.permissionRules.grants.create(agent, descriptorPath)
@@ -208,7 +212,7 @@ describe('task grant on the pre-execute chain (§3.4 placement)', () => {
     const { root, descriptorPath } = workspaceWithDescriptor({
       rules: [], tools: [], writePaths: ['.dsh/vwa/prj_1/adjudications.json'], sandboxEscalation: false,
     })
-    const agent = agentOf('grant-reject', root)
+    const agent = await agentOf('grant-reject', root)
     await expect(ctx.permissionRules.grants.propose(agent, descriptorPath)).rejects.toThrow(/authoritative VWA state/)
     expect(ctx.permissionRules.grants.of(agent)).toHaveLength(0)
   })
@@ -218,7 +222,7 @@ describe('task grant on the pre-execute chain (§3.4 placement)', () => {
     const { root, descriptorPath } = workspaceWithDescriptor({
       rules: ['Bash(echo ok)'], tools: [], writePaths: [], sandboxEscalation: false,
     })
-    const agent = agentOf('grant-toctou', root)
+    const agent = await agentOf('grant-toctou', root)
     const view = await ctx.permissionRules.grants.propose(agent, descriptorPath)
     expect(view.rules).toEqual(['Bash(echo ok)'])
     // The agent rewrites the descriptor between the view and `--confirm`.
@@ -234,7 +238,7 @@ describe('task grant on the pre-execute chain (§3.4 placement)', () => {
     const { root, descriptorPath } = workspaceWithDescriptor({
       rules: ['Bash(echo ok)'], tools: [], writePaths: [], sandboxEscalation: false,
     })
-    const agent = agentOf('grant-no-view', root)
+    const agent = await agentOf('grant-no-view', root)
     await expect(ctx.permissionRules.grants.create(agent, descriptorPath)).rejects.toThrow(/no proposed grant is pending/)
     expect(ctx.permissionRules.grants.of(agent)).toHaveLength(0)
   })

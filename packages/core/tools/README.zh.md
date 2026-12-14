@@ -25,6 +25,8 @@
 
 不再重新施加（已被上游吸收）：嵌套 `presentationMeta` 支持，以及分阶段调度垫片（调度由执行器自己负责）。
 
+未从 0.3.0 harness 线采纳（逐行记录在 drift 门的 allowance 列表中）：**执行宿主面**（`ToolHostMode` / `ToolHostTarget` / `resolveHost` / `setHosts` / `HostUnsupportedError` / `HOST_*` 错误码）——CC 工具面不做执行宿主路由，携带这些类型只会增加未使用的公开面；以及 `pipeline` 的错误处理重构（来自 `@deepseek-ai/dsh-error` 的 `errorMessage`、`args = { value } | { error }` 捕获联合、`cancellationErrorResult`），该重构行为等价，移植仅为整洁性。
+
 
 工具注册表与执行流水线。工具插件注册各自的 schema 和执行器；agent loop（智能体循环）依次让每次调用经过 `tools/pre-execute`（可扩展的允许／拒绝门禁）→ 已注册的单调守卫 → `tools/execute`（供超时／重试／指标插件使用的环绕分发包装层）→ `tools/post-execute`（检查／替换结果、附加上下文）→ 由工具定义持有的 `finalizeContent` 边界 → 仅观测的 `tools/result` 通知。工具如何呈现给模型由**执行器插件**决定：`@dsh-cc/tools/executor` 的 `mode` 配置选择原生 Function Calling（函数调用）、[Code Mode](#code-mode)，或同时选择两者；同一进程内每个作用域各自选择自己的执行器。
 

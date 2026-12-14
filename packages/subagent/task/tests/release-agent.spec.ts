@@ -7,6 +7,7 @@
  * is paid with REAL timers exactly once (the T13b primary); the T13b
  * late-continuation sub-variants re-run the timeout under fake timers.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -745,6 +746,7 @@ describe('release_agent tool surface', () => {
 
   beforeEach(async () => {
     ctx = new Context()
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

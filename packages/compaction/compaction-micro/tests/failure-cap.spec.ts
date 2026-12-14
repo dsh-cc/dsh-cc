@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import Microcompactor, { DEFAULTS, resolveConfig } from '@dsh-cc/compaction-micro'
@@ -40,21 +42,27 @@ function failingPass(error: Error): () => never {
 }
 
 describe('failureCap configuration', () => {
-  it('defaults to 3', () => {
+  it('defaults to 3', async () => {
     expect(DEFAULTS.failureCap).toBe(3)
     expect(resolveConfig().failureCap).toBe(3)
   })
 
-  it('rejects non-positive and fractional values', () => {
+  it('rejects non-positive and fractional values', async () => {
     expect(() => resolveConfig({ failureCap: 0 })).toThrow(/failureCap .* positive integer/)
     expect(() => resolveConfig({ failureCap: 1.5 })).toThrow(/failureCap .* positive integer/)
   })
 })
 
+async function session402(id: SessionId): Promise<Session> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  return createUnpublishedSession(ctx, { id })
+}
+
 describe('auto pre-step failure cap', () => {
   it('keeps attempting the pass while below the cap', async () => {
     const { micro } = service({ auto: true, failureCap: 3 })
-    const agent = stubAgent(Session.create(SessionId('cap-below')))
+    const agent = stubAgent(await session402(SessionId('cap-below')))
     const spy = vi.spyOn(micro, 'microcompactSession').mockImplementation(failingPass(new Error('boom')))
 
     await preStep(micro, agent)
@@ -66,7 +74,7 @@ describe('auto pre-step failure cap', () => {
 
   it('pauses at the cap, freezes the pass, and injects exactly one notice', async () => {
     const { micro } = service({ auto: true, failureCap: 3 })
-    const agent = stubAgent(Session.create(SessionId('cap-at')))
+    const agent = stubAgent(await session402(SessionId('cap-at')))
     const spy = vi.spyOn(micro, 'microcompactSession').mockImplementation(failingPass(new Error('disk full')))
 
     for (let i = 0; i < 3; i++) await preStep(micro, agent)
@@ -96,7 +104,7 @@ describe('auto pre-step failure cap', () => {
 
   it('an explicit failureCap of 1 pauses after the first failure', async () => {
     const { micro } = service({ auto: true, failureCap: 1 })
-    const agent = stubAgent(Session.create(SessionId('cap-one')))
+    const agent = stubAgent(await session402(SessionId('cap-one')))
     const spy = vi.spyOn(micro, 'microcompactSession').mockImplementation(failingPass(new Error('nope')))
 
     await preStep(micro, agent)
@@ -109,7 +117,7 @@ describe('auto pre-step failure cap', () => {
 
   it('a success resets the count and re-arms the notice latch', async () => {
     const { micro } = service({ auto: true, failureCap: 2 })
-    const agent = stubAgent(Session.create(SessionId('cap-reset')))
+    const agent = stubAgent(await session402(SessionId('cap-reset')))
     const spy = vi.spyOn(micro, 'microcompactSession')
     spy.mockImplementation(failingPass(new Error('first')))
     await preStep(micro, agent)
@@ -132,7 +140,7 @@ describe('auto pre-step failure cap', () => {
 
   it('session/disposed frees the failure state (a fresh session id starts clean)', async () => {
     const { micro, ctx } = service({ auto: true, failureCap: 2 })
-    const session = Session.create(SessionId('cap-dispose'))
+    const session = await session402(SessionId('cap-dispose'))
     const agent = stubAgent(session)
     const spy = vi.spyOn(micro, 'microcompactSession').mockImplementation(failingPass(new Error('err')))
 

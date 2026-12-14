@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -78,6 +81,7 @@ class FakeRoutes extends Service {
 async function mount(config: Config = {}, opts: { routes?: boolean } = {}): Promise<{ ctx: Context; llm: FakeLlm }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -142,8 +146,10 @@ function text(result: ToolExecutionResult): string {
   return first?.type === 'text' ? first.text : JSON.stringify(result.content)
 }
 
-function agentOf(id: string, cwd = '/work'): Agent {
-  const session = Session.create(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
+async function agentOf(id: string, cwd = '/work'): Promise<Agent> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd } })
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }
@@ -159,7 +165,7 @@ describe('listener × LLM classifier stage (integration)', () => {
     const asked: unknown[] = []
     ctx.on('approval/request', async (req) => { asked.push(req); return 'allowed-once' })
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { classifier: { enabled: true } } })
-    const agent = agentOf('int-allow')
+    const agent = await agentOf('int-allow')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('Bash', { command: 'ls -la' }, agent))
@@ -182,7 +188,7 @@ describe('listener × LLM classifier stage (integration)', () => {
     })
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { classifier: { enabled: true } } })
     llm.scripted = ['{"verdict":"ask","reason":"terraform apply on prod"}']
-    const agent = agentOf('int-ask')
+    const agent = await agentOf('int-ask')
     ctx.permissionRules.setMode(agent, 'auto')
 
     await executeModelToolFixture(ctx, exec('Bash', { command: 'ls' }, agent))
@@ -196,7 +202,7 @@ describe('listener × LLM classifier stage (integration)', () => {
     const asked: unknown[] = []
     ctx.on('approval/request', async (req) => { asked.push(req); return 'allowed-once' })
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { allow: ['Bash(*)'] })
-    const agent = agentOf('int-suspend')
+    const agent = await agentOf('int-suspend')
     ctx.permissionRules.setMode(agent, 'auto')
     const result = await executeModelToolFixture(ctx, exec('Bash', { command: 'curl https://example.com' }, agent))
     expect(result.isError).toBe(false)
@@ -210,7 +216,7 @@ describe('listener × LLM classifier stage (integration)', () => {
     const asked: unknown[] = []
     ctx.on('approval/request', async (req) => { asked.push(req); return 'allowed-once' })
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { ask: ['Bash'] })
-    const agent = agentOf('int-legacy')
+    const agent = await agentOf('int-legacy')
     ctx.permissionRules.setMode(agent, 'auto')
     const result = await executeModelToolFixture(ctx, exec('Bash', { command: 'ls' }, agent))
     // Strict-rule auto (D11/D3): the ask rule now PROMPTS — no allow proxy.
@@ -225,13 +231,13 @@ describe('listener × LLM classifier stage (integration)', () => {
     ctx.on('approval/request', async () => 'allowed-once')
     // I2: whole-tool deny rule.
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { deny: ['Bash'], autoMode: { classifier: { enabled: true } } })
-    const agent = agentOf('int-deny')
+    const agent = await agentOf('int-deny')
     ctx.permissionRules.setMode(agent, 'auto')
     const denied = await executeModelToolFixture(ctx, exec('Bash', { command: 'ls' }, agent))
     expect(denied.isError).toBe(true)
 
     // I3: plan mode wrap (read-only tool) — no LLM even though armed.
-    const planAgent = agentOf('int-plan')
+    const planAgent = await agentOf('int-plan')
     planAgent.session.append('plan/mode', { active: true })
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { classifier: { enabled: true } } })
     const planResult = await executeModelToolFixture(ctx, exec('read', { file_path: '/work/x.ts' }, planAgent))
@@ -240,13 +246,13 @@ describe('listener × LLM classifier stage (integration)', () => {
 
     // I1: catastrophic bash — HIGH deny, no LLM.
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { classifier: { enabled: true } } })
-    const agent2 = agentOf('int-high')
+    const agent2 = await agentOf('int-high')
     const high = await executeModelToolFixture(ctx, exec('Bash', { command: 'rm -rf /' }, agent2))
     expect(high.isError).toBe(true)
     expect(classifierCalls(llm)).toHaveLength(0)
     // I5 (S3 flip): MEDIUM (out-of-scope write) + passthrough + armed ⇒ the
     // LLM arbitrates (one call); the ask verdict prompts via the approval seam.
-    const mediumAgent = agentOf('int-medium')
+    const mediumAgent = await agentOf('int-medium')
     ctx.permissionRules.setMode(mediumAgent, 'auto')
     const medium = await executeModelToolFixture(ctx, exec('edit', { file_path: '/outside/x.txt' }, mediumAgent))
     expect(medium.isError).toBe(false) // approval listener allowed-once path
@@ -261,7 +267,7 @@ describe('listener × LLM classifier stage (integration)', () => {
     ctx.on('approval/request', async (req) => { reasons.push(String((req as { reason?: string }).reason ?? '')); return 'allowed-once' })
     // No model-aliases overlay ⇒ haiku unresolvable.
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { classifier: { enabled: true } } })
-    const agent = agentOf('int-unarmed')
+    const agent = await agentOf('int-unarmed')
     ctx.permissionRules.setMode(agent, 'auto')
     const first = await executeModelToolFixture(ctx, exec('Bash', { command: 'ls' }, agent))
     const second = await executeModelToolFixture(ctx, exec('Bash', { command: 'ls' }, agent))
@@ -285,7 +291,7 @@ describe('listener × LLM classifier stage (integration)', () => {
     ctx.on('approval/request', async (req) => { reasons.push(String((req as { reason?: string }).reason ?? '')); return 'allowed-once' })
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { classifier: { enabled: true } } })
     llm.scripted = ['garbage }}']
-    const agent = agentOf('int-malformed')
+    const agent = await agentOf('int-malformed')
     ctx.permissionRules.setMode(agent, 'auto')
     await executeModelToolFixture(ctx, exec('Bash', { command: 'ls' }, agent))
     expect(reasons[0]).toMatch(/unparseable/)
@@ -297,7 +303,7 @@ describe('listener × LLM classifier stage (integration)', () => {
     const { ctx, llm } = await mount()
     await arm(ctx)
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { classifier: { enabled: true } } })
-    const agent = agentOf('int-cache')
+    const agent = await agentOf('int-cache')
     ctx.permissionRules.setMode(agent, 'auto')
     await executeModelToolFixture(ctx, exec('Bash', { command: 'ls' }, agent))
     await executeModelToolFixture(ctx, exec('Bash', { command: 'ls' }, agent))
@@ -312,7 +318,7 @@ describe('listener × classifier effort adapter (integration)', () => {
     const routes = ctx.get('ccModelRoutes') as FakeRoutes
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { classifier: { enabled: true } } })
-    const agent = agentOf('int-effort')
+    const agent = await agentOf('int-effort')
     ctx.permissionRules.setMode(agent, 'auto')
     return { ctx, llm, routes, warn, agent, run: (cmd = 'ls') => executeModelToolFixture(ctx, exec('Bash', { command: cmd }, agent)) }
   }
@@ -382,7 +388,7 @@ describe('S4 hybrid verdict space (listener delivery + trip)', () => {
     await arm(ctx, { classifier: { enabled: true }, probe: { enabled: false } })
     const asked: unknown[] = []
     ctx.on('approval/request', async (req) => { asked.push(req); return 'allowed-once' })
-    const agent = agentOf('int-deny-s4')
+    const agent = await agentOf('int-deny-s4')
     ctx.permissionRules.setMode(agent, 'auto')
     llm.scripted = [denyJson(EXFIL)]
 
@@ -400,7 +406,7 @@ describe('S4 hybrid verdict space (listener delivery + trip)', () => {
     const { ctx, llm } = await mount()
     // Disable the S7 probe lane (shares FakeLlm; see the deny test above).
     await arm(ctx, { classifier: { enabled: true }, probe: { enabled: false } })
-    const agent = agentOf('int-trip-s4')
+    const agent = await agentOf('int-trip-s4')
     const injected: string[] = []
     ;(agent as { inject: (message: { content?: { text?: string }[] }) => void }).inject = (message) => {
       injected.push(message.content?.[0]?.text ?? '')
@@ -437,7 +443,7 @@ describe('S4 hybrid verdict space (listener delivery + trip)', () => {
       async execute(args) { return [{ type: 'text', text: `child:${(args as { prompt: string }).prompt}` }] },
     }))
     llm.scripted = ['{"verdict":"allow","reason":"benign delegation"}']
-    const agent = agentOf('int-spawn')
+    const agent = await agentOf('int-spawn')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('subagent_fork', { prompt: 'sweep the repo', description: 'sweep' }, agent))
@@ -461,7 +467,7 @@ describe('S4 hybrid verdict space (listener delivery + trip)', () => {
       parameters: { prompt: { type: 'string' }, description: { type: 'string' } },
       async execute(args) { return [{ type: 'text', text: `child:${(args as { prompt: string }).prompt}` }] },
     }))
-    const agent = agentOf('int-spawn-default')
+    const agent = await agentOf('int-spawn-default')
     ctx.permissionRules.setMode(agent, 'default')
 
     const result = await executeModelToolFixture(ctx, exec('subagent_fork', { prompt: 'sweep', description: 's' }, agent))
@@ -512,7 +518,7 @@ describe('listener × System One gauge lane (B2b integration)', () => {
     delete process.env.DSH_TEST_GAUGE_KEY
     const asked: unknown[] = []
     ctx.on('approval/request', async (req) => { asked.push(req); return 'allowed-once' })
-    const agent = agentOf('gauge-allow')
+    const agent = await agentOf('gauge-allow')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('Bash', { command: 'ls -la' }, agent))
@@ -546,7 +552,7 @@ describe('listener × System One gauge lane (B2b integration)', () => {
       reasons.push(String((req as { reason?: string }).reason ?? ''))
       return 'allowed-once'
     })
-    const agent = agentOf('gauge-deny')
+    const agent = await agentOf('gauge-deny')
     ctx.permissionRules.setMode(agent, 'auto')
 
     // A MEDIUM-risk command: `rm -rf ~` is HIGH and denied by the
@@ -566,7 +572,7 @@ describe('listener × System One gauge lane (B2b integration)', () => {
     ctx.logger.on?.('warn', (m: string) => warns.push(String(m)))
     const asked: unknown[] = []
     ctx.on('approval/request', async (req) => { asked.push(req); return 'allowed-once' })
-    const agent = agentOf('gauge-truncated')
+    const agent = await agentOf('gauge-truncated')
     ctx.permissionRules.setMode(agent, 'auto')
 
     await executeModelToolFixture(ctx, exec('Bash', { command: 'ls' }, agent))

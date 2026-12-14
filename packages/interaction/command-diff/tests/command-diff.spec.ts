@@ -5,7 +5,10 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { ShellExecRequest, ShellExecSpec, ShellProcess, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import * as commandDiff from '@dsh-cc/command-diff'
 import { capDiff, formatDiffStat, MAX_DIFF_LINES } from '@dsh-cc/command-diff/diff'
@@ -64,13 +67,14 @@ async function harness(): Promise<{
 }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(CommandRuntime)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const shell = new FakeShell()
   ctx.reflect.provide('shell', shell)
   const plugin = await ctx.plugin(commandDiff)
-  const session = ctx.sessions.create(SessionId(`command-diff-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`command-diff-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},

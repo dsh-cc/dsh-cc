@@ -95,7 +95,7 @@ async function setup(
   if (opts.researcherDefinition === true) writeResearcherDefinition(workspace)
   await ctx.plugin(JsonlSessionPersistence, { root })
   await ctx.plugin(SessionQuery)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(ControlTools)

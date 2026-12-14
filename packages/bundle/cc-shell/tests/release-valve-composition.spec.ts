@@ -45,7 +45,7 @@ async function compose(script: ConstructorParameters<typeof MockAdapter>[0] = []
   await ctx.plugin(JsonlSessionPersistence, { root })
   await ctx.plugin(SessionQuery)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   // list_agents/send_message/interrupt_agent all come from the control plugin

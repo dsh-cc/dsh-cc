@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { restoreEscalationFloor } from '../src/escalation-restore.ts'
 import { EscalationBookkeeping } from '../src/state.ts'
@@ -11,17 +14,22 @@ const source = (fromTier: number, toTier: number) => ({ kind: 'moa-escalation' a
 const opening = source(1, 2)
 
 describe('durable escalation restore', () => {
-  it('rebuilds a fresh session from a persisted JSONL chain, preserving its retry budget', () => {
+  it('rebuilds a fresh session from a persisted JSONL chain, preserving its retry budget', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'moa-restore-'))
     try {
-      const session = Session.create(SessionId('restore-original'))
+      const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
+      const session = await createUnpublishedSession(ctx, { id: SessionId('restore-original') })
       session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'original request' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
       for (const [from, to] of [[0, 1], [1, 2]]) {
         session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'retry' }], source: source(from!, to!) }), { surfaceOp: 'append' })
       }
       const path = join(dir, 'session.jsonl')
       writeFileSync(path, session.snapshotEvents().map(e => JSON.stringify(e)).join('\n') + '\n')
-      const restored = Session.create(SessionId('restore-fresh'), readFileSync(path, 'utf8').trim().split('\n').map(line => JSON.parse(line)))
+      const restored = await createUnpublishedSession(ctx, {
+        id: SessionId('restore-fresh'),
+        seed: readFileSync(path, 'utf8').trim().split('\n').map(line => JSON.parse(line) as SessionEvent),
+      })
       const bookkeeping = new EscalationBookkeeping(), warnings: string[] = []
       expect(restoreEscalationFloor(bookkeeping, { session: restored }, opening, m => warnings.push(m))).toBe(2)
       expect(bookkeeping.stateFor(0)).toEqual({ tierFloor: 2, retriesUsed: 2 })

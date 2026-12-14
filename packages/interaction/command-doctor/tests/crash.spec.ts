@@ -4,13 +4,16 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as commandDoctor from '@dsh-cc/command-doctor'
 import { collect } from '../src/collect.ts'
 import { CLOCK, fakeInvocation, mountThrowing } from './helpers.ts'
 
-function makeAgent(ctx: Context): Agent {
-  const session = ctx.sessions.create(SessionId(`doctor-crash-${Math.random()}`))
+async function makeAgent(ctx: Context): Promise<Agent> {
+  const session = await createLiveSession(ctx, { id: SessionId(`doctor-crash-${Math.random()}`) })
   return {
     id: session.id,
     options: {},
@@ -43,6 +46,7 @@ describe('crash isolation', () => {
   it('the command still returns success when every seam getter throws', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(CommandRuntime)
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
@@ -50,7 +54,7 @@ describe('crash isolation', () => {
     for (const seam of ['ccModelRoutes', 'mcpConnections', 'hookBridgeStatus', 'ccPlugins', 'web', 'llm', 'dshProfile']) {
       mountThrowing(ctx, seam, new Error(`kaboom-${seam}`))
     }
-    const agent = makeAgent(ctx)
+    const agent = await makeAgent(ctx)
     await ctx.agents.register(agent)
     const execution = await ctx.commands.execute(agent, '/doctor', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

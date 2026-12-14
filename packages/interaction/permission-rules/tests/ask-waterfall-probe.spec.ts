@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -44,8 +47,8 @@ function exec(name: string, args: unknown, agent?: Agent): ToolExecutionInput {
   }
 }
 
-function agentOf(id: string): Agent {
-  const session = Session.create(SessionId(id))
+async function agentOf(ctx: Context, id: string): Promise<Agent> {
+  const session = await createDetachedSession(ctx, { id: SessionId(id) })
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }
@@ -57,6 +60,7 @@ async function probe(
 ): Promise<{ asked: ApprovalRequest[]; result: ToolExecutionResult; ran: boolean }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -84,7 +88,7 @@ async function probe(
   }))
   const asked: ApprovalRequest[] = []
   if (withApproval) ctx.on('approval/request', async (req) => { asked.push(req); return answerer(req) })
-  const agent = agentOf('probe')
+  const agent = await agentOf(ctx, 'probe')
   ctx.permissionRules.setMode(agent, 'default')
   const result = await executeModelToolFixture(ctx, exec('Bash', { command: 'git push --force origin main' }, agent))
   return { asked, result, ran }

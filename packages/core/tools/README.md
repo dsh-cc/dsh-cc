@@ -27,6 +27,8 @@ Repository: <https://github.com/dsh-cc/dsh-cc>. Source: `packages/core/tools`.
 
 Not re-applied, because upstream absorbed them: nested `presentationMeta` support, and the staged-scheduler shim (executors own scheduling).
 
+Not adopted from the 0.3.0 harness line (recorded line-by-line in the drift gate's allowance lists): the **execution-host surface** (`ToolHostMode` / `ToolHostTarget` / `resolveHost` / `setHosts` / `HostUnsupportedError` / `HOST_*` codes) — the CC tool surface performs no execution-host routing, so carrying the types would add unused public surface — and the `pipeline` error-handling re-factoring (`errorMessage` from `@deepseek-ai/dsh-error`, the `args = { value } | { error }` capture union, `cancellationErrorResult`), which is behavior-preserving but cosmetic to port.
+
 
 Tool registry and execution pipeline. Tool plugins register their schemas and executors; the agent loop executes each call through `tools/pre-execute` (the extensible allow/deny gate) → monotonic registered guards → `tools/execute` (an around-dispatch wrapper for timeout/retry/metrics plugins) → `tools/post-execute` (inspect/replace the result, attach context) → the definition-owned `finalizeContent` boundary → the observe-only `tools/result` notification. The registry itself takes no presentation config: the executor plugin (below) decides whether the model sees native function calling, [Code Mode](#code-mode), or both, and that choice is per scope.
 

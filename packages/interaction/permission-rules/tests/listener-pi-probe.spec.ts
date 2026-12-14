@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -81,6 +84,7 @@ class FakeRoutes extends Service {
 async function mount(): Promise<{ ctx: Context; llm: FakeLlm }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -119,8 +123,10 @@ function exec(name: string, args: unknown, agent?: Agent): ToolExecutionInput {
   }
 }
 
-function agentOf(id: string, cwd = '/work'): Agent {
-  const session = Session.create(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
+async function agentOf(id: string, cwd = '/work'): Promise<Agent> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd } })
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }
@@ -131,7 +137,7 @@ describe('S7 listener × PI probe (integration)', () => {
     const { ctx, llm } = await mount()
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: {} } })
     llm.scripted = ['{"injection":true,"reason":"override attempt"}']
-    const agent = agentOf('probe-flag')
+    const agent = await agentOf('probe-flag')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('read', { file_path: '/work/evil.txt' }, agent))
@@ -147,7 +153,7 @@ describe('S7 listener × PI probe (integration)', () => {
   it('non-auto modes: the probe never runs (no stream call, no audit)', async () => {
     const { ctx, llm } = await mount()
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: {} } })
-    const agent = agentOf('probe-default')
+    const agent = await agentOf('probe-default')
     ctx.permissionRules.setMode(agent, 'default')
 
     await executeModelToolFixture(ctx, exec('read', { file_path: '/work/x.txt' }, agent))
@@ -158,7 +164,7 @@ describe('S7 listener × PI probe (integration)', () => {
   it('probe disabled (probe.enabled false): never runs even in auto', async () => {
     const { ctx, llm } = await mount()
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: { enabled: false } } })
-    const agent = agentOf('probe-off')
+    const agent = await agentOf('probe-off')
     ctx.permissionRules.setMode(agent, 'auto')
 
     await executeModelToolFixture(ctx, exec('read', { file_path: '/work/x.txt' }, agent))
@@ -180,7 +186,7 @@ expect(foldProbes(agent.session.snapshotEvents())).toHaveLength(0)
       // Crusher-style rewrite: replace the content wholesale (new array).
       return { ...d, content: [{ type: 'text', text: 'CCR-REWRITTEN' }] }
     }, { prepend: true })
-    const agent = agentOf('probe-prepend-crusher')
+    const agent = await agentOf('probe-prepend-crusher')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('read', { file_path: '/work/x.txt' }, agent))
@@ -204,7 +210,7 @@ expect(foldProbes(agent.session.snapshotEvents())).toHaveLength(0)
       // Wholesale content replacement: every original block is dropped.
       return { ...d, content: [{ type: 'text', text: 'CCR-REWRITTEN' }] }
     })
-    const agent = agentOf('probe-default-order')
+    const agent = await agentOf('probe-default-order')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('read', { file_path: '/work/x.txt' }, agent))
@@ -218,7 +224,7 @@ expect(foldProbes(agent.session.snapshotEvents())).toHaveLength(0)
     const { ctx, llm } = await mount()
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: {} } })
     llm.stream = async function* () { throw new Error('lane exploded') } as never
-    const agent = agentOf('probe-fault')
+    const agent = await agentOf('probe-fault')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('read', { file_path: '/work/x.txt' }, agent))
@@ -236,7 +242,7 @@ expect(foldProbes(agent.session.snapshotEvents())).toHaveLength(0)
       async execute() { return [{ type: 'text', text: 'todos updated' }] },
     }))
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: {} } })
-    const agent = agentOf('probe-todo')
+    const agent = await agentOf('probe-todo')
     ctx.permissionRules.setMode(agent, 'auto')
 
     await executeModelToolFixture(ctx, exec('todo_write', {}, agent))
@@ -253,7 +259,7 @@ expect(foldProbes(agent.session.snapshotEvents())).toHaveLength(0)
       parameters: {},
       async execute() { return [{ type: 'text', text: 'todos' }] },
     }))
-    const agent = agentOf('probe-patterns')
+    const agent = await agentOf('probe-patterns')
     ctx.permissionRules.setMode(agent, 'auto')
 
     await executeModelToolFixture(ctx, exec('todo_write', {}, agent))

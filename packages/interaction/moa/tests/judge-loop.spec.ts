@@ -69,7 +69,7 @@ async function setupLoop(mainScript: Script, options: LoopOptions = {}): Promise
   const root = mkdtempSync(join(tmpdir(), 'dsh-moa-judge-'))
   roots.push(root)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
 
   const settings: MoaSettings = {
     enabled: true,

@@ -102,7 +102,7 @@ export async function liveRig(
   const settings = rigSettings(overrides)
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('ok')]))
   // Subscribe BEFORE agent creation: session events dispatch to the session's
   // captured emit scope, so late subscribers see nothing.

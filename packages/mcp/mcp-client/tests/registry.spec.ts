@@ -6,6 +6,7 @@
  * connection. The MCP SDK is mocked as in reconnect.spec.ts; two instances are
  * driven through the real `apply` on a shared Context.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -73,6 +74,7 @@ beforeEach(async () => {
   })
   mockListTools.mockResolvedValue(listing('remote'))
   ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

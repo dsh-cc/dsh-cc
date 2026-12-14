@@ -16,7 +16,10 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { turnBoundaryProjectionDefinition } from '@deepseek-ai/dsh-agent-loop'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@dsh-cc/tools'
@@ -31,6 +34,7 @@ async function boot(): Promise<{
 }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   ctx.sessionProjections.register(turnBoundaryProjectionDefinition)
   await ctx.plugin(CommandRuntime)
@@ -49,7 +53,7 @@ async function boot(): Promise<{
   })
   // The host command sits OUTSIDE the realm, exactly like its preset row.
   await ctx.plugin(commandPermissions)
-  const session = ctx.sessions.create(SessionId(`plan-channel-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`plan-channel-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},

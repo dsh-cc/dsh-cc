@@ -40,7 +40,7 @@ async function compose(script: ConstructorParameters<typeof MockAdapter>[0] = []
   roots.push(root)
   // (a) host-plane persistence: the jsonl backend (dsh base cordis.patch row).
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   // (b) the delegation group rows, each ONCE.

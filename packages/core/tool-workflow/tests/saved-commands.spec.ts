@@ -26,6 +26,7 @@ import { savedWorkflowDirs } from '../src/launch.ts'
 import * as toolWorkflow from '../src/index.ts'
 import { WorkflowEngine } from '@deepseek-ai/dsh-workflow'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 /** Placeholder engine so the tool plugin's `workflowEngine` inject resolves (cordis lazily defers an unsatisfied plugin). */
@@ -313,6 +314,7 @@ describe('apply wiring (index.ts)', () => {
 
   it('registers the prompt section carrying the next-session /<name> clause', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntimeCC)
@@ -328,6 +330,7 @@ describe('apply wiring (index.ts)', () => {
 
   it('apply with no commands seam still mounts the tool (skip, no throw)', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntimeCC)

@@ -10,6 +10,7 @@
  * project file — the tests only seed `$DSH_HOME`, `$CLAUDE_CONFIG_DIR`, and
  * `$HOME` tmp trees.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -169,6 +170,7 @@ function writeDshConfigMixed(fastNames: string[], slowNames: string[], delayMs: 
 /** Fresh cordis context with the runtime surfaces the glue needs. */
 async function newCtx(): Promise<Context> {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

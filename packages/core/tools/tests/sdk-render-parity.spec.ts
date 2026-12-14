@@ -32,6 +32,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@dsh-cc/tools'
 import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import { CcToolExecutor } from '../src/cc-executor.ts'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -66,6 +67,7 @@ async function renderCatalogWithFormat(
 ): Promise<string> {
   const ctx = new Context()
   ctx.provide('workingDirectory', { defaultDirectory: '/workspace', ensure: () => Promise.resolve('/workspace') })
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)
@@ -89,6 +91,7 @@ async function renderCatalogWithFormat(
 async function renderCatalog(language: 'typescript'): Promise<string> {
   const ctx = new Context()
   ctx.provide('workingDirectory', { defaultDirectory: '/workspace', ensure: () => Promise.resolve('/workspace') })
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)

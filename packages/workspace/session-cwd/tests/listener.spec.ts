@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { PreToolDecision, ToolExecution } from '@dsh-cc/tools'
 import {
@@ -25,15 +27,17 @@ afterEach(() => {
 let counter = 0
 
 /** A fake execution over a real Session log, with an optional header cwd. */
-function exec(options: {
+async function exec(options: {
   name: string
   args?: Record<string, unknown>
   cwd?: string
   entered?: string
   mode?: string
-}): ToolExecution {
+}): Promise<ToolExecution> {
   counter += 1
-  const session = Session.create(SessionId(`listener-${counter}`))
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(ctx, { id: SessionId(`listener-${counter}`) })
   if (options.entered !== undefined) {
     ;(session.append as unknown as (type: string, payload: { path: string }) => void)(WORKTREE_ENTERED_EVENT, { path: options.entered })
   }
@@ -71,7 +75,7 @@ function symlinked(): { real: string, link: string } {
 }
 
 describe('isFsTool', () => {
-  it('matches the default fs tool set case-insensitively', () => {
+  it('matches the default fs tool set case-insensitively', async () => {
     expect(isFsTool('Edit')).toBe(true)
     expect(isFsTool('Write')).toBe(true)
     expect(isFsTool('notebook_edit')).toBe(true)
@@ -79,43 +83,43 @@ describe('isFsTool', () => {
     expect(isFsTool('EnterWorktree')).toBe(false)
   })
 
-  it('honours a custom tool set', () => {
+  it('honours a custom tool set', async () => {
     expect(isFsTool('CustomFs', ['CustomFs'])).toBe(true)
     expect(isFsTool('edit', ['customfs'])).toBe(false)
   })
 
-  it('defaults to the standard fs set', () => {
+  it('defaults to the standard fs set', async () => {
     for (const tool of DEFAULT_FS_TOOLS) expect(isFsTool(tool)).toBe(true)
   })
 })
 
 describe('targetPathOf', () => {
-  it('reads the target keys in declared order', () => {
-    expect(targetPathOf(exec({ name: 'Write', args: { file_path: '/a', path: '/b' } }))).toBe('/a')
-    expect(targetPathOf(exec({ name: 'Read', args: { path: '/b', cwd: '/c' } }))).toBe('/b')
-    expect(targetPathOf(exec({ name: 'Bash', args: { workdir: '/d', command: 'ls' } }))).toBe('/d')
+  it('reads the target keys in declared order', async () => {
+    expect(targetPathOf(await exec({ name: 'Write', args: { file_path: '/a', path: '/b' } }))).toBe('/a')
+    expect(targetPathOf(await exec({ name: 'Read', args: { path: '/b', cwd: '/c' } }))).toBe('/b')
+    expect(targetPathOf(await exec({ name: 'Bash', args: { workdir: '/d', command: 'ls' } }))).toBe('/d')
   })
 
-  it('yields undefined for pathless calls and empty values', () => {
-    expect(targetPathOf(exec({ name: 'Bash', args: { command: 'ls' } }))).toBeUndefined()
-    expect(targetPathOf(exec({ name: 'Write', args: {} }))).toBeUndefined()
+  it('yields undefined for pathless calls and empty values', async () => {
+    expect(targetPathOf(await exec({ name: 'Bash', args: { command: 'ls' } }))).toBeUndefined()
+    expect(targetPathOf(await exec({ name: 'Write', args: {} }))).toBeUndefined()
   })
 })
 
 describe('isInsideWorkspace', () => {
-  it('accepts the root itself and paths inside it', () => {
+  it('accepts the root itself and paths inside it', async () => {
     expect(isInsideWorkspace('/tmp/wt', '/tmp/wt')).toBe(true)
     expect(isInsideWorkspace('/tmp/wt/src/a.ts', '/tmp/wt')).toBe(true)
     expect(isInsideWorkspace('src/a.ts', '/tmp/wt')).toBe(true)
   })
 
-  it('rejects traversal escapes and sibling prefixes', () => {
+  it('rejects traversal escapes and sibling prefixes', async () => {
     expect(isInsideWorkspace('/tmp/wt/../outside', '/tmp/wt')).toBe(false)
     expect(isInsideWorkspace('/tmp/wt-other', '/tmp/wt')).toBe(false)
     expect(isInsideWorkspace('/etc/passwd', '/tmp/wt')).toBe(false)
   })
 
-  it('accepts either spelling when the target is under a symlinked root', () => {
+  it('accepts either spelling when the target is under a symlinked root', async () => {
     const { real, link } = symlinked()
     expect(isInsideWorkspace(join(link, 'a.ts'), real, realpathSync(real))).toBe(true)
     expect(isInsideWorkspace(join(real, 'a.ts'), link, realpathSync(link))).toBe(true)
@@ -124,49 +128,50 @@ describe('isInsideWorkspace', () => {
 })
 
 describe('readPermissionMode', () => {
-  it('returns undefined without a recorded mode', () => {
-    expect(readPermissionMode(exec({ name: 'Edit' }).agent!.session.snapshotEvents())).toBeUndefined()
+  it('returns undefined without a recorded mode', async () => {
+    const execution = await exec({ name: 'Edit' })
+    expect(readPermissionMode(execution.agent!.session.snapshotEvents())).toBeUndefined()
   })
 
-  it('returns the last recorded mode', () => {
-    const execution = exec({ name: 'Edit', mode: 'bypassPermissions' })
+  it('returns the last recorded mode', async () => {
+    const execution = await exec({ name: 'Edit', mode: 'bypassPermissions' })
     expect(readPermissionMode(execution.agent!.session.snapshotEvents())).toBe('bypassPermissions')
   })
 })
 
 describe('boundaryDecision: pass-throughs', () => {
-  it('passes through non-fs tools', () => {
-    expect(boundaryDecision(exec({ name: 'Bash', args: { file_path: '/etc/passwd' }, cwd: '/tmp/wt' }))).toBeUndefined()
+  it('passes through non-fs tools', async () => {
+    expect(boundaryDecision(await exec({ name: 'Bash', args: { file_path: '/etc/passwd' }, cwd: '/tmp/wt' }))).toBeUndefined()
   })
 
-  it('passes through pathless fs calls', () => {
-    expect(boundaryDecision(exec({ name: 'Write', args: {}, cwd: '/tmp/wt' }))).toBeUndefined()
+  it('passes through pathless fs calls', async () => {
+    expect(boundaryDecision(await exec({ name: 'Write', args: {}, cwd: '/tmp/wt' }))).toBeUndefined()
   })
 
-  it('passes through calls without an agent', () => {
-    const execution = exec({ name: 'Write', args: { file_path: '/etc/passwd' }, cwd: '/tmp/wt' })
+  it('passes through calls without an agent', async () => {
+    const execution = await exec({ name: 'Write', args: { file_path: '/etc/passwd' }, cwd: '/tmp/wt' })
     delete (execution as { agent?: unknown }).agent
     expect(boundaryDecision(execution)).toBeUndefined()
   })
 
-  it('passes through when no session cwd is resolvable', () => {
-    expect(boundaryDecision(exec({ name: 'Write', args: { file_path: '/etc/passwd' } }))).toBeUndefined()
+  it('passes through when no session cwd is resolvable', async () => {
+    expect(boundaryDecision(await exec({ name: 'Write', args: { file_path: '/etc/passwd' } }))).toBeUndefined()
   })
 
-  it('passes through in-workspace targets', () => {
-    expect(boundaryDecision(exec({ name: 'Write', args: { file_path: '/tmp/wt/src/a.ts' }, entered: '/tmp/wt' }))).toBeUndefined()
+  it('passes through in-workspace targets', async () => {
+    expect(boundaryDecision(await exec({ name: 'Write', args: { file_path: '/tmp/wt/src/a.ts' }, entered: '/tmp/wt' }))).toBeUndefined()
   })
 
-  it('passes through a symlink-spelled target inside the canonical root', () => {
+  it('passes through a symlink-spelled target inside the canonical root', async () => {
     const { real, link } = symlinked()
     const root = realpathSync(real)
-    expect(boundaryDecision(exec({ name: 'Write', args: { file_path: join(link, 'a.ts') }, entered: root }))).toBeUndefined()
+    expect(boundaryDecision(await exec({ name: 'Write', args: { file_path: join(link, 'a.ts') }, entered: root }))).toBeUndefined()
   })
 })
 
 describe('boundaryDecision: out-of-workspace targets', () => {
-  it('asks with a workspace-referencing reason naming the target and root', () => {
-    const decision = boundaryDecision(exec({ name: 'Write', args: { file_path: '/etc/passwd' }, entered: '/tmp/wt' }))
+  it('asks with a workspace-referencing reason naming the target and root', async () => {
+    const decision = boundaryDecision(await exec({ name: 'Write', args: { file_path: '/etc/passwd' }, entered: '/tmp/wt' }))
     expect(decision).toMatchObject({ kind: 'ask' })
     const reason = (decision as { reason: string }).reason
     expect(reason).toContain('outside session workspace')
@@ -174,30 +179,30 @@ describe('boundaryDecision: out-of-workspace targets', () => {
     expect(reason).toContain('/tmp/wt')
   })
 
-  it('asks for a target outside both the raw and canonical root spellings', () => {
+  it('asks for a target outside both the raw and canonical root spellings', async () => {
     const { real, link } = symlinked()
-    const decision = boundaryDecision(exec({ name: 'Write', args: { file_path: join(link, '..', 'outside.ts') }, entered: realpathSync(real) }))
+    const decision = boundaryDecision(await exec({ name: 'Write', args: { file_path: join(link, '..', 'outside.ts') }, entered: realpathSync(real) }))
     expect(decision?.kind).toBe('ask')
   })
 
-  it('allows under bypassPermissions', () => {
-    const decision = boundaryDecision(exec({ name: 'Write', args: { file_path: '/etc/passwd' }, entered: '/tmp/wt', mode: 'bypassPermissions' }))
+  it('allows under bypassPermissions', async () => {
+    const decision = boundaryDecision(await exec({ name: 'Write', args: { file_path: '/etc/passwd' }, entered: '/tmp/wt', mode: 'bypassPermissions' }))
     expect(decision).toEqual({ kind: 'allow' })
   })
 
-  it('asks under non-bypass permission modes', () => {
-    const decision = boundaryDecision(exec({ name: 'Write', args: { file_path: '/etc/passwd' }, entered: '/tmp/wt', mode: 'default' }))
+  it('asks under non-bypass permission modes', async () => {
+    const decision = boundaryDecision(await exec({ name: 'Write', args: { file_path: '/etc/passwd' }, entered: '/tmp/wt', mode: 'default' }))
     expect((decision as PreToolDecision).kind).toBe('ask')
   })
 
-  it('resolves relative targets against the workspace root', () => {
-    expect(boundaryDecision(exec({ name: 'Edit', args: { file_path: 'src/a.ts' }, entered: '/tmp/wt' }))).toBeUndefined()
-    expect(boundaryDecision(exec({ name: 'Edit', args: { file_path: '../escape' }, entered: '/tmp/wt' }))?.kind).toBe('ask')
+  it('resolves relative targets against the workspace root', async () => {
+    expect(boundaryDecision(await exec({ name: 'Edit', args: { file_path: 'src/a.ts' }, entered: '/tmp/wt' }))).toBeUndefined()
+    expect(boundaryDecision(await exec({ name: 'Edit', args: { file_path: '../escape' }, entered: '/tmp/wt' }))?.kind).toBe('ask')
   })
 
-  it('falls back to the session header cwd when the log has none', () => {
-    expect(boundaryDecision(exec({ name: 'Write', args: { file_path: '/tmp/wt/a' }, cwd: '/tmp/wt' }))).toBeUndefined()
-    expect(boundaryDecision(exec({ name: 'Write', args: { file_path: '/etc/x' }, cwd: '/tmp/wt' }))?.kind).toBe('ask')
+  it('falls back to the session header cwd when the log has none', async () => {
+    expect(boundaryDecision(await exec({ name: 'Write', args: { file_path: '/tmp/wt/a' }, cwd: '/tmp/wt' }))).toBeUndefined()
+    expect(boundaryDecision(await exec({ name: 'Write', args: { file_path: '/etc/x' }, cwd: '/tmp/wt' }))?.kind).toBe('ask')
   })
 })
 
@@ -213,7 +218,7 @@ describe('registerSessionCwdBoundary', () => {
     const emit = (ctx as unknown as {
       waterfall(name: string, exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision>
     }).waterfall
-    const decision = await emit.call(ctx, 'tools/pre-execute', exec({ name: 'Bash', args: {} }), async () => ({ kind: 'allow' }))
+    const decision = await emit.call(ctx, 'tools/pre-execute', await exec({ name: 'Bash', args: {} }), async () => ({ kind: 'allow' }))
     expect(decision).toEqual({ kind: 'allow' })
     expect(order).toEqual(['later'])
   })
@@ -229,7 +234,7 @@ describe('registerSessionCwdBoundary', () => {
     const emit = (ctx as unknown as {
       waterfall(name: string, exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision>
     }).waterfall
-    const decision = await emit.call(ctx, 'tools/pre-execute', exec({ name: 'Write', args: { file_path: '/etc/passwd' }, entered: '/tmp/wt' }), async () => ({ kind: 'allow' }))
+    const decision = await emit.call(ctx, 'tools/pre-execute', await exec({ name: 'Write', args: { file_path: '/etc/passwd' }, entered: '/tmp/wt' }), async () => ({ kind: 'allow' }))
     expect(decision).toMatchObject({ kind: 'ask' })
     expect(reached).toBe(false)
   })

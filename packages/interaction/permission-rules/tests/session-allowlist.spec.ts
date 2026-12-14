@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { KNOWN_SESSION_EVENT_TYPES, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { KNOWN_SESSION_EVENT_TYPES, SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import {
   SESSION_ALLOW_EVENT,
   SessionAllowlist,
@@ -7,8 +10,10 @@ import {
   foldSessionAllows,
 } from '../src/session-allowlist.ts'
 
-function session(id = `allow-${Math.random()}`): Session {
-  return Session.create(SessionId(id))
+async function session(id = `allow-${Math.random()}`): Promise<Session> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  return createUnpublishedSession(ctx, { id: SessionId(id) })
 }
 
 /** The last appended event through the extended face. */
@@ -22,17 +27,17 @@ describe('session-scoped allowlist', () => {
     expect((KNOWN_SESSION_EVENT_TYPES as Set<string>).has(SESSION_ALLOW_EVENT)).toBe(true)
   })
 
-  it('add grants a whole-tool rule scoped to the granting session only', () => {
+  it('add grants a whole-tool rule scoped to the granting session only', async () => {
     const allowlist = new SessionAllowlist()
-    const sess = session()
+    const sess = await session()
     allowlist.add(sess, 'Bash')
     expect(allowlist.matches(String(sess.id), 'Bash', undefined)).toBe(true)
     expect(allowlist.matches('another-session', 'Bash', undefined)).toBe(false)
   })
 
-  it('add appends a permission/session-allow audit event with timestamp and rule', () => {
+  it('add appends a permission/session-allow audit event with timestamp and rule', async () => {
     const allowlist = new SessionAllowlist()
-    const sess = session()
+    const sess = await session()
     const before = Date.now()
     allowlist.add(sess, 'Bash(npm )')
     const event = lastEvent(sess)
@@ -43,35 +48,35 @@ describe('session-scoped allowlist', () => {
     expect((event.data.timestamp as number) >= before).toBe(true)
   })
 
-  it('matches a content rule against the call subject', () => {
+  it('matches a content rule against the call subject', async () => {
     const allowlist = new SessionAllowlist()
-    const sess = session()
+    const sess = await session()
     allowlist.add(sess, 'Bash(npm )')
     expect(allowlist.matches(String(sess.id), 'Bash', 'npm install')).toBe(true)
     expect(allowlist.matches(String(sess.id), 'Bash', 'npmx install')).toBe(false)
     expect(allowlist.matches(String(sess.id), 'Bash', undefined)).toBe(false)
   })
 
-  it('matches a server-wide `mcp__serena` grant against every mcp__serena__* call (D6a)', () => {
+  it('matches a server-wide `mcp__serena` grant against every mcp__serena__* call (D6a)', async () => {
     const allowlist = new SessionAllowlist()
-    const sess = session()
+    const sess = await session()
     allowlist.add(sess, 'mcp__serena')
     expect(allowlist.matches(String(sess.id), 'mcp__serena__find_symbol', undefined)).toBe(true)
     expect(allowlist.matches(String(sess.id), 'mcp__serena', undefined)).toBe(true)
     expect(allowlist.matches(String(sess.id), 'mcp__other__find_symbol', undefined)).toBe(false)
   })
 
-  it('add is idempotent per rule', () => {
+  it('add is idempotent per rule', async () => {
     const allowlist = new SessionAllowlist()
-    const sess = session()
+    const sess = await session()
     allowlist.add(sess, 'Bash')
     allowlist.add(sess, 'Bash')
     expect(allowlist.rulesOf(String(sess.id))).toHaveLength(1)
   })
 
-  it('clear drops the session rules and appends an audited clear record', () => {
+  it('clear drops the session rules and appends an audited clear record', async () => {
     const allowlist = new SessionAllowlist()
-    const sess = session()
+    const sess = await session()
     allowlist.add(sess, 'Bash')
     allowlist.clear(sess)
     expect(allowlist.matches(String(sess.id), 'Bash', undefined)).toBe(false)
@@ -81,15 +86,15 @@ describe('session-scoped allowlist', () => {
     expect(event.data.cleared).toBe(true)
   })
 
-  it('clear on a session with no grants appends nothing', () => {
+  it('clear on a session with no grants appends nothing', async () => {
     const allowlist = new SessionAllowlist()
-    const sess = session()
+    const sess = await session()
     allowlist.clear(sess)
     expect(sess.snapshotEvents()).toHaveLength(0)
   })
 
-  it('foldSessionAllows collects granted rules from a log in order', () => {
-    const sess = session()
+  it('foldSessionAllows collects granted rules from a log in order', async () => {
+    const sess = await session()
     appendSessionAllow(sess, { rule: 'Bash(npm )', scope: 'session', toolName: 'Bash', timestamp: 1 })
     sess.append('turn/start', { turn: 1 })
     appendSessionAllow(sess, { rule: 'edit', scope: 'session', toolName: 'edit', timestamp: 2 })
@@ -99,23 +104,23 @@ describe('session-scoped allowlist', () => {
     expect(rules[1]!.toolName).toBe('edit')
   })
 
-  it('foldSessionAllows treats a cleared record as resetting the set', () => {
-    const sess = session()
+  it('foldSessionAllows treats a cleared record as resetting the set', async () => {
+    const sess = await session()
     appendSessionAllow(sess, { rule: 'Bash', scope: 'session', toolName: 'Bash', timestamp: 1 })
     appendSessionAllow(sess, { scope: 'session', toolName: '*', timestamp: 2, cleared: true })
     appendSessionAllow(sess, { rule: 'read', scope: 'session', toolName: 'read', timestamp: 3 })
     expect(foldSessionAllows(sess.snapshotEvents()).map(rule => rule.toolName)).toEqual(['read'])
   })
 
-  it('foldSessionAllows ignores sandbox-auto records (they carry no rule)', () => {
-    const sess = session()
+  it('foldSessionAllows ignores sandbox-auto records (they carry no rule)', async () => {
+    const sess = await session()
     appendSessionAllow(sess, { scope: 'sandbox-auto', toolName: 'Bash', timestamp: 1 })
     expect(foldSessionAllows(sess.snapshotEvents())).toHaveLength(0)
   })
 
-  it('seed replaces a session rule set; empty seeds clear it', () => {
+  it('seed replaces a session rule set; empty seeds clear it', async () => {
     const allowlist = new SessionAllowlist()
-    const sess = session()
+    const sess = await session()
     allowlist.add(sess, 'Bash')
     const id = String(sess.id)
     allowlist.seed(id, foldSessionAllows([
@@ -126,11 +131,11 @@ describe('session-scoped allowlist', () => {
     expect(allowlist.rulesOf(id)).toHaveLength(0)
   })
 
-  it('never touches the settings namespace (no persistence side effects)', () => {
+  it('never touches the settings namespace (no persistence side effects)', async () => {
     // The allowlist's only I/O is the session log; assert the audit event is
     // the sole artifact an add produces.
     const allowlist = new SessionAllowlist()
-    const sess = session()
+    const sess = await session()
     const before = sess.seq
     allowlist.add(sess, 'Bash')
     expect(sess.snapshotEvents()).toHaveLength(before + 1)

@@ -1,10 +1,10 @@
 # DIVERGENCE.md — @dsh-cc/acp vs upstream @deepseek-ai/dsh-acp
 
 Vendored from `packages/acp/acp` (deepseek-harness, source ref
-`841f76d3c51966375ebed9b25512ebce4ac02079`, `release(dsh): 0.2.3-alpha.3`,
-@deepseek-ai/dsh-acp 0.2.3-alpha.3), **re-vendored in full** for the
-harness-0.2.3-alpha.3 migration (the alpha channel line; design
-`docs/plans/2026-12-03-alpha-harness-adaptation.md` W12C): every source and
+`bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`, `release(dsh): 0.3.0-rc.1`,
+@deepseek-ai/dsh-acp 0.3.0-rc.1), re-vendored for the harness-0.3.0-rc.1
+migration (the next channel line; the alpha-line W12C record this inherits
+remains in the drift map below): every source and
 test file is the upstream file with the deltas below re-applied, and the drift
 gate (`tests/upstream-drift.spec.ts`) compares them line by line against a
 sibling checkout at that ref

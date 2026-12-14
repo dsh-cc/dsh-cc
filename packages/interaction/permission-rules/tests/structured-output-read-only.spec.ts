@@ -10,7 +10,10 @@ import { describe, expect, it } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -105,6 +108,7 @@ class FakeRoutes extends Service {
 async function mount(config: Config = {}) {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -147,8 +151,10 @@ function exec(name: string, args: unknown, agent?: Agent): ToolExecutionInput {
   }
 }
 
-function agentOf(id: string, cwd = '/work'): Agent {
-  const session = Session.create(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
+async function agentOf(id: string, cwd = '/work'): Promise<Agent> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd } })
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }
@@ -188,7 +194,7 @@ describe('pipeline: structured_output in auto mode (design §5.2)', () => {
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { classifier: { enabled: true } } })
     const asked: unknown[] = []
     ctx.on('approval/request', async (req) => { asked.push(req); return 'allowed-once' })
-    const agent = agentOf('so-auto')
+    const agent = await agentOf('so-auto')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('structured_output', WRITES_PAYLOAD, agent))
@@ -207,7 +213,7 @@ describe('pipeline: structured_output in auto mode (design §5.2)', () => {
       asks.push(String((req as { toolName?: string }).toolName ?? ''))
       return 'rejected'
     })
-    const agent = agentOf('so-child')
+    const agent = await agentOf('so-child')
     ctx.permissionRules.setMode(agent, 'auto')
 
     // Control: edit is not read-only → classifier ask → deterministic reject.

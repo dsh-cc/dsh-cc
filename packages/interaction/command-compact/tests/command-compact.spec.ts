@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime, {
@@ -16,7 +17,7 @@ import {
   type CompactionTrigger,
   type ManualCompactAgentContext,
 } from '@deepseek-ai/dsh-compaction'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import * as commandCompact from '@dsh-cc/command-compact'
 import { setCompactHint, takeCompactHint } from '@dsh-cc/compaction-basic'
 
@@ -108,7 +109,9 @@ async function harness(): Promise<Harness> {
   await ctx.plugin(CommandRuntime)
   const compact = new StubCompactionEngine(ctx)
   const plugin = await ctx.plugin(commandCompact)
-  const session = Session.create(SessionId('command-compact'))
+  const dataCtx = new Context()
+  await dataCtx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(dataCtx, { id: SessionId('command-compact') })
   const agent = {
     session,
     status: 'idle',

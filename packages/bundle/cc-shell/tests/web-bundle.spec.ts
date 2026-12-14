@@ -6,6 +6,7 @@ import WebRuntime from '@deepseek-ai/dsh-web'
 import * as ToolWeb from '@deepseek-ai/dsh-tool-web'
 import * as WebFetchHttp from '@deepseek-ai/dsh-web-fetch-http'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { AgentRegistry } from '@deepseek-ai/dsh-agent'
 
@@ -16,6 +17,7 @@ function toolNames(ctx: Context): string[] {
 /** The dsh-web seam + a real HTTP(S) fetch provider, as the cc-shell bundle rows wire it. */
 async function mountWebSeam(): Promise<{ ctx: Context; dispose: () => Promise<void> }> {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

@@ -351,6 +351,15 @@ const DRIFT_ALLOWANCE: Record<
       "import { toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'",
     ],
   },
+  'tests/working-directory-fixture.ts': {
+    why: 'DIVERGENCE.md 7 — package-local fixture copy of the subagent working-directory fixture. The class is module-private here because only mountWorkingDirectoryFixture consumes it; the copied header comment is the vendoring record.',
+    ccOnly: [
+      "class FixtureWorkingDirectory extends Service {",
+    ],
+    upstreamOnly: [
+      "export class FixtureWorkingDirectory extends Service {",
+    ],
+  },
   'tests/bridge.spec.ts': {
     why: 'DIVERGENCE.md 7 — agentInfo assertion + package-local fixture paths',
     ccOnly: [

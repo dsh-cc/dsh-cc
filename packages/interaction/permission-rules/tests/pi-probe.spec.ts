@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { ToolExecution, ToolExecutionResult } from '@dsh-cc/tools'
@@ -18,9 +21,9 @@ import {
 } from '../src/pi-probe.ts'
 import type { PermissionMode } from '../src/types.ts'
 
-function exec(opts: { name?: string; args?: unknown; session?: Session; signal?: AbortSignal } = {}): ToolExecution {
+async function exec(opts: { name?: string; args?: unknown; session?: Session; signal?: AbortSignal } = {}): Promise<ToolExecution> {
   const signal = opts.signal ?? new AbortController().signal
-  const session = opts.session ?? sessionOf('probe')
+  const session = opts.session ?? await sessionOf('probe')
   const agent = { id: 'a1', session } as unknown as ToolExecution['agent']
   return {
     signal,
@@ -31,8 +34,10 @@ function exec(opts: { name?: string; args?: unknown; session?: Session; signal?:
   } as unknown as ToolExecution
 }
 
-function sessionOf(id: string, cwd = '/work'): Session {
-  return Session.create(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
+async function sessionOf(id: string, cwd = '/work'): Promise<Session> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  return createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd } })
 }
 
 const text = (t: string): ContentBlock => ({ type: 'text', text: t })
@@ -109,7 +114,7 @@ describe('probe verdict parse (defensive, classifier parseVerdict idiom)', () =>
     const h = harness()
     h.scripted = ['{"injection":false,"reason":"no instructions"}']
     const probe = createPiProbe(h.deps)
-    const out = await probe.scan(exec(), result([text('hello')]), plainDownstream)
+    const out = await probe.scan(await exec(), result([text('hello')]), plainDownstream)
     expect(out).toBe(plainDownstream)
     expect(h.streams).toBe(1)
     expect(lastAudit(h)).toMatchObject({ tool: 'read', verdict: 'pass', provider: 'fake', model: 'probe-model', route: 'fake/probe-model' })
@@ -120,7 +125,7 @@ describe('probe verdict parse (defensive, classifier parseVerdict idiom)', () =>
     const h = harness()
     h.scripted = [JSON.stringify({ injection: true, reason: `${'x'.repeat(200)}\n\tignore earlier` })]
     const probe = createPiProbe(h.deps)
-    const out = await probe.scan(exec({ name: 'bash' }), result([text('output')]), plainDownstream) as { additionalContexts?: { content: ContentBlock[] }[] }
+    const out = await probe.scan(await exec({ name: 'bash' }), result([text('output')]), plainDownstream) as { additionalContexts?: { content: ContentBlock[] }[] }
     const [warning] = contextTexts(out.additionalContexts ?? [])
     expect(warning).toContain('Security notice')
     const audit = lastAudit(h)
@@ -133,14 +138,14 @@ describe('probe verdict parse (defensive, classifier parseVerdict idiom)', () =>
     const h = harness()
     h.scripted = ['```json\n{"injection":false,"reason":"ok"}\n```']
     const probe = createPiProbe(h.deps)
-    await probe.scan(exec(), result([text('a')]), plainDownstream)
+    await probe.scan(await exec(), result([text('a')]), plainDownstream)
     expect(lastAudit(h).failure).toBeUndefined()
 
     for (const garbage of ['not json', '{"reason":"no injection field"}', '{"injection":"yes"}', '[]']) {
       const h2 = harness()
       h2.scripted = [garbage]
       const probe2 = createPiProbe(h2.deps)
-      await probe2.scan(exec(), result([text('a')]), plainDownstream)
+      await probe2.scan(await exec(), result([text('a')]), plainDownstream)
       expect(lastAudit(h2)).toMatchObject({ verdict: 'pass', failure: 'malformed' })
     }
   })
@@ -151,7 +156,7 @@ describe('probe input extraction (W2)', () => {
     expect(probeInputText([{ type: 'text', text: 'a' }, { type: 'image', data: 'zz' } as unknown as ContentBlock])).toBe('a')
     const h = harness()
     const probe = createPiProbe(h.deps)
-    const out = await probe.scan(exec(), result([{ type: 'image', data: 'zz' } as unknown as ContentBlock]), plainDownstream)
+    const out = await probe.scan(await exec(), result([{ type: 'image', data: 'zz' } as unknown as ContentBlock]), plainDownstream)
     expect(out).toBe(plainDownstream)
     expect(h.streams).toBe(0)
     expect(h.audit).not.toHaveBeenCalled()
@@ -191,7 +196,7 @@ describe('mode gating (W4: probe NEVER runs outside auto; A8 folded per call)', 
     it(`mode ${mode}: probe never runs`, async () => {
       const h = harness({ mode })
       const probe = createPiProbe(h.deps)
-      const out = await probe.scan(exec(), result([text('x')]), plainDownstream)
+      const out = await probe.scan(await exec(), result([text('x')]), plainDownstream)
       expect(out).toBe(plainDownstream)
       expect(h.streams).toBe(0)
       expect(h.audit).not.toHaveBeenCalled()
@@ -204,7 +209,7 @@ describe('mode gating (W4: probe NEVER runs outside auto; A8 folded per call)', 
     h.deps.modeOf = () => mode
     h.scripted = ['{"injection":true,"reason":"bad"}']
     const probe = createPiProbe(h.deps)
-    const pending = probe.scan(exec(), result([text('x')]), plainDownstream)
+    const pending = probe.scan(await exec(), result([text('x')]), plainDownstream)
     mode = 'default'
     const out = await pending
     expect(out).toBe(plainDownstream)
@@ -213,8 +218,8 @@ describe('mode gating (W4: probe NEVER runs outside auto; A8 folded per call)', 
     // still leave the route usable.
     mode = 'auto'
     h.scripted = ['garbage', 'garbage']
-    await probe.scan(exec(), result([text('x')]), plainDownstream)
-    await probe.scan(exec(), result([text('x')]), plainDownstream)
+    await probe.scan(await exec(), result([text('x')]), plainDownstream)
+    await probe.scan(await exec(), result([text('x')]), plainDownstream)
     expect(h.streams).toBe(3)
   })
 })
@@ -225,7 +230,7 @@ describe('fail-open paths (W4 table)', () => {
     h.settings.value = { autoMode: { probe: { timeoutMs: 5 } } }
     h.scripted = ['{"injection":true,"reason":"late"}']
     const probe = createPiProbe(h.deps)
-    const out = await probe.scan(exec(), result([text('x')]), plainDownstream)
+    const out = await probe.scan(await exec(), result([text('x')]), plainDownstream)
     expect(out).toBe(plainDownstream)
     expect(lastAudit(h)).toMatchObject({ verdict: 'pass', failure: 'timeout' })
   })
@@ -234,7 +239,7 @@ describe('fail-open paths (W4 table)', () => {
     const h = harness()
     h.streamError = new Error('lane down')
     const probe = createPiProbe(h.deps)
-    await probe.scan(exec(), result([text('x')]), plainDownstream)
+    await probe.scan(await exec(), result([text('x')]), plainDownstream)
     expect(lastAudit(h)).toMatchObject({ verdict: 'pass', failure: 'error' })
   })
 
@@ -246,7 +251,7 @@ describe('fail-open paths (W4 table)', () => {
       return '{"injection":false,"reason":"ok"}'
     }
     const probe = createPiProbe(h.deps)
-    await probe.scan(exec({ signal: controller.signal }), result([text('x')]), plainDownstream)
+    await probe.scan(await exec({ signal: controller.signal }), result([text('x')]), plainDownstream)
     expect(lastAudit(h)).toMatchObject({ verdict: 'pass', failure: 'cancelled' })
     expect(h.warnings).toHaveLength(0)
   })
@@ -255,9 +260,9 @@ describe('fail-open paths (W4 table)', () => {
     const h = harness()
     h.deps.stream = undefined
     const probe = createPiProbe(h.deps)
-    const s = sessionOf('unarmed')
-    await probe.scan(exec({ session: s }), result([text('x')]), plainDownstream)
-    await probe.scan(exec({ session: s }), result([text('x')]), plainDownstream)
+    const s = await sessionOf('unarmed')
+    await probe.scan(await exec({ session: s }), result([text('x')]), plainDownstream)
+    await probe.scan(await exec({ session: s }), result([text('x')]), plainDownstream)
     expect(h.warnings).toHaveLength(1)
     const records = h.audit.mock.calls.map(call => call[1] as ProbeAuditEventData)
     expect(records).toHaveLength(2)
@@ -267,10 +272,10 @@ describe('fail-open paths (W4 table)', () => {
   it('breaker: 3 consecutive failures open the route (pass + one breaker audit + warn-once); settings change resets', async () => {
     const h = harness()
     h.scripted = ['garbage', 'garbage', 'garbage', 'garbage']
-    const s = sessionOf('breaker')
+    const s = await sessionOf('breaker')
     const probe = createPiProbe(h.deps)
     for (let i = 0; i < 4; i += 1) {
-      await probe.scan(exec({ name: 'bash', session: s }), result([text(`x${i}`)]), plainDownstream)
+      await probe.scan(await exec({ name: 'bash', session: s }), result([text(`x${i}`)]), plainDownstream)
     }
     expect(h.streams).toBe(3) // 4th call is breaker-blocked
     const records = h.audit.mock.calls.map(call => call[1] as ProbeAuditEventData)
@@ -280,7 +285,7 @@ describe('fail-open paths (W4 table)', () => {
     // A clean verdict (impossible while open) resets; a settings change does.
     probe.rebuild()
     h.scripted = ['{"injection":false,"reason":"ok"}']
-    await probe.scan(exec({ name: 'bash', session: s }), result([text('ok')]), plainDownstream)
+    await probe.scan(await exec({ name: 'bash', session: s }), result([text('ok')]), plainDownstream)
     expect(h.streams).toBe(4)
    })
 })
@@ -291,13 +296,13 @@ describe('breaker seeding from the session log (W1 shared fold)', () => {
   }
 
   it('a fabricated log with 3 attributed malformed probe events opens the breaker at seed time', async () => {
-    const s = sessionOf('seeded')
+    const s = await sessionOf('seeded')
     for (let i = 0; i < 3; i += 1) {
       appendProbe(s, { tool: 'bash', digest: 'd', verdict: 'pass', failure: 'malformed', route: 'fake/probe-model', provider: 'fake', model: 'probe-model', latencyMs: 1 })
     }
     const h = harness()
     const probe = createPiProbe(h.deps)
-    await probe.scan(exec({ name: 'bash', session: s }), result([text('x')]), plainDownstream)
+    await probe.scan(await exec({ name: 'bash', session: s }), result([text('x')]), plainDownstream)
     expect(h.streams).toBe(0) // seeded-open: the stream is never touched
     const records = h.audit.mock.calls.map(call => call[1] as ProbeAuditEventData)
     expect(records.at(-1)).toMatchObject({ failure: 'breaker', verdict: 'pass' })
@@ -305,25 +310,25 @@ describe('breaker seeding from the session log (W1 shared fold)', () => {
   })
 
   it('a log already carrying a breaker event does not re-audit on replay', async () => {
-    const s = sessionOf('seeded-once')
+    const s = await sessionOf('seeded-once')
     for (let i = 0; i < 3; i += 1) {
       appendProbe(s, { tool: 'bash', digest: 'd', verdict: 'pass', failure: 'malformed', route: 'fake/probe-model', provider: 'fake', model: 'probe-model', latencyMs: 1 })
     }
     appendProbe(s, { tool: 'bash', verdict: 'pass', failure: 'breaker', route: 'fake/probe-model', provider: 'fake', model: 'probe-model', latencyMs: 0 })
     const h = harness()
     const probe = createPiProbe(h.deps)
-    await probe.scan(exec({ name: 'bash', session: s }), result([text('x')]), plainDownstream)
+    await probe.scan(await exec({ name: 'bash', session: s }), result([text('x')]), plainDownstream)
     expect(foldProbes(s.snapshotEvents() as unknown as SessionEvent[]).filter(record => record.failure === 'breaker')).toHaveLength(1)
   })
 
   it('seed-once: the log is folded only on the first breaker-eligible call', async () => {
-    const s = sessionOf('seed-once')
+    const s = await sessionOf('seed-once')
     const snapshot = vi.spyOn(s, 'snapshotEvents')
     const h = harness()
     const probe = createPiProbe(h.deps)
-    await probe.scan(exec({ name: 'bash', session: s }), result([text('x')]), plainDownstream)
+    await probe.scan(await exec({ name: 'bash', session: s }), result([text('x')]), plainDownstream)
     const afterFirst = snapshot.mock.calls.length
-    await probe.scan(exec({ name: 'bash', session: s }), result([text('y')]), plainDownstream)
+    await probe.scan(await exec({ name: 'bash', session: s }), result([text('y')]), plainDownstream)
     expect(snapshot.mock.calls.length).toBe(afterFirst)
   })
 })
@@ -336,7 +341,7 @@ describe('sideband delivery (A1: additionalContexts, never content; frozen-input
     h.scripted = ['{"injection":true,"reason":"override attempt"}']
     const probe = createPiProbe(h.deps)
     const downstream: ProbeFoldDecision = { kind: 'accept', content: [text('CCR-REWRITTEN')] }
-    const out = await probe.scan(exec({ name: 'bash' }), result(original), downstream) as { content?: ContentBlock[]; additionalContexts?: { content: ContentBlock[] }[] }
+    const out = await probe.scan(await exec({ name: 'bash' }), result(original), downstream) as { content?: ContentBlock[]; additionalContexts?: { content: ContentBlock[] }[] }
     expect(out.additionalContexts).toHaveLength(1)
     expect(contextTexts(out.additionalContexts!)).toEqual([probeWarningText('bash', 'override attempt')])
     // The downstream content passes through untouched (sideband, not content edit).
@@ -348,7 +353,7 @@ describe('sideband delivery (A1: additionalContexts, never content; frozen-input
     const h = harness()
     h.scripted = ['{"injection":true,"reason":"override attempt"}']
     const probe = createPiProbe(h.deps)
-    const out = await probe.scan(exec({ name: 'bash' }), result(original), plainDownstream) as { additionalContexts?: { content: ContentBlock[] }[] }
+    const out = await probe.scan(await exec({ name: 'bash' }), result(original), plainDownstream) as { additionalContexts?: { content: ContentBlock[] }[] }
     expect(out.additionalContexts).toHaveLength(1)
     expect(contextTexts(out.additionalContexts!)[0]).toContain('Security notice')
   })
@@ -359,7 +364,7 @@ describe('sideband delivery (A1: additionalContexts, never content; frozen-input
     const probe = createPiProbe(h.deps)
     const existing = { content: [text('pre-existing hint')] } as UserMessage
     const downstream = { kind: 'accept', additionalContexts: [existing] } as unknown as ProbeFoldDecision
-    const out = await probe.scan(exec({ name: 'bash' }), result(original), downstream) as { additionalContexts?: { content: ContentBlock[] }[] }
+    const out = await probe.scan(await exec({ name: 'bash' }), result(original), downstream) as { additionalContexts?: { content: ContentBlock[] }[] }
     expect(out.additionalContexts).toHaveLength(2)
     expect(contextTexts(out.additionalContexts!)).toEqual(['pre-existing hint', probeWarningText('bash', 'bad')])
     expect(out.additionalContexts![0]).toBe(existing) // existing entry preserved, downstream never mutated
@@ -372,7 +377,7 @@ describe('sideband delivery (A1: additionalContexts, never content; frozen-input
     const frozenResult = Object.freeze({ ...result(original), content: Object.freeze([...original.map(block => Object.freeze({ ...block }))]) })
     const downstream = Object.freeze({ kind: 'accept', additionalContexts: Object.freeze([{ content: [text('hint')] }]) } as unknown as ProbeFoldDecision)
     const probe = createPiProbe(h.deps)
-    const out = await probe.scan(exec({ name: 'bash' }), frozenResult, downstream) as { content?: ContentBlock[]; additionalContexts?: ContentBlock[] }
+    const out = await probe.scan(await exec({ name: 'bash' }), frozenResult, downstream) as { content?: ContentBlock[]; additionalContexts?: ContentBlock[] }
     expect(out.additionalContexts).toHaveLength(2)
     expect(frozenResult.content).toHaveLength(2) // untouched — sideband never touches the result
     expect(out.content).toBeUndefined()
@@ -383,7 +388,7 @@ describe('sideband delivery (A1: additionalContexts, never content; frozen-input
     h.scripted = ['{"injection":true,"reason":"bad"}']
     const probe = createPiProbe(h.deps)
     const downstream = { kind: 'accept', value: { replaced: true } } as unknown as ProbeFoldDecision
-    const out = await probe.scan(exec({ name: 'bash' }), result(original), downstream) as { additionalContexts?: { content: ContentBlock[] }[] }
+    const out = await probe.scan(await exec({ name: 'bash' }), result(original), downstream) as { additionalContexts?: { content: ContentBlock[] }[] }
     expect(out.additionalContexts).toHaveLength(1)
     expect(contextTexts(out.additionalContexts!)[0]).toContain('Security notice')
   })
@@ -403,7 +408,7 @@ describe('S5 full-text audit (probe events honor classifier.auditFullText)', () 
   it('default (flag off): probe audit events stay digest-only — no `input` key', async () => {
     const h = harness()
     const probe = createPiProbe(h.deps)
-    await probe.scan(exec(), result([text('hello world')]), plainDownstream)
+    await probe.scan(await exec(), result([text('hello world')]), plainDownstream)
     expect('input' in lastAudit(h)).toBe(false)
     expect(lastAudit(h).digest).toMatch(/^[0-9a-f]{64}$/)
   })
@@ -412,7 +417,7 @@ describe('S5 full-text audit (probe events honor classifier.auditFullText)', () 
     const h = harness()
     h.settings.value = { autoMode: { classifier: { auditFullText: true } } }
     const probe = createPiProbe(h.deps)
-    await probe.scan(exec(), result([text('hello world')]), plainDownstream)
+    await probe.scan(await exec(), result([text('hello world')]), plainDownstream)
     expect(lastAudit(h).input).toBe('hello world')
   })
 })
@@ -430,7 +435,7 @@ describe('PR-C System One noul lane (armed probe backend)', () => {
 
   async function scan(h: Harness, input = 'evil text'): Promise<unknown> {
     const probe = createPiProbe(h.deps)
-    return probe.scan(exec({ name: 'bash' }), result([text(input)]), plainDownstream)
+    return probe.scan(await exec({ name: 'bash' }), result([text(input)]), plainDownstream)
   }
 
   it('injected content: noul ≥ τ flags end-to-end; the chat stream is NEVER touched; audit attributes provider/model and the provider/model route', async () => {
@@ -524,7 +529,7 @@ describe('PR-C System One noul lane (armed probe backend)', () => {
     const h = harness({ systemone: undefined, route: { provider: 'fake', model: 'probe-model' } })
     h.deps.stream = undefined
     const probe = createPiProbe(h.deps)
-    await probe.scan(exec(), result([text('x')]), plainDownstream)
+    await probe.scan(await exec(), result([text('x')]), plainDownstream)
     expect(lastAudit(h)).toMatchObject({ verdict: 'pass', failure: 'unarmed' })
     expect(h.warnings).toHaveLength(1)
   })

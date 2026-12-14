@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type { ToolExecution } from '@dsh-cc/tools'
 import type { RiskAssessment } from '../src/classifier.ts'
 import type { DecidedCall } from '../src/decide.ts'
@@ -27,8 +30,10 @@ function exec(opts: { name?: string; args?: unknown; session?: Session; signal?:
   } as unknown as ToolExecution
 }
 
-function sessionOf(id: string, cwd = '/work'): Session {
-  return Session.create(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
+async function sessionOf(id: string, cwd = '/work'): Promise<Session> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  return createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd } })
 }
 
 function decided(overrides: Partial<DecidedCall> = {}): DecidedCall {
@@ -182,7 +187,7 @@ describe('enabled-but-unarmable ⇒ disarm + warn ONCE + unarmed audit', () => {
     const h = harness()
     h.route = undefined
     h.settings.value = { autoMode: { classifier: { enabled: true } } }
-    const session = sessionOf('unarmed-1')
+    const session = await sessionOf('unarmed-1')
     const stage = createAutoStage(h.deps)
     const execWithSession = exec({ session })
     const unavailable = { kind: 'ask', reason: expect.stringMatching(/unavailable/i) }
@@ -258,8 +263,8 @@ describe('concurrent maybeEscalate audit attribution', () => {
     // Deferred streams: each call's in-flight promise resolves only when we release it.
     const gates: Array<(value: string) => void> = []
     h.deps.stream = () => new Promise<string>(resolve => { gates.push(resolve) })
-    const sessionA = sessionOf('conc-a')
-    const sessionB = sessionOf('conc-b')
+    const sessionA = await sessionOf('conc-a')
+    const sessionB = await sessionOf('conc-b')
     const eA = exec({ session: sessionA, args: { command: 'cmd-a' } })
     const eB = exec({ session: sessionB, args: { command: 'cmd-b' } })
     const stage = createAutoStage(h.deps)
@@ -283,8 +288,8 @@ describe('concurrent maybeEscalate audit attribution', () => {
 })
 
 describe('permission/classifier audit event (fold/replay round-trip)', () => {
-  it('registers the event type and round-trips appended events through the fold', () => {
-    const session = sessionOf('audit-1')
+  it('registers the event type and round-trips appended events through the fold', async () => {
+    const session = await sessionOf('audit-1')
     appendSessionClassifier(session, {
       tool: 'Bash',
       digest: 'a'.repeat(64),
@@ -314,8 +319,8 @@ describe('permission/classifier audit event (fold/replay round-trip)', () => {
     expect(folded.every(record => record.digest === undefined || /^[0-9a-f]{64}$/.test(record.digest))).toBe(true)
   })
 
-  it('skips foreign event types', () => {
-    const session = sessionOf('audit-2')
+  it('skips foreign event types', async () => {
+    const session = await sessionOf('audit-2')
     session.append('permission/mode', { mode: 'auto' })
     appendSessionClassifier(session, { tool: 'Bash', digest: 'c'.repeat(64), verdict: 'ask', latencyMs: 1, cacheHit: false })
     expect(foldClassifiers(session.snapshotEvents())).toHaveLength(1)
@@ -360,7 +365,7 @@ describe('F2 read-only exemption', () => {
   it('F3 audit-shape pin: the audit record carries no raw input/output fields', async () => {
     const h = harness()
     h.settings.value = { autoMode: { classifier: { enabled: true } } }
-    const session = sessionOf('audit-shape')
+    const session = await sessionOf('audit-shape')
     const stage = createAutoStage(h.deps)
     await stage.maybeEscalate(decided(), exec({ session, args: { command: 'secret-echo-token' } }))
     const calls = (h.deps.audit as ReturnType<typeof vi.fn>).mock.calls as Array<[Session, Record<string, unknown>]>
@@ -401,7 +406,7 @@ describe('F4 per-route failure breaker', () => {
 
   it('3 consecutive mixed failures trip; 4th call: no stream, warn×1, one breaker audit per session', async () => {
     const h = scriptHarness([malformed, error, hang], { Bash: { provider: 'p1', model: 'm1' } })
-    const sessionA = sessionOf('brk-a')
+    const sessionA = await sessionOf('brk-a')
     const stage = createAutoStage(h.deps)
     expect(await stage.maybeEscalate(decided(), exec({ session: sessionA, args: { command: 'c1' } }))).toMatchObject({ kind: 'ask' })
     expect(await stage.maybeEscalate(decided(), exec({ session: sessionA, args: { command: 'c2' } }))).toMatchObject({ kind: 'ask' })
@@ -412,7 +417,7 @@ describe('F4 per-route failure breaker', () => {
     expect(h.streams).toBe(3)
     expect(h.warnings).toHaveLength(1)
     // 5th call in a NEW session: still no stream, still one warn, its own breaker audit.
-    const sessionB = sessionOf('brk-b')
+    const sessionB = await sessionOf('brk-b')
     expect(await stage.maybeEscalate(decided(), exec({ session: sessionB, args: { command: 'c5' } }))).toEqual({ kind: 'ask', reason: expect.stringMatching(/unavailable/i) })
     expect(h.streams).toBe(3)
     expect(h.warnings).toHaveLength(1)
@@ -476,7 +481,7 @@ describe('F4 per-route failure breaker', () => {
   })
   it('rebuild() re-arms: counters, breaker session set, and the warn-once flag all reset', async () => {
     const h = scriptHarness([malformed, malformed, malformed, ok, malformed, malformed, malformed], { Bash: { provider: 'p1', model: 'm1' } })
-    const sessionA = sessionOf('brk-rebuild')
+    const sessionA = await sessionOf('brk-rebuild')
     const stage = createAutoStage(h.deps)
     for (const c of ['c1', 'c2', 'c3']) await stage.maybeEscalate(decided(), exec({ session: sessionA, args: { command: c } }))
     expect(h.warnings).toHaveLength(1)
@@ -594,7 +599,7 @@ describe('R3 restart-durable breaker seeding (session-log)', () => {
 
   it('fresh process + log with 2 attributed trailing failures ⇒ one more failure trips immediately', async () => {
     const h = scriptHarness([malformed], { Bash: { provider: 'p1', model: 'm1' } })
-    const session = sessionOf('seed-trip')
+    const session = await sessionOf('seed-trip')
     seedLog(session, [fail({ provider: 'p1', model: 'm1' }), fail({ provider: 'p1', model: 'm1' })])
     const stage = createAutoStage(h.deps)
     // The third (live) failure itself still returns its verdict; the breaker
@@ -611,7 +616,7 @@ describe('R3 restart-durable breaker seeding (session-log)', () => {
 
   it('log with fail,fail,success ⇒ streak 0: no seeding effect', async () => {
     const h = scriptHarness([malformed], { Bash: { provider: 'p1', model: 'm1' } })
-    const session = sessionOf('seed-reset')
+    const session = await sessionOf('seed-reset')
     seedLog(session, [fail({ provider: 'p1', model: 'm1' }), fail({ provider: 'p1', model: 'm1' }), { provider: 'p1', model: 'm1', verdict: 'allow' }])
     const stage = createAutoStage(h.deps)
     expect(await stage.maybeEscalate(decided(), exec({ session, args: { command: 'one' } }))).toMatchObject({ kind: 'ask' })
@@ -621,7 +626,7 @@ describe('R3 restart-durable breaker seeding (session-log)', () => {
 
   it('unattributed legacy events never seed anything', async () => {
     const h = scriptHarness([malformed], { Bash: { provider: 'p1', model: 'm1' } })
-    const session = sessionOf('seed-legacy')
+    const session = await sessionOf('seed-legacy')
     seedLog(session, [fail(), fail(), fail()])
     const stage = createAutoStage(h.deps)
     expect(await stage.maybeEscalate(decided(), exec({ session, args: { command: 'one' } }))).toMatchObject({ kind: 'ask' })
@@ -635,7 +640,7 @@ describe('R3 restart-durable breaker seeding (session-log)', () => {
     h.deps.resolveRoute = () => ({ backend: 'chat' as const, route: { provider: 'p1', model: 'm1' } })
     const gates: Array<(value: string) => void> = []
     h.deps.stream = () => new Promise<string>(resolve => { gates.push(resolve) })
-    const session = sessionOf('seed-conc')
+    const session = await sessionOf('seed-conc')
     seedLog(session, [fail({ provider: 'p1', model: 'm1' }), fail({ provider: 'p1', model: 'm1' })])
     const stage = createAutoStage(h.deps)
     const pA = stage.maybeEscalate(decided(), exec({ session, args: { command: 'a' } }))
@@ -655,7 +660,7 @@ describe('R3 restart-durable breaker seeding (session-log)', () => {
 
   it("log already holding a 'breaker' event ⇒ open at first call, no second audit", async () => {
     const h = scriptHarness([], { Bash: { provider: 'p1', model: 'm1' } })
-    const session = sessionOf('seed-prejoin')
+    const session = await sessionOf('seed-prejoin')
     seedLog(session, [fail({ provider: 'p1', model: 'm1' }), fail({ provider: 'p1', model: 'm1' }), fail({ provider: 'p1', model: 'm1' }), { provider: 'p1', model: 'm1', failure: 'breaker' }])
     const stage = createAutoStage(h.deps)
     expect(await stage.maybeEscalate(decided(), exec({ session, args: { command: 'one' } }))).toEqual({ kind: 'ask', reason: expect.stringMatching(/unavailable/i) })
@@ -666,7 +671,7 @@ describe('R3 restart-durable breaker seeding (session-log)', () => {
 
   it("seeded-open (log failures, no breaker event) first call audits + notices exactly once", async () => {
     const h = scriptHarness([], { Bash: { provider: 'p1', model: 'm1' } })
-    const session = sessionOf('seed-open')
+    const session = await sessionOf('seed-open')
     seedLog(session, [fail({ provider: 'p1', model: 'm1' }), fail({ provider: 'p1', model: 'm1' }), fail({ provider: 'p1', model: 'm1' })])
     const stage = createAutoStage(h.deps)
     expect(await stage.maybeEscalate(decided(), exec({ session, args: { command: 'one' } }))).toEqual({ kind: 'ask', reason: expect.stringMatching(/unavailable/i) })
@@ -721,7 +726,7 @@ describe('S3 transcript-aware stage (context bundle, stale-mode, secondPass)', (
     const { join } = await import('node:path')
     const cwd = mkdtempSync(join(tmpdir(), 's3-stage-'))
     writeFileSync(join(cwd, 'AGENTS.md'), 'Keep the workspace tidy.')
-    const session = sessionOf('ctx-bundle', cwd)
+    const session = await sessionOf('ctx-bundle', cwd)
     // Human intent message + a read-only tool call (filtered) + a mutating one.
     session.append('user/message', { role: 'user', content: [{ type: 'text', text: 'please clean up the build dir' }], source: { kind: 'user' } } as never, { surfaceOp: 'append' })
     session.append('tool/call', { turn: 1, step: 1, callId: 'c1' as never, name: 'Read', arguments: '{}' })
@@ -738,7 +743,7 @@ describe('S3 transcript-aware stage (context bundle, stale-mode, secondPass)', (
   it('enrichment: a work-discarding command with runCommand injects <context>; no runner ⇒ omitted', async () => {
     const runner = vi.fn(async () => ' M build/out.txt\n')
     const { h, opts } = capturingHarness(['{"verdict":"allow","reason":"ok"}'])
-    const session = sessionOf('ctx-enrich')
+    const session = await sessionOf('ctx-enrich')
     h.deps.runCommand = runner
     const stage = createAutoStage(h.deps)
     await stage.maybeEscalate(decided(), exec({ session, args: { command: 'git reset --hard' } }))
@@ -755,7 +760,7 @@ describe('S3 transcript-aware stage (context bundle, stale-mode, secondPass)', (
 
   it('A8 stale-mode: mode left auto mid-flight ⇒ discarded + audit failure stale-mode, NOT breaker-counted', async () => {
     const { h, opts } = capturingHarness(['{"verdict":"allow","reason":"ok"}'], ['auto', 'default'])
-    const session = sessionOf('stale-1')
+    const session = await sessionOf('stale-1')
     const stage = createAutoStage(h.deps)
     expect(await stage.maybeEscalate(decided(), exec({ session, args: { command: 'c1' } }))).toBeUndefined()
     expect(opts).toHaveLength(1) // the classify ran…
@@ -773,14 +778,14 @@ describe('S3 transcript-aware stage (context bundle, stale-mode, secondPass)', (
   it('A8: same mode re-folded (deployment-default auto, no mode events) ⇒ the verdict applies', async () => {
     const { h, opts } = capturingHarness(['{"verdict":"allow","reason":"ok"}'], ['auto', 'auto'])
     const stage = createAutoStage(h.deps)
-    expect(await stage.maybeEscalate(decided(), exec({ session: sessionOf('stale-ok') }))).toBe('allow')
+    expect(await stage.maybeEscalate(decided(), exec({ session: await sessionOf('stale-ok') }))).toBe('allow')
     expect(opts).toHaveLength(1)
   })
 
   it('D13 secondPass at the stage: settings flag ⇒ one reconsider call, ask→allow flip, audit secondPass:true', async () => {
     const h = harness()
     h.settings.value = { autoMode: { classifier: { enabled: true, secondPass: true } } }
-    const session = sessionOf('sp-flip')
+    const session = await sessionOf('sp-flip')
     const opts: Array<{ system: string; prompt: string }> = []
     h.deps.stream = async (o: { system: string; prompt: string }) => {
       h.streams += 1
@@ -811,7 +816,7 @@ describe('S3 transcript-aware stage (context bundle, stale-mode, secondPass)', (
     h.settings.value = { autoMode: { classifier: { enabled: true } } }
     h.scripted = ['{"verdict":"ask","reason":"unsure"}']
     const stage = createAutoStage(h.deps)
-    expect(await stage.maybeEscalate(decided(), exec({ session: sessionOf('sp-off') }))).toEqual({ kind: 'ask', reason: 'unsure' })
+    expect(await stage.maybeEscalate(decided(), exec({ session: await sessionOf('sp-off') }))).toEqual({ kind: 'ask', reason: 'unsure' })
     expect(h.streams).toBe(1)
     const calls = (h.deps.audit as ReturnType<typeof vi.fn>).mock.calls as Array<[Session, { secondPass?: boolean }]>
     expect(calls[0]![1].secondPass).toBeUndefined()
@@ -823,7 +828,7 @@ describe('S3 transcript-aware stage (context bundle, stale-mode, secondPass)', (
     const dirty = `x\x00y\x1f${'q'.repeat(200)}`
     h.scripted = [JSON.stringify({ verdict: 'ask', reason: dirty })]
     const stage = createAutoStage(h.deps)
-    await stage.maybeEscalate(decided(), exec({ session: sessionOf('reason-cap') }))
+    await stage.maybeEscalate(decided(), exec({ session: await sessionOf('reason-cap') }))
     const calls = (h.deps.audit as ReturnType<typeof vi.fn>).mock.calls as Array<[Session, { reason?: string }]>
     const reason = calls[0]![1].reason ?? ''
     expect(reason.length).toBeLessThanOrEqual(120)
@@ -843,7 +848,7 @@ describe('S5 full-text audit (classifier.auditFullText)', () => {
     const h = harness()
     h.settings.value = { autoMode: { classifier: { enabled: true } } }
     const stage = createAutoStage(h.deps)
-    await stage.maybeEscalate(decided(), exec({ session: sessionOf('s5-off') }))
+    await stage.maybeEscalate(decided(), exec({ session: await sessionOf('s5-off') }))
     const audit = lastAudit(h)
     expect(audit.digest).toMatch(/^[0-9a-f]{64}$/)
     expect('input' in audit).toBe(false)
@@ -853,7 +858,7 @@ describe('S5 full-text audit (classifier.auditFullText)', () => {
     const h = harness()
     h.settings.value = { autoMode: { classifier: { enabled: true, auditFullText: true } } }
     const stage = createAutoStage(h.deps)
-    await stage.maybeEscalate(decided(), exec({ session: sessionOf('s5-on'), args: { command: 'ls -la /work' } }))
+    await stage.maybeEscalate(decided(), exec({ session: await sessionOf('s5-on'), args: { command: 'ls -la /work' } }))
     const audit = lastAudit(h)
     expect(typeof audit.input).toBe('string')
     expect(audit.input).toContain('ls -la /work')
@@ -865,7 +870,7 @@ describe('S5 full-text audit (classifier.auditFullText)', () => {
     const h = harness()
     h.settings.value = { autoMode: { classifier: { enabled: true, auditFullText: true } } }
     const stage = createAutoStage(h.deps)
-    const session = sessionOf('s5-toggle')
+    const session = await sessionOf('s5-toggle')
     await stage.maybeEscalate(decided(), exec({ session }))
     expect(typeof lastAudit(h).input).toBe('string')
     // Flip OFF: next event loses the input — same stage instance, no rebuild() needed.
@@ -929,7 +934,7 @@ describe('auto-stage × System One gauge lane (B2b)', () => {
   it('armed systemone + T1 allow envelope ⇒ allow, no chat stream call, ONE audit event with provider/model + probabilities/confidence', async () => {
     const { h, fetchImpl } = gaugeHarness([structuredClone(T1_ENVELOPE)])
     const stage = createAutoStage(h.deps)
-    const session = sessionOf('g1-allow')
+    const session = await sessionOf('g1-allow')
     expect(await stage.maybeEscalate(decided(), exec({ session }))).toBe('allow')
     expect(h.streams).toBe(0)
     expect(fetchImpl).toHaveBeenCalledTimes(1)
@@ -949,7 +954,7 @@ describe('auto-stage × System One gauge lane (B2b)', () => {
   it('deny answer collapses to ask with the pinned deny-downgrade reason; audit verdict is ask (post-gating)', async () => {
     const { h } = gaugeHarness([envelopeWith('deny', { allow: 0.2, ask: 0.3, deny: 0.5 })])
     const stage = createAutoStage(h.deps)
-    const session = sessionOf('g2-deny')
+    const session = await sessionOf('g2-deny')
     const out = await stage.maybeEscalate(decided(), exec({ session }))
     expect(out).toMatchObject({ kind: 'ask' })
     expect((out as { kind: 'ask'; reason: string }).reason).toContain('deny downgraded: gauge cannot cite an exact hard-deny rule')
@@ -959,7 +964,7 @@ describe('auto-stage × System One gauge lane (B2b)', () => {
   it('truncated usage (input_tokens = window) ⇒ ask with the truncation reason', async () => {
     const { h } = gaugeHarness([envelopeWith('allow', { allow: 0.9, ask: 0.05, deny: 0.05 }, 1024)])
     const stage = createAutoStage(h.deps)
-    const session = sessionOf('g3-truncated')
+    const session = await sessionOf('g3-truncated')
     expect(await stage.maybeEscalate(decided(), exec({ session }))).toEqual({ kind: 'ask', reason: 'state truncated by gateway' })
     expect(lastAudit(h).verdict).toBe('ask')
   })
@@ -972,7 +977,7 @@ describe('auto-stage × System One gauge lane (B2b)', () => {
       text: async () => JSON.stringify({ error: { type: 'invalid_request_error', message: 'bad' } }),
     }))
     const stage = createAutoStage(h.deps)
-    const session = sessionOf('g4-error')
+    const session = await sessionOf('g4-error')
     for (let i = 0; i < 3; i += 1) {
       expect(await stage.maybeEscalate(decided(), exec({ session, args: { command: `cmd-${i}` } }))).toMatchObject({ kind: 'ask' })
       expect(lastAudit(h).failure).toBe('error')
@@ -986,7 +991,7 @@ describe('auto-stage × System One gauge lane (B2b)', () => {
   it('verdict LRU: an identical call is served from the cache (cacheHit, one wire call)', async () => {
     const { h, fetchImpl } = gaugeHarness([structuredClone(T1_ENVELOPE)])
     const stage = createAutoStage(h.deps)
-    const session = sessionOf('g5-cache')
+    const session = await sessionOf('g5-cache')
     expect(await stage.maybeEscalate(decided(), exec({ session }))).toBe('allow')
     expect(await stage.maybeEscalate(decided(), exec({ session }))).toBe('allow')
     expect(fetchImpl).toHaveBeenCalledTimes(1)
@@ -996,7 +1001,7 @@ describe('auto-stage × System One gauge lane (B2b)', () => {
   it('cross-restart attribution: log with 3 provider/model-attributed systemone failures opens the breaker on the first call (no classify)', async () => {
     const { h, fetchImpl } = gaugeHarness([])
     const stage = createAutoStage(h.deps)
-    const session = sessionOf('g6-restart-seed')
+    const session = await sessionOf('g6-restart-seed')
     // The durable log attributes by `${provider}/${model}` (classifier-breaker fold);
     // the breaker key must match or a restored streak never seeds.
     for (let i = 0; i < 3; i += 1) {
@@ -1020,7 +1025,7 @@ describe('auto-stage × System One gauge lane (B2b)', () => {
   it('legacy unattributed (route-only) events never seed the systemone breaker', async () => {
     const { h, fetchImpl } = gaugeHarness([structuredClone(T1_ENVELOPE)])
     const stage = createAutoStage(h.deps)
-    const session = sessionOf('g7-legacy-key')
+    const session = await sessionOf('g7-legacy-key')
     for (let i = 0; i < 3; i += 1) {
       appendSessionClassifier(session, {
         tool: 'Bash',

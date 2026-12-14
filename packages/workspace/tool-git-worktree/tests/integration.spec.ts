@@ -22,6 +22,7 @@ import { clearActiveWorktreeSession } from '../src/worktree.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 
 // Hook-environment hermeticity. Under a git hook (or any process inheriting
 // one), git exports repo-pinning vars — GIT_INDEX_FILE relative to the
@@ -51,6 +52,7 @@ function fixtureRepo(): string {
 
 async function harness(repo: string) {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

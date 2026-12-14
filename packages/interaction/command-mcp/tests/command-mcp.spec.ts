@@ -5,7 +5,10 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -52,12 +55,13 @@ const PATH_ENV_KEYS = ['HOME', 'DSH_HOME', 'CLAUDE_CONFIG_DIR']
 async function harness(seam?: { entries(): McpConnectionEntry[]; disconnect(name: string): Promise<void>; reconnect(name: string): Promise<void> }) {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(CommandRuntime)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(commandMcp)
   if (seam) ctx.provide('mcpConnections', seam)
-  const session = ctx.sessions.create(SessionId(`command-mcp-human-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`command-mcp-human-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},

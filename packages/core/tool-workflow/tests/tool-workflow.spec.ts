@@ -10,6 +10,7 @@
  * live in `idle-wake.spec.ts` (harness `agent-loop-testkit`, real AgentLoop).
  */
 
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -90,6 +91,7 @@ function fakeAgent(append: ReturnType<typeof vi.fn>, options: { status?: 'idle' 
 
 async function setup(cwd?: string) {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntimeCC)
