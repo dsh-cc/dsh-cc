@@ -34,10 +34,10 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "link:../../../../deepseek-harness/vendor/cordis",
-    "@deepseek-ai/dsh-agent-loop-testkit": "link:../../../../../../../deepseek-harness/packages/test-support/agent-loop-testkit",
+    "@deepseek-ai/dsh-agent-loop-testkit": "link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit",
     "@deepseek-ai/dsh-llm": "link:../../../../deepseek-harness/packages/llm/llm",
     "@deepseek-ai/dsh-session": "link:../../../../deepseek-harness/packages/core/session",
-    "@deepseek-ai/dsh-session-store": "link:../../../../../../../deepseek-harness/packages/core/session-store",
+    "@deepseek-ai/dsh-session-store": "link:../../../../deepseek-harness/packages/core/session-store",
     "@deepseek-ai/dsh-session-title": "link:../../../../deepseek-harness/packages/session/session-title",
     "@deepseek-ai/dsh-session-title-llm": "link:../../../../deepseek-harness/packages/session/session-title-llm",
     "@deepseek-ai/schemastery": "link:../../../../deepseek-harness/vendor/schemastery",

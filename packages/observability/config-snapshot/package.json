@@ -1,6 +1,6 @@
 {
   "name": "@dsh-cc/config-snapshot",
-  "description": "Session config snapshot sidecar ledger — per-Session-construction attribution substrate",
+  "description": "Session config snapshot sidecar ledger \u2014 per-Session-construction attribution substrate",
   "version": "0.9.6",
   "repository": {
     "type": "git",
