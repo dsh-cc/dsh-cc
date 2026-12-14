@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
@@ -392,7 +393,8 @@ describe('MemorySection (assemble waterfall readiness)', () => {
 
   async function setupReal(readSettings?: () => MemorySectionSettings | undefined) {
     const ctx = new Context()
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(FakeMemoryFs)
     const fs = ctx.fs as unknown as FakeMemoryFs

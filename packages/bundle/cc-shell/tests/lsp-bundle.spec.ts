@@ -1,4 +1,5 @@
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it } from 'vitest'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -50,7 +51,8 @@ function stubProvider(
  */
 async function mountLsp(): Promise<{ ctx: Context; dispose: () => Promise<void> }> {
   const ctx = new Context()
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   // Upstream rc.5's tool-lsp injects `workingDirectory`; without the service the
   // tool never registers. A structural stub keeps this suite focused on the LSP
@@ -144,7 +146,8 @@ describe('cc-shell bundle — LSP rows (dsh-lsp + dsh-lsp-stdio + dsh-tool-lsp)'
 
   it('unregisters the lsp tool when its plugin fiber is disposed', async () => {
     const ctx = new Context()
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     ctx.provide('workingDirectory', {
       get: () => null,

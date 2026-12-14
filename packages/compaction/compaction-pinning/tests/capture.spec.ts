@@ -73,7 +73,7 @@ async function liveRig(overrides: Partial<Plugin.CompactionPinningSettings> = {}
   const settings = rigSettings(overrides)
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('ok')]))
   // Subscribe BEFORE agent creation: session events dispatch to the session's
   // captured emit scope, so late subscribers see nothing.
@@ -187,7 +187,7 @@ describe('capture from real published user/message events', () => {
   it('wiring: mounted with NO settings seams, the documented defaults capture (no settings file → capture runs)', async () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('ok')]))
     // Production wiring: namespace reader when the host has a settings provider,
     // documented defaults otherwise — never a per-key literal (§Settings).

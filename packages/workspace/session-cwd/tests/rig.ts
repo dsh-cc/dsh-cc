@@ -14,6 +14,7 @@ import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session/types'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 
 /** The subset of `systemPrompt` the workingDirectory service touches. */
@@ -48,7 +49,8 @@ export interface ServiceRig {
  */
 export async function serviceRig(options: { defaultDirectory?: string } = {}): Promise<ServiceRig> {
   const ctx = new Context()
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
   ctx.provide('systemPrompt', new StubSystemPrompt(new Context()) as never)
   await ctx.plugin(WorkingDirectory, { defaultDirectory: options.defaultDirectory ?? process.cwd() })

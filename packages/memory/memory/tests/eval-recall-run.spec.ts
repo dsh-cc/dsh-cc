@@ -68,7 +68,7 @@ async function bootStack(): Promise<{ ctx: Context; parent: Agent }> {
   const ctx = new Context()
   await Testkit.mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await ctx.plugin(JsonlPersistence, { root: mkdtempSync(join(tmpdir(), 'dsh-recall-eval-')) })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(Spawn, { providerName: 'spawn' })
   const provider = process.env.DSH_RECALL_EVAL_PROVIDER

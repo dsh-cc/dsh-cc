@@ -14,7 +14,9 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Agent, Session } from '@deepseek-ai/dsh-session'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import * as commandExport from '../src/index.ts'
@@ -48,7 +50,8 @@ async function harness(settings?: Record<string, unknown>): Promise<{
   await ctx.plugin(SessionStore)
   await ctx.plugin(LocalFileSystem)
   await ctx.plugin(CommandRuntime)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(commandExport, { defaultDir: tempDir })
   const session = ctx.sessions.create(SessionId(`export-secrets-${Math.random()}`))

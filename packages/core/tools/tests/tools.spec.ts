@@ -5,7 +5,9 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import ApprovalService, { type ApprovalOutcome, type ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { executeToolInvocation } from './executor-fixture.ts'
 import { ToolExecutionPipeline } from '../src/pipeline.ts'
@@ -16,7 +18,8 @@ const testToolSignal = new AbortController().signal
 
 async function setup() {
   const ctx = new Context()
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   ctx.tools.setExecutor(new CcToolExecutor(ctx, { mode: 'native' }))
@@ -780,7 +783,8 @@ describe('ToolRuntime', () => {
       await ctx.plugin(SessionStore)
       // ApprovalService injects `sessionProjections`; without it the plugin does
       // not activate and every ask degrades to the no-seam deny.
-      if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+            if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+            if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
       ctx.tools.setExecutor(new CcToolExecutor(ctx, { mode: 'native' }))

@@ -44,7 +44,7 @@ function hookScript(d: string, decision: 'allow' | 'deny' | 'ask' | 'none'): str
 async function harness(configPath: string, adapter: MockAdapter, withApproval: boolean, beforeHooks?: (ctx: Context) => void): Promise<Context> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(LocalSubprocessRuntime)
   if (withApproval) await ctx.plugin(ApprovalService)
   beforeHooks?.(ctx)

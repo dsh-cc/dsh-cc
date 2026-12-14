@@ -69,7 +69,7 @@ async function setup(options: { script?: Script; sanitizer?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'dsh-moa-sanitizer-'))
   roots.push(root)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const adapter = new MockAdapter(options.script ?? [toolCallResponse('c1', 'nonexistent_probe_tool', {}), textResponse('done')], REASONING)
   ctx.llm.registerAdapter(['mock'], adapter)
   const agent = await ctx.agentLoop.create(SessionId('moa-sanitizer'), { provider: 'mock', model: 'mock' })

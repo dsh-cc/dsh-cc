@@ -7,7 +7,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@dsh-cc/tools'
 import PermissionRules, { PERMISSION_SETTINGS_NAMESPACE } from '@dsh-cc/permission-rules'
@@ -73,7 +74,8 @@ async function mount(provider: unknown): Promise<Context> {
   const ctx = new Context()
   ctx.provide('settings', provider)
   await ctx.plugin(SessionStore)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -107,7 +109,8 @@ describe('permission-rules duplicate settings-section tolerance', () => {
   it('absent settings leaves only the Config rules in force (inject contract)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that

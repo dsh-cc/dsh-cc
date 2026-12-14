@@ -71,7 +71,7 @@ function seedProgress(session: Agent['session']): void {
 async function liveRig(): Promise<{ ctx: Context; agent: Agent; events: SessionEvent[] }> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('ok')]))
   // Collect the recorded log BEFORE agent creation (emit scope is captured per session).
   const events: SessionEvent[] = []

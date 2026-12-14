@@ -83,7 +83,7 @@ async function setup(
   // The subagent runtime's cold-resume delivery resolves sessions through
   // the session-query engine.
   await ctx.plugin(SessionQuery)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(ControlTools)

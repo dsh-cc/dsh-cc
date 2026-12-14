@@ -79,7 +79,7 @@ async function build(
 ): Promise<Built> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(LocalSubprocessRuntime)
   void new TokenMeter(ctx)
   const compact = new StubCompactionEngine(ctx)
