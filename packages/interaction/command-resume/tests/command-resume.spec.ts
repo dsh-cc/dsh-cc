@@ -11,17 +11,16 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as commandResume from '@dsh-cc/command-resume'
 import {
 
-/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
-async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
-  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
-  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
-}
-
   formatResumeIndex,
   formatSessionLine,
   isEphemeralOneShotSession,
   type SessionLine,
 } from '@dsh-cc/command-resume/resume'
+
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
 
 const LINES: readonly SessionLine[] = [
   {

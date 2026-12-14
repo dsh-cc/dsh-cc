@@ -22,7 +22,7 @@ async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string })
 
 const savedHome = process.env.DSH_HOME
 
-async function await makeAgent(ctx: Context): Agent {
+async function makeAgent(ctx: Context): Agent {
   const session = await liveSession(ctx, SessionId(`doctor-json-${Math.random()}`))
   return {
     id: session.id,

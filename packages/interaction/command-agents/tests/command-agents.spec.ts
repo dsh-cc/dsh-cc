@@ -246,7 +246,7 @@ describe('denyCodeOf', () => {
 
 // --- plugin wiring ----------------------------------------------------------
 
-async function await makeFakeAgent(ctx: Context, sessionId: string, status: 'idle' | 'running' = 'idle'): Agent {
+async function makeFakeAgent(ctx: Context, sessionId: string, status: 'idle' | 'running' = 'idle'): Agent {
   const session = await liveSession(ctx, SessionId(sessionId))
   return {
     id: sessionId,

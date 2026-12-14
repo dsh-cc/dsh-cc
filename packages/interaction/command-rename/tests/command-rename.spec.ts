@@ -124,7 +124,7 @@ describe('/rename human command', () => {
       })
       await ctx.plugin(commandRename)
       const cwd = join(sidecarHome.root, 'workspace')
-      const session = await liveSession(ctx, SessionId('command-rename-sidecar'), { meta: { cwd } })
+      const session = await liveSession(ctx, SessionId('command-rename-sidecar'), { cwd })
       const agent: Agent = {
         id: session.id,
         options: {},

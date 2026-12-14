@@ -2103,8 +2103,14 @@ describe('ToolRuntime', () => {
       if (!threw) { threw = true; throw new Error('boom change listener') }
     })
 
-    // The throwing emit must roll the entry back, not leak it.
-    expect(() => ctx.tools.register(echoTool)).toThrow('boom change listener')
+    // The throwing emit must roll the entry back, not leak it. Harness 0.3.0:
+    // cordis wraps listener failures in an AggregateError whose errors carry
+    // the original message.
+    let thrown: unknown
+    try { ctx.tools.register(echoTool) } catch (error) { thrown = error }
+    expect(thrown).toBeInstanceOf(AggregateError)
+    expect((thrown as AggregateError).errors[0]).toBeInstanceOf(Error)
+    expect(String((thrown as AggregateError).errors[0])).toContain('boom change listener')
     expect(ctx.tools.get('echo')).toBeUndefined() // rolled back, not leaked
     expect(ctx.tools.schemas()).toHaveLength(0)
 

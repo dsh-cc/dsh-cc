@@ -26,7 +26,7 @@ const OWN_VERSION: string = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 ).version
 
-async function await makeAgent(ctx: Context): Promise<Agent> {
+async function makeAgent(ctx: Context): Promise<Agent> {
   const session = await liveSession(ctx, SessionId(`command-version-${Math.random()}`))
   const agent: Agent = {
     id: session.id,

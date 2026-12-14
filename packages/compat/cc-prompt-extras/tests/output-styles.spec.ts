@@ -45,7 +45,7 @@ class MemorySettings extends SettingsProvider {
 }
 
 /** Build a live idle agent accepted by command dispatch and session append. */
-async function await stubAgent(ctx: Context, id: string): { agent: Agent; session: Session } {
+async function stubAgent(ctx: Context, id: string): { agent: Agent; session: Session } {
   const session = await liveSession(ctx, SessionId(id))
   // Plain-object fake: upstream no longer exports an `Inbox` constructor.
   const nextStep: unknown[] = []

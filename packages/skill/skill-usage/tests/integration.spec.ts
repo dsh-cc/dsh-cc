@@ -58,7 +58,7 @@ async function setup(): Promise<{ home: string; agent: Agent; adapter: MockAdapt
   // Real JSONL persistence: the reopen tripwire (§3.6) is only meaningful
   // against the storage layer that hard-refuses unknown event types.
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   // dshHomePath seam: a real boot provides it; tests point it at a temp home.
   ;(ctx as unknown as { dshHomePath: (...segments: string[]) => string }).dshHomePath =
     (...segments: string[]) => join(home, ...segments)
@@ -130,7 +130,7 @@ describe('cc-skill-usage integration (real loop + real JsonlSessionPersistence)'
     await mountAgentLoopTestDependencies(reopenCtx)
     await reopenCtx.plugin(WorkingDirectory)
     await reopenCtx.plugin(JsonlSessionPersistence, { root })
-    await reopenCtx.plugin(AgentLoop, { agents: [] })
+    await reopenCtx.plugin(AgentLoop, {})
     const reopened = await reopenCtx.agentLoop.create(SessionId('skill-usage-int'), { provider: 'mock', model: 'mock' })
     const eventTypes = [...reopened.session.snapshotEvents()].map((event) => event.type)
     expect(eventTypes.filter((type) => type.startsWith('skill-usage/'))).toEqual([])

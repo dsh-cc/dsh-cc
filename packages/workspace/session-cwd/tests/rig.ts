@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { detachedSession } from '@dsh-cc/agent-loop-mock'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session/types'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -60,10 +60,12 @@ export async function serviceRig(options: { defaultDirectory?: string } = {}): P
   return {
     ctx,
     service,
-    session: cwd => {
+    session: async cwd => {
       const id = SessionId(`rig-${++counter}`)
       const header = { version: 4, id, createdAt: Date.now(), isSeeded: false, ...(cwd === undefined ? {} : { cwd }) }
-      return detachedSession(id, [], header as never)
+      // Bind the RIG's sessionData service: the workingDirectory state cells
+      // the resolution reads live in that service's registry (harness 0.3.0).
+      return await createDetachedSession(ctx, { id, header: header as never })
     },
     agent: (session, agentCtx = ctx) => ({ session, ctx: agentCtx, inject() {} }) as unknown as Agent,
   }

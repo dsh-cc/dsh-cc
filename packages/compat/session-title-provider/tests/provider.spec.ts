@@ -120,7 +120,7 @@ describe('@dsh-cc/session-title-provider', () => {
       },
     })
     ctx.llm.registerAdapter(['haiku-p'], adapter)
-    const result = await registrations[0]!.generate(request(ctx))
+    const result = await registrations[0]!.generate(await request(ctx))
     expect(adapter.requests[0]).toMatchObject({
       provider: 'haiku-p',
       model: 'haiku-m',
@@ -140,7 +140,7 @@ describe('@dsh-cc/session-title-provider', () => {
       },
     })
     ctx.llm.registerAdapter(['haiku-p'], adapter)
-    const result = await registrations[0]!.generate(request(ctx))
+    const result = await registrations[0]!.generate(await request(ctx))
     expect(adapter.requests[0]).toMatchObject({ provider: 'haiku-p', model: 'haiku-m' })
     expect(result.model).toEqual({ provider: 'haiku-p', model: 'haiku-m' })
     expect(register).not.toHaveBeenCalled()
@@ -153,7 +153,7 @@ describe('@dsh-cc/session-title-provider', () => {
       },
     })
     ctx.llm.registerAdapter(['current-route'], adapter)
-    const result = await registrations[0]!.generate(request(ctx))
+    const result = await registrations[0]!.generate(await request(ctx))
     expect(adapter.requests[0]).toMatchObject({
       provider: 'current-route',
       model: 'haiku-m',
@@ -165,7 +165,7 @@ describe('@dsh-cc/session-title-provider', () => {
   it('inherits the logged main route when no cheap lane is configured', async () => {
     const { ctx, adapter, registrations } = await harness()
     ctx.llm.registerAdapter(['current-route'], adapter)
-    const result = await registrations[0]!.generate(request(ctx))
+    const result = await registrations[0]!.generate(await request(ctx))
     expect(adapter.requests[0]).toMatchObject({
       provider: 'current-route',
       model: 'current-model',
@@ -182,7 +182,7 @@ describe('@dsh-cc/session-title-provider', () => {
       config: { ...CONFIG, provider: 'explicit-route', model: 'explicit-model' },
     })
     ctx.llm.registerAdapter(['explicit-route'], adapter)
-    const result = await registrations[0]!.generate(request(ctx))
+    const result = await registrations[0]!.generate(await request(ctx))
     expect(adapter.requests[0]).toMatchObject({
       provider: 'explicit-route',
       model: 'explicit-model',
@@ -207,7 +207,7 @@ describe('@dsh-cc/session-title-provider', () => {
       })
       ctx.llm.registerAdapter(['haiku-p'], adapter)
       const cwd = join(sidecarHome.root, 'workspace')
-      const session = await liveSession(ctx, SessionId('sidecar-title-call'), { meta: { cwd } })
+      const session = await liveSession(ctx, SessionId('sidecar-title-call'), { cwd })
       session.append('turn/start', { turn: 1 })
       const first = session.append('user/message', createUserMessage({
         content: [{ type: 'text', text: 'first prompt' }],

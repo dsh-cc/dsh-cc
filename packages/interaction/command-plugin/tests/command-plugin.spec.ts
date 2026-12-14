@@ -11,17 +11,16 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as commandPlugin from '@dsh-cc/command-plugin'
 import {
 
-/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
-async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
-  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
-  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
-}
-
   formatPluginList,
   formatReloadSummary,
   type CcPluginSummary,
   type CcComponentResult,
 } from '@dsh-cc/command-plugin/plugin'
+
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
 
 describe('@dsh-cc/command-plugin registration', () => {
   it('registers two global commands with Loader-safe exports and disposes them', async () => {

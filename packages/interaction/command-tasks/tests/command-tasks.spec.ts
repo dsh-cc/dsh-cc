@@ -11,17 +11,16 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as commandTasks from '@dsh-cc/command-tasks'
 import {
 
-/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
-async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
-  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
-  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
-}
-
   formatAgentsFooter,
   formatJobs,
   formatJobLine,
   type JobLine,
 } from '@dsh-cc/command-tasks/tasks'
+
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
 
 const ROWS: readonly JobLine[] = [
   { id: 'bash-1', kind: 'bash', status: 'running', startedAt: 1_700_000_000_000, label: 'npm test' },

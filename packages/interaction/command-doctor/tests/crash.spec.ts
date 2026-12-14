@@ -18,7 +18,7 @@ async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string })
 }
 
 
-async function await makeAgent(ctx: Context): Agent {
+async function makeAgent(ctx: Context): Agent {
   const session = await liveSession(ctx, SessionId(`doctor-crash-${Math.random()}`))
   return {
     id: session.id,
