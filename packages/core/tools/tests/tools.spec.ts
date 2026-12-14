@@ -5,7 +5,9 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import ApprovalService, { type ApprovalOutcome, type ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { executeToolInvocation } from './executor-fixture.ts'
 import { ToolExecutionPipeline } from '../src/pipeline.ts'
@@ -16,6 +18,7 @@ const testToolSignal = new AbortController().signal
 
 async function setup() {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -769,7 +772,7 @@ describe('ToolRuntime', () => {
      * precondition.
      */
     function fakeAgent(): Agent {
-      const session = Session.create(SessionId('approval-fake-agent'))
+      const session = Session.fromData(await ctx.sessionData.create(buildSessionHeader(SessionId("approval-fake-agent")), {}), { mode: "create" })
       session.append('turn/start', { turn: 1 })
       return { session } as unknown as Agent
     }
@@ -780,7 +783,8 @@ describe('ToolRuntime', () => {
       await ctx.plugin(SessionStore)
       // ApprovalService injects `sessionProjections`; without it the plugin does
       // not activate and every ask degrades to the no-seam deny.
-      if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+      if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
       ctx.tools.setExecutor(new CcToolExecutor(ctx, { mode: 'native' }))
