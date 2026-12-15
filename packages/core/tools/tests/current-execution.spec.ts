@@ -125,13 +125,13 @@ describe('currentToolExecution', () => {
     ctx.tools.register(tool('inner', async () => { inner = currentToolExecution(); return null }))
     ctx.tools.register(tool('outer', async () => {
       outer = currentToolExecution()
-      expect((await executeToolInvocation(ctx, { ...input('inner'), parent: outer!.token })).isError).toBe(false)
+      expect((await executeToolInvocation(ctx, { ...input('inner'), parent: { token: outer!.token, host: outer!.host } })).isError).toBe(false)
       expect(currentToolExecution()).toBe(outer)
       return null
     }))
     expect((await executeToolInvocation(ctx, input('outer'))).isError).toBe(false)
     expect(inner!.token).not.toBe(outer!.token)
-    expect(inner!.parent).toBe(outer!.token)
+    expect(inner!.parent).toEqual({ token: outer!.token, host: outer!.host })
     expect(currentToolExecution()).toBeUndefined()
   })
 

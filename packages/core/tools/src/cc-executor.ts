@@ -30,6 +30,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { ContentBlock, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
@@ -42,7 +43,7 @@ import type {
   ToolBatchInput, ToolBatchResult, ToolExecutor, ToolModelInput, ToolPromptSection,
 } from './executor.ts'
 import type { ToolsService } from './index.ts'
-import { ToolExecutionPipeline, executeToolBatch, toolErrorMessage } from './pipeline.ts'
+import { ToolExecutionPipeline, executeToolBatch } from './pipeline.ts'
 import { hasSdkRenderer, renderSdkSection, stripSchemaAnnotations, type ToolSdkSchema } from './ptc-renderers.ts'
 import { defineTool, parameterSchemaSpecToJsonSchema, projectToolSchema } from './schema.ts'
 import { CODE_DISPATCH_EVENT, CODE_DISPATCH_START_EVENT } from './types.ts'
@@ -356,7 +357,7 @@ export function createRunCodeTool(
         () => Promise.resolve(dispatch.content),
       )
     } catch (error: unknown) {
-      logger.warn(`tools: code-dispatch-log listener failed for ${dispatch.name}: ${toolErrorMessage(error)}; logging the original settled content`)
+      logger.warn(`tools: code-dispatch-log listener failed for ${dispatch.name}: ${errorMessage(error)}; logging the original settled content`)
       return dispatch.content
     }
   }
@@ -560,7 +561,7 @@ export function createRunCodeTool(
           arguments: normalized.dispatched,
           ...exec.agent ? { agent: exec.agent } : {},
           ...exec.toolSet !== undefined ? { toolSet: exec.toolSet } : {},
-          parent: exec.token,
+          parent: { token: exec.token, host: exec.host },
           signal: runController.signal,
         }
         type DispatchOutcome = { isError: true; message: string } | { isError: false; value: JsonValue }

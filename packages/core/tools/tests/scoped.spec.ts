@@ -7,7 +7,7 @@ import type { Scope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@dsh-cc/tools'
 import { executeToolInvocation } from './executor-fixture.ts'
-import type { PreToolDecision, ToolDefinition, ToolExecution, ToolExecutionInput, ToolExecutionToken } from '@dsh-cc/tools'
+import type { PreToolDecision, ToolCallParent, ToolDefinition, ToolExecution, ToolExecutionInput, ToolExecutionToken } from '@dsh-cc/tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -473,7 +473,7 @@ describe('scoped execution dispatch', () => {
     scope.ctx.on('tools/result', (exec, result) => {
       scopedObserved += 1
       expect(exec.arguments).toBeUndefined()
-      expect(exec.parent).toBe(parent)
+      expect(exec.parent).toEqual({ token: parent, host: undefined })
       expect(exec.signal).toBe(signal)
       expect(Object.isFrozen(exec)).toBe(true)
       expect(result.isError).toBe(true)
@@ -486,7 +486,7 @@ describe('scoped execution dispatch', () => {
       name: 't',
       arguments: callerArguments,
       agent: key,
-      parent,
+      parent: { token: parent, host: undefined },
       signal,
     })
     const subjectlessResult = await executeToolInvocation(ctx, {
@@ -510,7 +510,7 @@ describe('scoped execution dispatch', () => {
 
   it('reads a stateful parent accessor once before policy, dispatch, and result observation', async () => {
     const ctx = await mount()
-    const observed: (ToolExecutionToken | undefined)[] = []
+    const observed: (ToolCallParent | undefined)[] = []
     ctx.tools.register({
       ...tool('t'),
       execute: (_args, exec) => {
@@ -527,14 +527,14 @@ describe('scoped execution dispatch', () => {
       return next()
     })
     ctx.on('tools/result', (exec) => { observed.push(exec.parent) })
-    const forged = { fake: true } as unknown as ToolExecutionToken
+    const forged = { fake: true } as unknown as ToolCallParent
     let parentReads = 0
     const input = {
       callId: ToolCallId('stateful-parent'),
       name: 't',
       arguments: {},
       signal: testToolSignal,
-      get parent(): ToolExecutionToken | undefined {
+      get parent(): ToolCallParent | undefined {
         parentReads += 1
         return parentReads === 1 ? undefined : forged
       },
@@ -562,14 +562,14 @@ describe('scoped execution dispatch', () => {
     stopCapture()
     const acceptedSignal = new AbortController().signal
     const driftSignal = new AbortController().signal
-    const forged = { fake: true } as unknown as ToolExecutionToken
+    const forged = { fake: true } as unknown as ToolCallParent
     const reads = { callId: 0, name: 0, arguments: 0, agent: 0, parent: 0, signal: 0 }
     const input = {
       get callId() { reads.callId += 1; return ToolCallId('unstable-error') },
       get name() { reads.name += 1; return 't' },
       get arguments(): unknown { reads.arguments += 1; return { invalid: () => undefined } },
       get agent() { reads.agent += 1; return reads.agent === 1 ? key : driftAgent },
-      get parent() { reads.parent += 1; return reads.parent <= 2 ? parent : forged },
+      get parent() { reads.parent += 1; return reads.parent <= 2 ? { token: parent, host: undefined } : forged },
       get signal() { reads.signal += 1; return reads.signal === 1 ? acceptedSignal : driftSignal },
     } as ToolExecutionInput
     let observed: Readonly<ToolExecution> | undefined
@@ -586,7 +586,7 @@ describe('scoped execution dispatch', () => {
       callId: ToolCallId('unstable-error'),
       name: 't',
       agent: key,
-      parent,
+      parent: { token: parent, host: undefined },
       signal: acceptedSignal,
     })
     expect(Object.isFrozen(observed)).toBe(true)
@@ -705,7 +705,13 @@ describe('scoped execution dispatch', () => {
       seen.push(result.isError)
     })
     ctx.on('tools/result', () => {
-      throw { toString: () => { throw new Error('coercion trap') } }
+      // upstream's shared errorMessage JSON-renders a plain hostile object;
+      // a trapping Proxy keeps the <unprintable thrown value> coverage.
+      throw new Proxy({}, {
+        getPrototypeOf: () => { throw new Error('prototype trap') },
+        has: () => { throw new Error('has trap') },
+        get: () => { throw new Error('get trap') },
+      })
     })
     ctx.on('tools/result', () => Promise.reject(new Error('async observer failure')) as never)
     ctx.on('tools/result', (_exec, result) => { seen.push(result.isError) })
