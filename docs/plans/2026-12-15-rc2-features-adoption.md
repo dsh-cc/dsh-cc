@@ -1,10 +1,13 @@
 # Adopting deepseek-harness 0.3.0-rc.2 optional features into dsh-cc
 
 - **Date**: 2026-12-15
-- **Status**: REV 5 — folded round-3 findings from critic (GO-with-changes: backup-API
-  contradiction, ENOENT-skip rule, sweep hoisting, degenerate-marketplace skips,
-  vendor citation) and codex (NO-GO: recovery ordering/scope, monotonic timestamp,
-  backup completeness, G4/G5 import-takeover). No open P0 since round 1.
+- **Status**: REV 6 — folded round-4 findings from all three seats: critic
+  (GO-with-changes: degenerate-home contract, ENOENT-tolerant bump), codex
+  (NO-GO: symlink-target containment, missing-parent ENOENT), grok
+  (GO-with-changes: `/resume` cannot prove storage — G2 now queries the database
+  and proves jsonl absence; trash must be leaf-matched; MCP row citations
+  corrected, OAuth gap re-stated as grant binding not absence; winner bump by
+  raw path). No open P0 since round 1.
 - **Deliverable**: implementation plan for the subset of upstream 0.3.0-rc.2 features
   that dsh-cc should proactively enable or adopt. No code is written by this document;
   it names every file, its exact change, the order, and the verification gates so an
@@ -32,7 +35,7 @@ deferred items once the current tree is read (evidence below); two remain as rea
 | W-A SQLite session persistence (opt-in) | **WORK** (§3) | patch-layer swap is mechanically possible; dependency resolution is the design point |
 | W-B plugin cache refresh on dev sync | **WORK** (§4) | the "已合并 ≠ 已生效" gap is real and reproducible |
 | Subagent model routing runtime-configurable | NON-WORK: at parity | `packages/compat/cc-model-aliases/src/resolver.ts:32-33` — "a configured value still wins over this fallback"; the `model-aliases` settings namespace overlays builtin aliases (`service.ts:44`), plugin agents resolve through it (`packages/compat/cc-plugin-loader/src/agents.ts:183-192`), the plugin README documents the flow (`packages/plugin/dsh-cc-agents/README.md:26`), and resume-time model recovery is governed by resume-pins (`packages/subagent/resume-pins/src/policy.ts:19-42`, `onUnavailableModel`). Upstream's additions here (persisted model choices, plugin-page default model) are either covered by resume-pins or are UI we do not ship. |
-| MCP client swap to upstream | NON-GOAL (direct replacement); upstream OAuth grant model = future targeted enhancement | Round-1+scout verdict: upstream has NO `.mcp.json` support (zero readers repo-wide; servers come from `mcp-manager` Settings config and `register()`), no SSE transport, no `deferStartupConnect`, no prompts bridge, and no `ToolDefinition.mcp` stamp — the load-bearing surface for permission-rules MCP classes, `/mcp`, command-doctor, serena-first, lsp-on-write, and the plugin MCP seam (`packages/mcp/mcp-client/src/tools.ts:279`, `registry.ts:29-44`, `206-213`; consumers `packages/interaction/permission-rules/src/pre-execute.ts:206-227` etc.). Upstream is stronger at the OAuth grant lifecycle (`HARNESS:packages/mcp/mcp-client/src/oauth-credentials.ts:21-38`), on-demand per-agent tool loading, and server-instructions — adopt those as targeted follow-ups; the vendored cc-acp already runs the upstream client per ACP session (`packages/acp/cc-acp/src/mcp.ts:12`), so both SDK generations already coexist by design. |
+| MCP client swap to upstream | NON-GOAL (direct replacement); upstream OAuth grant model = future targeted enhancement | Round-1+scout verdict: upstream has NO `.mcp.json` support (zero readers repo-wide; servers come from `mcp-manager` Settings config and `register()`), no separate legacy-SSE transport discriminant (upstream ships stdio + streamable-http only — `HARNESS:packages/mcp/mcp-client/src/transport.ts:36,43`; dsh-cc's distinct `transport: 'sse'` (`packages/mcp/mcp-client/src/index.ts:121`) is a dsh-cc-only capability), no `deferStartupConnect`, no prompts bridge, and no `ToolDefinition.mcp` stamp (`HARNESS:packages/mcp/mcp-client/src/tools.ts:431-451` returns none) — the load-bearing surface for permission-rules MCP classes, `/mcp`, command-doctor, serena-first, lsp-on-write, and the plugin MCP seam (`packages/mcp/mcp-client/src/tools.ts:279`; the registry service surface `packages/mcp/mcp-client/src/registry.ts:18-44,46-66,78-108`; consumers `packages/interaction/permission-rules/src/pre-execute.ts:206-227`). Upstream is stronger at the OAuth grant RECORD richness — it binds a grant to endpoint+issuer+client+resource (`HARNESS:packages/mcp/mcp-client/src/oauth-credentials.ts:21-38`) whereas dsh-cc has a credentials-backed `OAuthClientProvider` keyed by server name (`packages/mcp/mcp-client/src/auth.ts:51-71`), so the gap is grant binding/lifecycle, NOT the absence of OAuth — plus on-demand per-agent tool loading and server instructions; adopt those as targeted follow-ups; the vendored cc-acp already runs the upstream client per ACP session (`packages/acp/cc-acp/src/mcp.ts:12`), so both SDK generations already coexist by design. |
 | session-auto-resume bundle | DEFERRED non-goal | upstream `@deepseek-ai/dsh-session-auto-resume` drags `dsh-storage-domain` + `dsh-typert-protocol` + `dsh-api-session-controller` Remote namespaces — four new inject surfaces in dsh-cc. dsh-cc's TUI marker resumes REOPENING a known project session (`packages/launcher/tui/bootstrap.mjs:60-63`, `packages/bundle/cc-tui/cordis.patch.yml:73`); upstream restores interrupted turns across sessions after a crash — adjacent but distinct capabilities. Revisit if marker-based resume proves insufficient for crash recovery. |
 | exec-host / remote execution | NON-GOAL | rc.1 adaptation verdict: no consumers in dsh-cc's tool plane; recorded in the tools fork DRIFT_ALLOWANCE and README "Not adopted" |
 
@@ -256,9 +259,21 @@ PR description.
   `DSH_HOME`)** — all live gates in this plan run with a throwaway
   `DSH_HOME` so the home-scoped plugin cache and sessions root are never the
   developer's real ones: `DSH_HOME=<tmp> DSH_CC_SESSION_STORE=sqlite dsh --profile <scratch>` —
-  create a session, run one turn, shut down, restart, and `/resume` the
-  session: the transcript must survive (database-file existence alone is NOT
-  sufficient — round-1 finding). Additionally: (a) resolve `@deepseek-ai/cordis`
+  create a session, run one turn, then verify the turn is actually IN the
+  opt-in store, because `/resume` alone cannot prove it (round-4 grok finding:
+  the `/resume` list merges live in-memory sessions with persisted headers,
+  `HARNESS:packages/session-query/session-query/src/corpus.ts:62-85`, and renders
+  a never-materialized header as `live`,
+  `packages/interaction/command-resume/src/resume.ts:61`; a same-process listing
+  therefore passes against a broken store, and `smoke:acp` scans jsonl files
+  only). Required procedure: (i) after the turn, shut the host down, confirm
+  `<root>/.segments/sessions.sqlite` exists, and query it for a marker string
+  placed in the turn (e.g. `sqlite3 … "select count(*) from …"`, or a byte-level
+  grep if the schema is opaque); (ii) confirm that marker is ABSENT from the
+  jsonl tree under `<root>` for the same session; (iii) restart with a FRESH
+  process and `dsh --resume <sessionId>` (not the in-process `/resume` list) and
+  see the turn. Don't proceed past a failing (i)-(iii) — that is exactly the
+  silent-unpersisted case the gate exists for. Additionally: (a) resolve `@deepseek-ai/cordis`
   from both the sqlite package and a shared-pool package (e.g.
   `node -e "console.log(require.resolve(...))"` from each package directory
   against the disposable profile's pool) and assert the same physical module
@@ -266,7 +281,13 @@ PR description.
   profile and record them in the PR — a duplicated `zod` or
   `dsh-session-persistence-jsonl` is acceptable only if G2 passes end to end;
   any zod-schema cross-instance error surfaced during the boot is a blocker.
-  Exit code recorded in the PR.
+  Exit code recorded in the PR. **Ordering caveat to record**: the base bundle's
+  `session-data-persisted` row creates an in-memory session when no
+  `sessionPersistence` service is mounted (`HARNESS:packages/session/session-data-persisted/src/index.ts:48-49`);
+  anything that creates a session BEFORE the insert-list sqlite row finishes
+  `apply` is therefore memory-only for that boot. G2 must create its session
+  through the normal user path after boot completes, and the PR notes whether
+  the boot's session rows precede or follow the persistence row.
 - **G3 (dev-resolution probe)**: G2's boot in the dev-repo-synced profile; if the
   plugin fails to resolve, apply the documented §3.3 fallback and re-run.
 - **G4 (import-takeover probe — round-3 codex finding: appearance alone is not
@@ -285,7 +306,10 @@ PR description.
   transcript only (first marker present, the sqlite-only second marker ABSENT),
   which is the documented one-way-door behavior and is only observable because
   G4 created a newer state to lose. Separately, a session CREATED under sqlite
-  must be absent from the jsonl `/resume` list. Both observations go in the PR.
+  must be absent from the jsonl `/resume` list. Both observations go in the PR
+  as PASS/FAIL, not as notes: the gate FAILS if the opt-out run shows the
+  sqlite-only marker (the one-way door is not what the doc claims) or if the
+  sqlite-created session appears in the jsonl listing.
 
 ### 3.5 Known blast radius (documented, not fixed here)
 
@@ -316,6 +340,17 @@ standalone and wired into sync. Contract:
 
 1. Inputs: `--home` (default `$DSH_HOME` or `~/.dsh`), `--repo` (default: repo
    root relative to the script). No network, no git writes.
+   **Degenerate home is a clean no-op** (round-4 critic finding: the script runs
+   under `set -euo pipefail`, so any unguarded ENOENT aborts the whole dev sync):
+   a missing `<home>/plugins/`, `<home>/plugins/cache/`,
+   `<home>/plugins/installed_plugins.json`, or
+   `<home>/plugins/known_marketplaces.json` is a legitimate state (the plugin
+   manager's own loader treats both files as `{}` on ENOENT —
+   `packages/compat/cc-plugin-manager/src/state-store.ts:20-27`; its cache-dir
+   helper canonicalizes-tolerant, `install.ts:128`) ⇒ print
+   `nothing to do (no plugin state under <home>)` and exit 0. Every later
+   `fs.realpathSync` in this contract (`cacheReal`, `parentReal`, the target) has
+   the same treatment: ENOENT ⇒ per-key skip, never a throw.
 2. Discover plugins: iterate `packages/plugin/*/.claude-plugin/plugin.json`;
    the plugin name is the manifest's `name`.
 3. Read `<home>/plugins/installed_plugins.json`. Keys are `<name>@<marketplace>`
@@ -355,36 +390,53 @@ standalone and wired into sync. Contract:
       entries are never refreshed and never mutated (they are reported
       `skipped <name> (not the active installation)`), which is also what keeps
       discovery selection stable (§6e).
-   b. **Parent containment, before touching the target** — compute
-      `parent = dirname(winning installPath)`, canonicalize `parent` with
-      `fs.realpathSync` (the parent always exists: the crash window only ever
-      removes the leaf), and require
+   b. **Parent containment, with a defined ENOENT outcome** — compute
+      `parent = dirname(winning installPath)` and canonicalize it with
+      `fs.realpathSync(parent)`, requiring
       `parentReal === cacheReal || parentReal.startsWith(cacheReal + sep)` where
-      `cacheReal = fs.realpathSync(<home>/plugins/cache)`. A key whose parent
-      is outside the dsh cache (a claude-owned or otherwise external install) is
-      skipped here and NEVER mutated — this gate runs BEFORE recovery so a
-      recorded external path can never trigger an external rename.
-   c. **Recovery (target-path only)** — now, still inside the contained parent:
-      if the winning `installPath` does not exist but a `.trash-<name>-*` sibling
-      exists, `rename` the NEWEST such trash dir back to `installPath` and print
-      `recovered <name>`. "Newest" means the greatest numeric `<ts>` component of
-      the directory name (not mtime — the name is authoritative and survives
-      copies). Recovery NEVER runs for a key that failed (a) or (b).
-   d. **Target canonicalization, with a defined ENOENT outcome** (round-3
-      critic finding: the earlier text claimed this was always safe, which is
-      false when the leaf is absent with NO trash sibling — a manually deleted
-      cache dir, or an entry never materialized): `fs.realpathSync(installPath)`;
-      on ENOENT, report `skipped <name> (cache directory missing)` and continue
-      to the next key. It must NOT throw: the script is wired into
-      `sync-local-profile.sh`, which runs under `set -euo pipefail`, so one
-      stale entry would otherwise block every other plugin's refresh.
-   e. **Unconditional sweep, once per run** (round-3 critic finding: the earlier
-      text swept only inside the stale branch, so a fully-fresh run never
-      reclaimed orphans) — after all keys are processed, sweep `.staging-*` dirs
-      whose owning pid is dead (liveness by `process.kill(pid, 0)`; the pid is
-      the `<pid>` component of the name) and `.trash-*` dirs whose `<ts>`
-      component is older than 1 hour, both best-effort and only inside parents
-      that passed (b).
+      `cacheReal = fs.realpathSync(<home>/plugins/cache)`. Two ENOENT cases must
+      NOT throw (round-4 codex finding: deleting a plugin's whole cache subtree
+      leaves a recorded winner whose parent is gone; the earlier text wrongly
+      claimed the parent always exists): `cacheReal` ENOENT ⇒ the whole run is a
+      clean no-op (§1's degenerate-home contract); `parent` ENOENT ⇒ report
+      `skipped <name> (cache subtree missing)` and continue with the next key.
+      A key whose canonical parent is outside the dsh cache is skipped here and
+      NEVER mutated — this gate runs BEFORE recovery so a recorded external path
+      can never trigger an external rename.
+   c. **Recovery (selected winner only, leaf-matched)** — inside the validated
+      parent: if the winning `installPath` does not exist, look for trash dirs
+      whose name MATCHES that leaf (the name must therefore encode it:
+      `.trash-<name>-<leaf>-<pid>-<ts>`, round-4 grok finding: trash dirs live
+      beside ALL versions of a plugin, so a bare `.trash-<name>-*` lets a stale
+      missing version consume the crashed version's only copy) and `rename` the
+      NEWEST matching one back to `installPath`, printing `recovered <name>`.
+      "Newest" means the greatest numeric `<ts>` component of the directory
+      name (not mtime — the name is authoritative and survives copies).
+      Recovery NEVER runs for a key that failed (a) or (b), and never touches a
+      trash dir belonging to another leaf.
+   d. **Target canonicalization with containment re-check, and a defined ENOENT
+      outcome** — `fs.realpathSync(installPath)`. On ENOENT report
+      `skipped <name> (cache directory missing)` and continue; it must NOT
+      throw, because `sync-local-profile.sh` runs under `set -euo pipefail` and
+      one stale entry would otherwise block every other plugin's refresh. Then
+      re-apply containment to the RESOLVED target and to the path the
+      implementation will actually mutate (round-4 codex finding: a symlink can
+      have a contained parent while its canonical target resolves outside the
+      cache): require `targetReal === cacheReal || targetReal.startsWith(cacheReal + sep)`,
+      and derive EVERY subsequent mutation path (staging, trash, publish
+      renames) from the validated `parent` with the leaf as a plain name — never
+      from the canonical target, and never through a path component that
+      resolved outside the cache. A target that escapes is
+      `skipped <name> (cache boundary)` with no mutation at all.
+   e. **Unconditional sweep, once per run, with a recovery-safety guard** —
+      after all keys are processed, sweep `.staging-*` dirs whose owning pid is
+      dead (liveness by `process.kill(pid, 0)`; the pid is the `<pid>` component
+      of the name) and `.trash-*` dirs whose `<ts>` component is older than 1
+      hour, both best-effort and only inside parents that passed (b).
+      **Never sweep a trash dir whose matching leaf is still missing** (round-4
+      grok finding: that dir is the only recovery copy); a skipped/missing leaf
+      therefore exempts its trash from this run and every later one until
+      recovery succeeds.
 6. **Refresh the selected installation** (round-3 codex findings 2: the bump
    must be monotonic):
    - compute the source fingerprint: SHA-256 over the sorted relative paths +
@@ -408,8 +460,12 @@ standalone and wired into sync. Contract:
      d. **monotonic `lastUpdated` bump for the winner only**: let
         `prev = Date.parse(winning entry's lastUpdated)` (NaN/absent ⇒ `-Infinity`)
         and `next = Math.max(prev, Date.now())`; write `new Date(next).toISOString()`
-        on every entry of that key whose canonicalized `installPath` equals the
-        refreshed path. `Math.max` is load-bearing: a machine whose clock moved
+        ONLY on entries of that key whose RAW `installPath` string is identical
+        to the selected winner's raw `installPath` (round-4 grok finding: matching
+        by `realpath` would bump several alias entries to the same timestamp and
+        let the later array index change which path discovery returns). Raw-string
+        equality is also ENOENT-proof — no canonicalization of a possibly missing
+        entry path is performed at all (round-4 critic finding). `Math.max` is load-bearing: a machine whose clock moved
         backward, or an imported state with a future timestamp, must not let the
         refreshed winner fall behind a non-winning entry — the winner can only
         move forward or stay put, never lose precedence. Non-winning paths are
@@ -475,7 +531,25 @@ with `packages/plugin/x/.claude-plugin/plugin.json`, a fake home with
   are reclaimed in that run;
 - (l) **degenerate marketplace (round-3 critic P2)**: a key whose marketplace is
   absent from `known_marketplaces.json`, and a second key whose `installLocation`
-  does not exist ⇒ both `skipped` with notice, exit 0, other plugins unaffected.
+  does not exist ⇒ both `skipped` with notice, exit 0, other plugins unaffected;
+- (n) **symlink escape (round-4 codex P1)**: a winner whose `installPath` is a
+  symlink into a contained parent but whose canonical TARGET resolves outside
+  `<home>/plugins/cache` ⇒ `skipped x (cache boundary)`, NO rename/copy/delete
+  anywhere, external tree byte-identical;
+- (o) **missing parent (round-4 codex P1)**: the winner's entire cache subtree
+  deleted (parent absent, no trash) ⇒ `skipped x (cache subtree missing)`, no
+  throw, and a second stale plugin still refreshes in the same run;
+- (p) **leaf-matched trash (round-4 grok P1)**: two versions of one plugin, the
+  OLDER version's installPath missing while the crashed NEWER winner's trash
+  sits beside both ⇒ recovery restores only the leaf the winner names; the older
+  missing entry does not consume it;
+- (q) **sweep exemption (round-4 grok risk)**: a >1h trash whose matching leaf is
+  still missing ⇒ NOT swept;
+- (m) **degenerate home (round-4 critic P1)**: an empty home (no `plugins/` dir),
+  a home with `plugins/` but no `installed_plugins.json`, and a home with the
+  state files but a `rm -rf`'d `plugins/cache/` ⇒ each prints the no-op or skip
+  line and exits 0, touching nothing; the harness for G7/G8 must therefore
+  pre-create whatever state it needs rather than assuming the script will.
 
 **File 4 — `package.json`**: add `"sync:plugin-cache": "node scripts/sync-plugin-cache.mjs"`
 to scripts (next to the sync-related entries).
