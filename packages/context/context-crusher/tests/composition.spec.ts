@@ -60,7 +60,7 @@ async function harness(opts: HarnessOptions): Promise<{ ctx: Context; agent: Age
   dirs.push(home)
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000 })
   // Service constructors self-register; TokenMeter hard-injects sessionProjections.

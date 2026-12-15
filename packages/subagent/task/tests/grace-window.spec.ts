@@ -260,7 +260,7 @@ function continuableSeam(childId: string): SubagentsLike {
       result: Promise.resolve({ stopReason: 'completed' }),
       dispose: () => Promise.resolve(),
     }),
-    getProvider: () => ({ prepareContinuable() {} }),
+    getProvider: () => ({ continuable: true as const }),
   } as unknown as SubagentsLike
 }
 

@@ -96,7 +96,7 @@ async function harness(opts: HarnessOptions): Promise<{ ctx: Context; agent: Age
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000 })
   void new TokenMeter(ctx)
   ;(ctx as unknown as { dshHomePath: (...s: string[]) => string }).dshHomePath =

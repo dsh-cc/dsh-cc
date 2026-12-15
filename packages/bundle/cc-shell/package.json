@@ -35,10 +35,10 @@
   "license": "Apache-2.0",
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=0.2.0-rc.2",
-    "@deepseek-ai/dsh-agent": ">=0.2.2-rc.5",
-    "@deepseek-ai/dsh-home-paths": ">=0.2.2-rc.5",
-    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.5",
-    "@deepseek-ai/dsh-schedule": ">=0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-home-paths": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-schedule": ">=0.3.0-rc.2",
     "@dsh-cc/settings": "workspace:^"
   },
   "dependencies": {
@@ -71,6 +71,7 @@
     "@deepseek-ai/dsh-lsp-stdio": "link:../../../../deepseek-harness/packages/lsp/lsp-stdio",
     "@deepseek-ai/dsh-schedule": "link:../../../../deepseek-harness/packages/schedule/schedule",
     "@deepseek-ai/dsh-session": "link:../../../../deepseek-harness/packages/core/session",
+    "@deepseek-ai/dsh-session-data-persisted": "link:../../../../deepseek-harness/packages/session/session-data-persisted",
     "@deepseek-ai/dsh-session-persistence": "link:../../../../deepseek-harness/packages/session/session-persistence",
     "@deepseek-ai/dsh-session-persistence-jsonl": "link:../../../../deepseek-harness/packages/session/session-persistence-jsonl",
     "@deepseek-ai/dsh-session-projection": "link:../../../../deepseek-harness/packages/session/session-projection",

@@ -22,7 +22,8 @@ import {
 } from '@deepseek-ai/dsh-compaction'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import { setCompactHint, takeCompactHint } from '@dsh-cc/compaction-basic'
 import CompactionCostGate from '../src/index.ts'
 import { CostGateLedger, projectKeyOf } from '../src/ledger.ts'
@@ -84,7 +85,7 @@ class StubCompactionEngine extends CompactionEngine {
 /** An idle agent double with its own session and an inject sink. */
 function stubAgent(id: string, injections: UserMessage[] = []): ManualCompactAgentContext & { inject(m: UserMessage): void } {
   return {
-    session: Session.create(SessionId(id)),
+    session: detachedSession(SessionId(id)),
     options: { provider: 'mock', model: 'mock-model' },
     inject: (message: UserMessage) => {
       injections.push(message)

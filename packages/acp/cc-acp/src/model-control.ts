@@ -1,19 +1,18 @@
 // Vendored from @deepseek-ai/dsh-acp (packages/acp/acp/src/model-control.ts)
-// Source ref: 9c2670d3bce5275e0d1610272958121af87787bb (deepseek-harness, MIT — see LICENSE-harness)
-// Copied 2026-10-09. Structural fixes flow from upstream during harness
+// Source ref: 841f76d3c51966375ebed9b25512ebce4ac02079 (deepseek-harness, MIT — see LICENSE-harness)
+// Copied 2026-12-04. Structural fixes flow from upstream during harness
 // migrations; CC-specific divergences must be recorded in DIVERGENCE.md.
 /** Standard ACP session configuration over one Agent's model selection. */
 
-import type { Context } from '@deepseek-ai/cordis'
 import type { SessionConfigOption, SessionConfigValueId } from '@agentclientprotocol/sdk'
+import type { Context } from '@deepseek-ai/cordis'
 import { installModelSelection, type Model, type ModelSelection } from '@deepseek-ai/dsh-agent'
-import { ReasoningEffortId, type LlmCallConfig, type LlmRuntime } from '@deepseek-ai/dsh-llm'
-// CC-only delta (D4c, harness-0.2.2 migration): an ACP config-set model change
-// is an explicit USER write — notify moa exactly like the TUI `/model` path so
-// arming disarms (or re-arms on the boot pair) consistently across entry points.
-import { noteUserSelection } from '@dsh-cc/moa'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ReasoningEffortId, LlmCallConfig, LlmRuntime } from '@deepseek-ai/dsh-llm'
 // CC-only delta (D4a): the co-located model-selection notice sanitizer.
 import { installModelSelectionSanitizer } from '@dsh-cc/moa/sanitizer'
+// CC-only delta (D4c): an ACP config-set model change is an explicit USER write — notify moa exactly like the TUI /model path.
+import { noteUserSelection } from '@dsh-cc/moa'
 
 const MODEL_CONFIG_ID = 'model'
 const REASONING_CONFIG_ID = 'reasoning_effort'
@@ -30,6 +29,7 @@ interface ConfigState {
   options: SessionConfigOption[]
 }
 
+
 /**
  * Compose one ACP session's model-control listeners in the unpublished Agent
  * scope: the harness switch-notice listener plus, co-located immediately after
@@ -44,7 +44,6 @@ export function installModelControl(agentCtx: Context): void {
   installModelSelection(agentCtx)
   installModelSelectionSanitizer(agentCtx)
 }
-
 /** Caller-correctable session configuration failure. */
 export class AcpModelConfigError extends Error {
   constructor(message: string) {
@@ -109,12 +108,10 @@ export class AcpModelControl {
         const effortSelection = await this.resolveSelection({
           provider: current.provider,
           model: current.model,
-          ...providerDefault ? {} : { reasoningEffort: ReasoningEffortId(value) },
+          ...providerDefault ? {} : { reasoningEffort: brandString<ReasoningEffortId>(value) },
         }, signal)
         this.model.select(effortSelection)
-        // D4c: an effort change is a USER write carrying the current pair too
-        // (the driver's `/effort` path does the same — stale effort otherwise
-        // survives a FailOpenServe restore).
+        // D4c: an effort change is a USER write carrying the current pair too.
         noteUserSelection(effortSelection)
       } else {
         throw new AcpModelConfigError(`unknown session config option: ${configId}`)

@@ -5,7 +5,9 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import ApprovalService, { type ApprovalOutcome, type ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, buildSessionHeader } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { executeToolInvocation } from './executor-fixture.ts'
 import { ToolExecutionPipeline } from '../src/pipeline.ts'
@@ -16,6 +18,8 @@ const testToolSignal = new AbortController().signal
 
 async function setup() {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   ctx.tools.setExecutor(new CcToolExecutor(ctx, { mode: 'native' }))
@@ -767,8 +771,8 @@ describe('ToolRuntime', () => {
      * cannot serve. The seeded open turn satisfies request()'s enclosure
      * precondition.
      */
-    function fakeAgent(): Agent {
-      const session = Session.create(SessionId('approval-fake-agent'))
+    async function fakeAgent(ctx: Context): Promise<Agent> {
+      const session = Session.fromData(await ctx.sessionData.create(buildSessionHeader(SessionId("approval-fake-agent")), {}), { mode: "create" })
       session.append('turn/start', { turn: 1 })
       return { session } as unknown as Agent
     }
@@ -779,7 +783,8 @@ describe('ToolRuntime', () => {
       await ctx.plugin(SessionStore)
       // ApprovalService injects `sessionProjections`; without it the plugin does
       // not activate and every ask degrades to the no-seam deny.
-      await ctx.plugin(SessionProjectionRegistry)
+      if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
       ctx.tools.setExecutor(new CcToolExecutor(ctx, { mode: 'native' }))
@@ -790,7 +795,7 @@ describe('ToolRuntime', () => {
 
     it('dispatches the tool when the answerer grants allowed-once, forwarding the ask fields', async () => {
       const ctx = await approvalSetup()
-      const agent = fakeAgent()
+      const agent = await fakeAgent(ctx)
       const controller = new AbortController()
       const seen: ApprovalRequest[] = []
       ctx.on('approval/request', (req) => {
@@ -815,7 +820,7 @@ describe('ToolRuntime', () => {
       ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('rejected'))
       ctx.on('tools/pre-execute', async (_exec, _next): Promise<PreToolDecision> => ({ kind: 'ask' }))
 
-      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: fakeAgent() })
+      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: await fakeAgent(ctx) })
       expect(result.isError).toBe(true)
       expect(result.content[0]).toMatchObject({ text: 'Error: the user rejected tool "echo". This is a permission decision, not a tool malfunction — do not retry the identical call unchanged; ask the user, explain why you need the action, or take a different approach.' })
     })
@@ -826,7 +831,7 @@ describe('ToolRuntime', () => {
       ctx.on('tools/pre-execute', async (_exec, _next): Promise<PreToolDecision> =>
         ({ kind: 'ask', reason: 'gauge judged ask (P(ask)=0.512)' }))
 
-      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: fakeAgent() })
+      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: await fakeAgent(ctx) })
       expect(result.isError).toBe(true)
       const text = result.content[0]?.type === 'text' ? result.content[0].text : ''
       expect(text.startsWith('Error: the user rejected tool "echo"')).toBe(true)
@@ -841,7 +846,7 @@ describe('ToolRuntime', () => {
       ctx.on('tools/pre-execute', async (_exec, _next): Promise<PreToolDecision> =>
         ({ kind: 'ask', reason: raw }))
 
-      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: fakeAgent() })
+      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: await fakeAgent(ctx) })
       const text = result.content[0]?.type === 'text' ? result.content[0].text : ''
       expect(text).not.toContain('\x00')
       expect(text).not.toContain('\n')
@@ -853,7 +858,7 @@ describe('ToolRuntime', () => {
       ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('cancelled'))
       ctx.on('tools/pre-execute', async (_exec, _next): Promise<PreToolDecision> => ({ kind: 'ask' }))
 
-      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: fakeAgent() })
+      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: await fakeAgent(ctx) })
       expect(result.isError).toBe(true)
       expect(result.content[0]).toMatchObject({ text: 'Error: approval for tool "echo" was cancelled' })
     })
@@ -878,7 +883,7 @@ describe('ToolRuntime', () => {
         callId: ToolCallId('approval-cancelled'),
         name: 'approval-probe',
         arguments: {},
-        agent: fakeAgent(),
+        agent: await fakeAgent(ctx),
         signal: controller.signal,
       })
 
@@ -897,7 +902,7 @@ describe('ToolRuntime', () => {
       const ctx = await approvalSetup()
       ctx.on('tools/pre-execute', async (_exec, _next): Promise<PreToolDecision> => ({ kind: 'ask' }))
 
-      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: fakeAgent() })
+      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: await fakeAgent(ctx) })
       expect(result.isError).toBe(true)
       expect(result.content[0]).toMatchObject({ text: 'Error: tool "echo" requires approval, but no approval channel is available. This is an environment limitation, not a tool malfunction — do not retry this call in a loop.' })
     })
@@ -926,7 +931,7 @@ describe('ToolRuntime', () => {
       ctx.provide('approval', { request: () => Promise.resolve('yolo') } as unknown as ApprovalService)
       ctx.on('tools/pre-execute', async (_exec, _next): Promise<PreToolDecision> => ({ kind: 'ask' }))
 
-      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: fakeAgent() })
+      const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {}, agent: await fakeAgent(ctx) })
       expect(result.isError).toBe(true)
       const text = result.content[0]?.type === 'text' ? result.content[0].text : ''
       expect(text).toContain('unreachable')
@@ -2097,8 +2102,10 @@ describe('ToolRuntime', () => {
       if (!threw) { threw = true; throw new Error('boom change listener') }
     })
 
-    // The throwing emit must roll the entry back, not leak it.
-    expect(() => ctx.tools.register(echoTool)).toThrow('boom change listener')
+    // The throwing emit must roll the entry back, not leak it. 0.3.0's cordis
+    // reports a failed listener fleet as one aggregate error naming the event,
+    // keeping the listener's own message in its cause.
+    expect(() => ctx.tools.register(echoTool)).toThrow(/one or more listeners of event "tools\/change" failed/u)
     expect(ctx.tools.get('echo')).toBeUndefined() // rolled back, not leaked
     expect(ctx.tools.schemas()).toHaveLength(0)
 

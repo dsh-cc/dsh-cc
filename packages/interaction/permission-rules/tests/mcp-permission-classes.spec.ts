@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecution, type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -12,6 +14,7 @@ import PermissionRules, { PERMISSION_SETTINGS_NAMESPACE, PLAN_READONLY_REASON, t
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { decideCallVerbose, type DecideDeps, type McpToolClass, type McpToolClassSource } from '../src/decide.ts'
 import { createMcpToolClassOf } from '../src/pre-execute.ts'
 import { parseRule } from '../src/parser.ts'
@@ -261,10 +264,13 @@ const UNCLASSIFIED = 'mcp__other__do'
 async function mount(config: Config = {}): Promise<{ ctx: Context; llm: FakeLlm }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(CcToolExecutor)
-  await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(ApprovalService, { policy: 'ask' })
   await ctx.plugin(MemorySettings)
   await ctx.plugin(FakeRoutes)
@@ -303,7 +309,7 @@ function classifierCalls(llm: FakeLlm): GenerateOptions[] {
 }
 
 function agentOf(id: string): Agent {
-  const session = Session.create(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd: '/work' })
+  const session = detachedSession(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd: '/work' })
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }

@@ -5,7 +5,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { TaskGrants } from '../src/task-grant-service.ts'
 
 const temporaryRoots: string[] = []
@@ -30,15 +32,15 @@ function descriptor(root: string, writePaths: string[] = ['docs']): string {
   return path
 }
 
-function setup(root: string): {
+async function setup(root: string): Promise<{
   agent: Agent
   grants: TaskGrants
   state: { workspace: string; goalId: string | null }
-} {
+}> {
   const id = SessionId(randomUUID())
-  const session = Session.create(id, undefined, {
-    version: 4, isSeeded: false, id, createdAt: Date.now(), cwd: root,
-  })
+  const dataCtx = new Context()
+  await dataCtx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(dataCtx, { id, meta: { cwd: root } })
   session.append('turn/start', { turn: 1 })
   const agent = { id, session, inject: () => {} } as unknown as Agent
   const state: { workspace: string; goalId: string | null } = { workspace: root, goalId: null }
@@ -58,7 +60,7 @@ describe('task-grant descriptor identity in the active session workspace', () =>
   it('resolves relative descriptor paths against the workspace rather than process.cwd', async () => {
     const root = workspace()
     descriptor(root)
-    const { agent, grants } = setup(root)
+    const { agent, grants } = await setup(root)
     const view = await grants.propose(agent, 'grant-descriptor.json')
     expect(view.root).toBe(root)
     expect(view.branch).toBe('descriptor-path')
@@ -70,7 +72,7 @@ describe('task-grant descriptor identity in the active session workspace', () =>
     const path = descriptor(root)
     const alias = join(root, 'descriptor-alias.json')
     symlinkSync(path, alias)
-    const { agent, grants } = setup(root)
+    const { agent, grants } = await setup(root)
     const view = await grants.propose(agent, alias)
     expect(await grants.create(agent, path)).toBe(view)
   })
@@ -82,7 +84,7 @@ describe('task-grant descriptor identity in the active session workspace', () =>
     writeFileSync(replacement, JSON.stringify({ rules: [], tools: [], writePaths: ['docs'], sandboxEscalation: false }))
     const alias = join(root, 'descriptor-alias.json')
     symlinkSync(path, alias)
-    const { agent, grants } = setup(root)
+    const { agent, grants } = await setup(root)
     await grants.propose(agent, alias)
     unlinkSync(alias)
     symlinkSync(replacement, alias)
@@ -95,7 +97,7 @@ describe('task-grant descriptor identity in the active session workspace', () =>
     const second = workspace()
     const path = descriptor(first)
     descriptor(second, ['.dsh/vwa/batches'])
-    const { agent, grants, state } = setup(first)
+    const { agent, grants, state } = await setup(first)
     await grants.propose(agent, path)
     state.workspace = second
     await expect(grants.create(agent, path)).rejects.toThrow(/workspace\/branch\/goal changed/)
@@ -108,7 +110,7 @@ describe('task-grant descriptor identity in the active session workspace', () =>
   it('rejects a branch switch after the descriptor approval view', async () => {
     const root = workspace()
     const path = descriptor(root)
-    const { agent, grants } = setup(root)
+    const { agent, grants } = await setup(root)
     await grants.propose(agent, path)
     git(root, ['switch', '-c', 'switched-branch'])
     await expect(grants.create(agent, path)).rejects.toThrow(/workspace\/branch\/goal changed/)
@@ -118,7 +120,7 @@ describe('task-grant descriptor identity in the active session workspace', () =>
   it('rejects an active goal change after the descriptor approval view', async () => {
     const root = workspace()
     const path = descriptor(root)
-    const { agent, grants, state } = setup(root)
+    const { agent, grants, state } = await setup(root)
     state.goalId = 'goal-1'
     await grants.propose(agent, path)
     state.goalId = 'goal-2'
@@ -130,7 +132,7 @@ describe('task-grant descriptor identity in the active session workspace', () =>
     const root = workspace()
     symlinkSync(join(root, '.dsh/vwa'), join(root, 'docs/state'))
     const path = descriptor(root, [writePath])
-    const { agent, grants } = setup(root)
+    const { agent, grants } = await setup(root)
     await expect(grants.propose(agent, path)).rejects.toThrow(/authoritative VWA state/)
     expect(grants.of(agent)).toHaveLength(0)
   })
@@ -140,7 +142,7 @@ describe('task-grant descriptor identity in the active session workspace', () =>
     const outside = workspace()
     symlinkSync(outside, join(root, 'docs/outside'))
     const path = descriptor(root, ['docs/outside'])
-    const { agent, grants } = setup(root)
+    const { agent, grants } = await setup(root)
     await expect(grants.propose(agent, path)).rejects.toThrow(/workspace root/)
     expect(grants.of(agent)).toHaveLength(0)
   })
@@ -154,7 +156,7 @@ describe('task-grant proposal and the drafts carve-out (§3.2/§3.3)', () => {
     const root = workspace()
     mkdirSync(join(root, '.dsh/vwa', DRAFT_PROJECT, 'drafts'), { recursive: true })
     const path = descriptor(root, [`.dsh/vwa/${DRAFT_PROJECT}/drafts`])
-    const { agent, grants } = setup(root)
+    const { agent, grants } = await setup(root)
     const view = await grants.propose(agent, path)
     expect(view.writePaths).toEqual([`.dsh/vwa/${DRAFT_PROJECT}/drafts`])
     expect(await grants.create(agent, path)).toBe(view)
@@ -166,7 +168,7 @@ describe('task-grant proposal and the drafts carve-out (§3.2/§3.3)', () => {
       const root = workspace()
       mkdirSync(join(root, '.dsh/vwa', DRAFT_PROJECT, 'drafts'), { recursive: true })
       const path = descriptor(root, [writePath])
-      const { agent, grants } = setup(root)
+      const { agent, grants } = await setup(root)
       await expect(grants.propose(agent, path)).rejects.toThrow(/authoritative VWA state/)
       expect(grants.of(agent)).toHaveLength(0)
     },
@@ -175,7 +177,7 @@ describe('task-grant proposal and the drafts carve-out (§3.2/§3.3)', () => {
   it('rejects a drafts-looking prefix whose project segment is not prj_<uuid>', async () => {
     const root = workspace()
     const path = descriptor(root, ['.dsh/vwa/prj_1/drafts'])
-    const { agent, grants } = setup(root)
+    const { agent, grants } = await setup(root)
     await expect(grants.propose(agent, path)).rejects.toThrow(/authoritative VWA state/)
     expect(grants.of(agent)).toHaveLength(0)
   })

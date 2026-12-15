@@ -6,7 +6,10 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { bindScopeParent, createScope, scopeOf } from '@deepseek-ai/dsh-scope'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import * as commandSkills from '@dsh-cc/command-skills'
 import { formatSkill, formatSkills, invocationLabel } from '@dsh-cc/command-skills/skills'
@@ -36,9 +39,10 @@ async function harness(): Promise<{
 }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SkillRegistry)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const plugin = await ctx.plugin(commandSkills)
   ctx.skills.register({ name: 'bootstrap', description: 'scaffold a project' })
@@ -47,7 +51,7 @@ async function harness(): Promise<{
     description: 'triage an issue',
     invocation: { modelInvocable: true, userInvocable: false },
   })
-  const session = ctx.sessions.create(SessionId(`command-skills-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`command-skills-${Math.random()}`) })
   const agent = stubAgent(session)
   await ctx.agents.register(agent)
   return { ctx, agent, plugin }
@@ -98,9 +102,10 @@ describe('/skills human command', () => {
   it('lists preset-layer skills when invoked by a scoped agent', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SkillRegistry)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandSkills)
     const preset = createScope(ctx, { preset: 'cc' })
@@ -111,7 +116,7 @@ describe('/skills human command', () => {
       description: 'a skill only visible through the preset layer',
       source: 'preset',
     })
-    const session = ctx.sessions.create(SessionId(`command-skills-scoped-${Math.random()}`))
+    const session = await createLiveSession(ctx, { id: SessionId(`command-skills-scoped-${Math.random()}`) })
     const agent = stubAgent(session)
     bindScopeParent(agent, scopeOf(preset.ctx) as object)
     await ctx.agents.register(agent)
@@ -134,11 +139,12 @@ describe('/skills trailing help request', () => {
   it('answers `/skills help` with the rendered usage text, not a model turn', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandSkills)
-  const session = ctx.sessions.create(SessionId(`skills-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`skills-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},

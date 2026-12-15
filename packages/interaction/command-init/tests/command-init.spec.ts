@@ -4,7 +4,10 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 // Harness 0.2.2: `AgentRegistry.inject` includes 'sessionProjections', so the
 // registry stays PENDING (and `ctx.agents` is undefined) without this service.
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -20,11 +23,12 @@ async function harness(): Promise<{
 }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const followups: UserMessage[] = []
-  const session = ctx.sessions.create(SessionId(`command-init-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`command-init-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},

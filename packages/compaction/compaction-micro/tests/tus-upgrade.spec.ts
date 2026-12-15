@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId, createMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { tusFramedSummary, isCrusherStub } from '@dsh-cc/tool-use-summary'
@@ -36,7 +37,7 @@ function micro(ctx: Context): Microcompactor {
 }
 
 function sessionWithResults(calls: Array<[string, string]>): Session {
-  const s = Session.create(SessionId('tus-micro'))
+  const s = detachedSession(SessionId('tus-micro'))
   let turn = 0
   for (const [call, text] of calls) {
     turn += 1

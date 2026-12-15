@@ -30,13 +30,15 @@ import { PLUGIN_AGENT_PROVIDER_BRAND } from '@dsh-cc/plugin-loader'
 import { sanitizeToolFilter } from '../src/sanitize-filter.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 /** A faithfully-capability-checking fake subagents seam (mirrors assertCapabilities). */
 interface FakeProvider {
   name: string
   capabilities: { outputSchema: boolean; depthLimit: boolean; toolFilter: boolean; persona: boolean }
   /** Present only on providers implementing the continuable-creation capability. */
-  prepareContinuable?: () => Promise<unknown>
+  continuable?: true
   start(request: Record<string, unknown>): Promise<{ result: Promise<{ stopReason: string; output?: readonly { type: string; text?: string }[] }> }>
   /** Present only on plugin agent providers (the AgentProvider shape). */
   definition?: AgentDefinition
@@ -51,7 +53,7 @@ function pluginProvider(
   return {
     name: id,
     capabilities: { outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-    prepareContinuable: async () => ({}),
+    continuable: true as const,
     start: async () => ({ result: Promise.resolve(COMPLETED) }),
     [PLUGIN_AGENT_PROVIDER_BRAND]: true,
     definition: {
@@ -110,7 +112,7 @@ function makeSeam(
   const byName = new Map(providers.map(p => [p.name, p]))
   const seam: Record<string, unknown> = {
     // rc.5 unified entry. Mirrors the manager's routing: a provider without
-    // prepareContinuable is external (a reserved childId rejects); a local
+    // the continuable capability is external (a reserved childId rejects); a local
     // child publishes subagent/start and settles into subagent/end; dispose
     // settles a pending epoch with stopReason 'aborted'.
     async startActivation(spec: Record<string, unknown>): Promise<{
@@ -132,7 +134,7 @@ function makeSeam(
       const caps = provider.capabilities as unknown as Record<string, boolean>
       if (request['maxDepth'] !== undefined && caps['depthLimit'] === false) throw new Error('UNSUPPORTED_CAPABILITY maxDepth')
       if (request['outputSchema'] !== undefined && caps['outputSchema'] === false) throw new Error('UNSUPPORTED_CAPABILITY outputSchema')
-      const local = provider.prepareContinuable !== undefined
+      const local = provider.continuable === true
       const reserved = spec['childId'] as string | undefined
       if (!local && reserved !== undefined) {
         const error = new Error('reserved child ids require a local backend') as Error & { code?: string }
@@ -141,7 +143,7 @@ function makeSeam(
       }
       if (!local && spec['delivery'] === 'parent') {
         const error = new Error(
-          `subagent provider "${providerName}" does not support continuable children (no prepareContinuable capability)`,
+          `subagent provider "${providerName}" does not support continuable children (continuable is not declared)`,
         ) as Error & { code?: string }
         error.code = 'UNSUPPORTED_CAPABILITY'
         throw error
@@ -220,7 +222,7 @@ function capableProvider(
   return {
     name,
     capabilities: { outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-    ...(continuable ? { prepareContinuable: async () => ({}) } : {}),
+    ...(continuable ? { continuable: true as const } : {}),
     start: async () => ({ result: Promise.resolve(result) }),
   }
 }
@@ -230,7 +232,7 @@ function pendingProvider(name = 'spawn'): FakeProvider {
   return {
     name,
     capabilities: { outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-    prepareContinuable: async () => ({}),
+    continuable: true as const,
     start: async () => ({ result: new Promise(() => {}) }),
   }
 }
@@ -278,6 +280,8 @@ async function mount(opts: {
   withCapture?: boolean
 } = {}) {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -851,16 +855,16 @@ describe('Task tool', () => {
       expect(continuableStarts).toHaveLength(0)
     })
 
-    it('maps a provider without prepareContinuable to an actionable capability error', async () => {
+    it('maps a provider without the continuable capability to an actionable capability error', async () => {
       const seamProviders = defaultProviders().map(p =>
-        p.name === 'spawn' ? { ...p, prepareContinuable: undefined } : p,
+        p.name === 'spawn' ? { ...p, continuable: undefined } : p,
       )
       const { ctx, runs, continuableStarts } = await mount({ seamProviders })
       const result = await call(ctx, { description: 'x', prompt: 't', run_in_background: true }, agentAt('/any'))
       expect(result.isError).toBe(true)
       expect(result.content[0]!.text).toMatch(/UNSUPPORTED_CAPABILITY/)
       expect(result.content[0]!.text).toMatch(/background subagent/i)
-      expect(result.content[0]!.text).toMatch(/prepareContinuable|capability/i)
+      expect(result.content[0]!.text).toMatch(/continuable|capability/i)
       expect(runs).toHaveLength(0)
       expect(continuableStarts).toHaveLength(0)
     })

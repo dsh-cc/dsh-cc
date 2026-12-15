@@ -2,9 +2,12 @@ name: Formal design
 
 on:
   pull_request:
-    branches: [main]
+    # next channel line: a next-based PR is gated against the next pin
+    # (docs/dev.md §Branch lines), mirroring presubmit.yml. Without this the
+    # Lean/TLA+ gates never see channel-line adaptation work.
+    branches: [main, next]
   push:
-    branches: [main]
+    branches: [main, next]
 
 permissions:
   contents: read
@@ -15,7 +18,7 @@ env:
   # here silently tests against a different harness line and forks the pnpm
   # store cache key. publish.yml derives its pin from presubmit.yml; this
   # workflow is the one place the value is duplicated by hand.
-  DSH_HARNESS_REF: 9c2670d3bce5275e0d1610272958121af87787bb # 0.2.2-rc.5 release commit (keep equal to presubmit.yml)
+  DSH_HARNESS_REF: 3c8592f5417a5cb74e52832ac656260f3a3b58ee # 0.3.0-rc.2 release commit (keep equal to presubmit.yml)
 
 defaults:
   run:

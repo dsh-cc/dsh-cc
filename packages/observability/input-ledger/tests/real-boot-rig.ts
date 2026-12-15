@@ -147,7 +147,7 @@ export async function bootAndRun(
   // cache-health injects ['commands', 'sessions']: the session store comes
   // from the agent-loop dependency set, the command runtime is mounted here.
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(cacheHealth, { enabled: true })
   const release = withLedger ? mountInputLedger(ctx) : undefined
   // Script a few spare responses: a leg may drive further turns after the

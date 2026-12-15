@@ -85,15 +85,17 @@ name: PreSubmit
 on:
   pull_request:
     # Exercise stacked VWA PRs against their immediate dependency as well as main.
-    branches: [main, 'split/vwa-*']
+    # alpha/next channel line: PRs based on those branches are gated against their
+    # own DSH_HARNESS_REF (see docs/dev.md §Branch lines).
+    branches: [main, next, 'split/vwa-*']
   push:
-    branches: [main]
+    branches: [main, next]
 
 env:
   # deepseek-harness pin: single source of truth for the checkout ref and
   # the harness-artifact cache key. publish.yml greps this file for exactly
   # one occurrence of this line — keep it workflow-level and unique.
-  DSH_HARNESS_REF: 9c2670d3bce5275e0d1610272958121af87787bb # 0.2.2-rc.5 release commit
+  DSH_HARNESS_REF: 3c8592f5417a5cb74e52832ac656260f3a3b58ee # 0.3.0-rc.2 release commit (dsh-v0.3.0-rc.2 tag tip)
 
 permissions:
   contents: read

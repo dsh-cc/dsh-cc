@@ -9,7 +9,10 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -18,6 +21,7 @@ import PermissionRules, { PERMISSION_SETTINGS_NAMESPACE, CRITICAL_BASH_PATTERNS,
 import type { PermissionMode } from '@dsh-cc/permission-rules'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const testToolSignal = new AbortController().signal
 
@@ -39,6 +43,8 @@ class MemorySettings extends SettingsProvider {
 async function mount(config: Config = {}, settings: Record<string, unknown> = {}): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -79,8 +85,8 @@ function text(result: ToolExecutionResult): string {
   return first?.type === 'text' ? first.text : JSON.stringify(result.content)
 }
 
-function agentWithSandbox(id: string, sandbox?: string): Agent {
-  const session = Session.create(SessionId(id))
+async function agentWithSandbox(ctx: Context, id: string, sandbox?: string): Promise<Agent> {
+  const session = await createDetachedSession(ctx, { id: SessionId(id) })
   session.append('turn/start', { turn: 1 })
   if (sandbox !== undefined) {
     ;(session.append as (type: string, payload: { mode: string }) => unknown)('sandbox/mode', { mode: sandbox })
@@ -112,7 +118,7 @@ describe('critical deny matrix: patterns × modes × sandbox grants', () => {
         const label = `${command} × ${mode}${sandbox === undefined ? '' : ` × ${sandbox}`}`
         it(`denies ${label} with the guard-layer reason (classifier off, dangerousPatterns replaced)`, async () => {
           const ctx = await mount({}, { dangerousPatterns: ['\\bnevermatches\\b'] })
-          const agent = agentWithSandbox(`m-${mode}-${sandbox ?? 'none'}`.replace(/[^a-z0-9-]/gi, '-'), sandbox)
+          const agent = await agentWithSandbox(ctx, `m-${mode}-${sandbox ?? 'none'}`.replace(/[^a-z0-9-]/gi, '-'), sandbox)
           if (mode === 'plan') {
             ;(agent.session.append as (type: string, payload: { active: boolean }) => unknown)('plan/mode', { active: true })
           } else if (mode !== 'default') {
@@ -180,7 +186,7 @@ describe('settings criticalDeny (append-only, hot reload)', () => {
 describe('bypass-immune DSL regression guard', () => {
   it('a wildcard/prefix bypassImmune rule still parses and denies under bypass', async () => {
     const ctx = await mount({ rules: { bypassImmune: ['edit(.git*)'] } })
-    const agent = agentWithSandbox('dsl-reg')
+    const agent = await agentWithSandbox(ctx, 'dsl-reg')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     const result = await executeModelToolFixture(ctx, exec('edit', { file_path: '.git/config' }, agent))
     expect(result.isError).toBe(true)

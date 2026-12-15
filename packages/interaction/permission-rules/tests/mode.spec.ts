@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import { KNOWN_SESSION_EVENT_TYPES, Session, SessionId } from '@deepseek-ai/dsh-session'
 import {
   foldPermissionMode,
@@ -7,7 +8,7 @@ import {
 } from '../src/mode.ts'
 
 function session(): Session {
-  return Session.create(SessionId(`mode-${Math.random()}`))
+  return detachedSession(SessionId(`mode-${Math.random()}`))
 }
 
 describe('permission/mode session coupling', () => {

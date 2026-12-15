@@ -24,16 +24,19 @@
     "@dsh-cc/command-usage": "workspace:^"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-commands": ">=0.2.2-rc.5",
+    "@deepseek-ai/dsh-commands": ">=0.3.0-rc.2",
     "@deepseek-ai/cordis": ">=0.2.0-rc.2"
   },
   "devDependencies": {
+    "@deepseek-ai/cordis": "link:../../../../deepseek-harness/vendor/cordis",
     "@deepseek-ai/cordis-plugin-loader": "link:../../../../deepseek-harness/vendor/loader",
     "@deepseek-ai/dsh-agent": "link:../../../../deepseek-harness/packages/core/agent",
+    "@deepseek-ai/dsh-agent-loop-testkit": "link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit",
     "@deepseek-ai/dsh-commands": "link:../../../../deepseek-harness/packages/interaction/commands",
     "@deepseek-ai/dsh-session": "link:../../../../deepseek-harness/packages/core/session",
+    "@deepseek-ai/dsh-session-data-persisted": "link:../../../../deepseek-harness/packages/session/session-data-persisted",
     "@deepseek-ai/dsh-session-projection": "link:../../../../deepseek-harness/packages/session/session-projection",
-    "@deepseek-ai/cordis": "link:../../../../deepseek-harness/vendor/cordis"
+    "@deepseek-ai/dsh-session-store": "link:../../../../deepseek-harness/packages/core/session-store"
   },
   "publishConfig": {
     "access": "public"

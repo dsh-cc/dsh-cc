@@ -105,7 +105,9 @@ describe('VWA writing prerequisites', () => {
 })
 
 describe('published VWA writing skill', () => {
-  it('ships both README languages and can load relative resources outside the repository', () => {
+  // Same subprocess class as package-shape.spec.ts: `npm pack` gets an
+  // explicit budget instead of vitest's 5s default.
+  it('ships both README languages and can load relative resources outside the repository', { timeout: 60_000 }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'vwa-plugin-pack-'))
     dirs.push(dir)
     const result = JSON.parse(

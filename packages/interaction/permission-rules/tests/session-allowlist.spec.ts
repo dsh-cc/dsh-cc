@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import { KNOWN_SESSION_EVENT_TYPES, Session, SessionId } from '@deepseek-ai/dsh-session'
 import {
   SESSION_ALLOW_EVENT,
@@ -8,7 +9,7 @@ import {
 } from '../src/session-allowlist.ts'
 
 function session(id = `allow-${Math.random()}`): Session {
-  return Session.create(SessionId(id))
+  return detachedSession(SessionId(id))
 }
 
 /** The last appended event through the extended face. */

@@ -44,7 +44,7 @@ async function mount(root: string, responses: ReturnType<typeof textResponse>[])
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   ctx.tools.register(defineTool({
     name: 'write',
     description: 'write',

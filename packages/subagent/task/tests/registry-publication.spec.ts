@@ -58,7 +58,7 @@ describe('ccCollectorRegistry root-realm publication', () => {
     const { ctx, fiber } = await mounted()
     expect(ctx.get('ccCollectorRegistry')).toBeDefined()
     await fiber.dispose()
-    expect((ctx as unknown as { root: Context }).root.get('ccCollectorRegistry', false)).toBeUndefined()
+    expect(ctx[Context.root].get('ccCollectorRegistry', false)).toBeUndefined()
   })
 })
 
@@ -110,7 +110,7 @@ describe('ccContinuableDisposals root-realm publication (§3.4.4)', () => {
     )
     expect((await service.tryDispose(SessionId('parent-1'), SessionId('child-1'))).held).toBe(true)
     await fiber.dispose()
-    expect((ctx as unknown as { root: Context }).root.get('ccContinuableDisposals', false)).toBeUndefined()
+    expect(ctx[Context.root].get('ccContinuableDisposals', false)).toBeUndefined()
     // Any dispose memo was dropped with the unload; a remount starts empty.
   })
 })

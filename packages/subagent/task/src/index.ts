@@ -16,7 +16,7 @@
  * @module @dsh-cc/subagent-task
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { PinStore } from '@dsh-cc/subagent-resume-pins'
 import {
   collectorFor,
@@ -355,7 +355,7 @@ function mountGraceWindowAutoRelease(ctx: Context, capture: SpawnPinCapture | un
  * @param ctx - the plug context.
  */
 function publishReleaseMarkers(ctx: Context): void {
-  const root = ctx.root as unknown as {
+  const root = ctx[Context.root] as unknown as {
     get(key: string, optional?: boolean): unknown
     provide(key: string, value: unknown): void
     set(key: string, value: unknown): void
@@ -385,7 +385,7 @@ function publishReleaseMarkers(ctx: Context): void {
  * @param ctx - the plug context.
  */
 function publishContinuableDisposals(ctx: Context): void {
-  const root = ctx.root as unknown as {
+  const root = ctx[Context.root] as unknown as {
     get(key: string, optional?: boolean): unknown
     provide(key: string, value: unknown): void
     set(key: string, value: unknown): void
@@ -414,7 +414,7 @@ function publishContinuableDisposals(ctx: Context): void {
  * @param ctx - the plug context.
  */
 function publishCollectorRegistry(ctx: Context): void {
-  const root = ctx.root as unknown as {
+  const root = ctx[Context.root] as unknown as {
     get(key: string, optional?: boolean): unknown
     provide(key: string, value: unknown): void
     set(key: string, value: unknown): void
@@ -443,7 +443,7 @@ function publishCollectorRegistry(ctx: Context): void {
  * @param ledger - the shared runId-keyed ledger.
  */
 function publishOneShotLedger(ctx: Context, ledger: ReturnType<typeof createOneShotLedger>): void {
-  const root = ctx.root as unknown as {
+  const root = ctx[Context.root] as unknown as {
     get(key: string, optional?: boolean): unknown
     provide(key: string, value: unknown): void
     set(key: string, value: unknown): void

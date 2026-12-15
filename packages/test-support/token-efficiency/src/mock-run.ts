@@ -108,7 +108,7 @@ async function bootCcr(
 ): Promise<{ ctx: Context; agent: Agent }> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   void new TokenMeter(ctx)
   pointDshHomeAt(ctx, home)
   await ctx.plugin(ContextCrusher, {
@@ -182,7 +182,7 @@ async function bootCostGate(
 ): Promise<{ ctx: Context; agent: Agent }> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   void new TokenMeter(ctx)
   pointDshHomeAt(ctx, home)
   const engine = new CcBasicCompactionEngine(ctx, { auto: false })

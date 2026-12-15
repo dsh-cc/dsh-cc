@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { PreToolDecision, ToolExecution } from '@dsh-cc/tools'
 import {
@@ -33,7 +34,7 @@ function exec(options: {
   mode?: string
 }): ToolExecution {
   counter += 1
-  const session = Session.create(SessionId(`listener-${counter}`))
+  const session = detachedSession(SessionId(`listener-${counter}`))
   if (options.entered !== undefined) {
     ;(session.append as unknown as (type: string, payload: { path: string }) => void)(WORKTREE_ENTERED_EVENT, { path: options.entered })
   }

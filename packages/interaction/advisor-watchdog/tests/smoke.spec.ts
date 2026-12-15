@@ -92,7 +92,7 @@ async function boot(enabled: boolean, extras?: { subagents?: string }): Promise<
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   // Generous script: turn 1, turn 2, the T2 re-open, and slack.
   const mock = new MockAdapter([textResponse('first answer'), textResponse('second answer'), textResponse('third answer'), textResponse('fourth answer'), textResponse('fifth answer'), textResponse('sixth answer'), textResponse('seventh answer'), textResponse('eighth answer')])
   ctx.llm.registerAdapter(['mock'], mock)

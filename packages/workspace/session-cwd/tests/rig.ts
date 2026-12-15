@@ -10,7 +10,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session/types'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -36,7 +38,7 @@ export interface ServiceRig {
   readonly ctx: Context
   readonly service: WorkingDirectory
   /** A fresh session whose header carries `cwd` (when given). */
-  session(cwd?: string): Session
+  session(cwd?: string): Promise<Session>
   /** A bare agent face bound to `ctx` (the real service composition). */
   agent(session: Session, ctx?: Context): Agent
 }
@@ -48,6 +50,7 @@ export interface ServiceRig {
  */
 export async function serviceRig(options: { defaultDirectory?: string } = {}): Promise<ServiceRig> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
   ctx.provide('systemPrompt', new StubSystemPrompt(new Context()) as never)
@@ -57,11 +60,10 @@ export async function serviceRig(options: { defaultDirectory?: string } = {}): P
   return {
     ctx,
     service,
-    session: cwd => {
-      const id = SessionId(`rig-${++counter}`)
-      const header = { version: 4, id, createdAt: Date.now(), isSeeded: false, ...(cwd === undefined ? {} : { cwd }) }
-      return Session.create(id, [], header as never)
-    },
+    session: cwd => createUnpublishedSession(ctx, {
+      id: SessionId(`rig-${++counter}`),
+      ...(cwd === undefined ? {} : { meta: { cwd } }),
+    }),
     agent: (session, agentCtx = ctx) => ({ session, ctx: agentCtx, inject() {} }) as unknown as Agent,
   }
 }

@@ -8,7 +8,10 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { titleSidecarPath } from '@dsh-cc/memory'
 import * as commandRename from '@dsh-cc/command-rename'
 
@@ -29,12 +32,13 @@ describe('/rename human command', () => {
   async function harness(seam?: { rename: RenameFn }) {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     if (seam) ctx.provide('sessionTitle', seam)
     await ctx.plugin(commandRename)
-    const session = ctx.sessions.create(SessionId(`command-rename-human-${Math.random()}`))
+    const session = await createLiveSession(ctx, { id: SessionId(`command-rename-human-${Math.random()}`) })
     const agent: Agent = {
       id: session.id,
       options: {},
@@ -105,15 +109,16 @@ describe('/rename human command', () => {
     try {
       const ctx = new Context()
       await ctx.plugin(SessionStore)
+      if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(CommandRuntime)
-      await ctx.plugin(SessionProjectionRegistry)
+      if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(AgentRegistry)
       ctx.provide('sessionTitle', {
         rename: (): { title: string } => ({ title: 'Accepted Title' }),
       })
       await ctx.plugin(commandRename)
       const cwd = join(sidecarHome.root, 'workspace')
-      const session = ctx.sessions.create(SessionId('command-rename-sidecar'), { meta: { cwd } })
+      const session = await createLiveSession(ctx, { id: SessionId('command-rename-sidecar'), meta: { cwd } })
       const agent: Agent = {
         id: session.id,
         options: {},
@@ -146,11 +151,12 @@ describe('/rename trailing help request', () => {
   it('answers `/rename help` with the rendered usage text, not a model turn', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandRename)
-  const session = ctx.sessions.create(SessionId(`rename-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`rename-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},
