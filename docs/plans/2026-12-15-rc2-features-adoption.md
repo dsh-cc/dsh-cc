@@ -1,7 +1,7 @@
 # Adopting deepseek-harness 0.3.0-rc.2 optional features into dsh-cc
 
 - **Date**: 2026-12-15
-- **Status**: REV 3 — REV 2 + round-1 findings + the MCP client-swap verdict (§1, operator question 2026-12-15: direct replacement ruled out with the scout gap matrix; upstream OAuth grant model named as a future targeted enhancement). Awaiting three-seat delta re-review; Grok lane restored per operator.
+- **Status**: REV 4 — folded round-2 delta findings from all three seats (critic GO-with-changes ×2 P1; codex NO-GO ×5 P1; grok seat dispatched). No open P0 since round 1; the open items are specification-accuracy defects.
 - **Deliverable**: implementation plan for the subset of upstream 0.3.0-rc.2 features
   that dsh-cc should proactively enable or adopt. No code is written by this document;
   it names every file, its exact change, the order, and the verification gates so an
@@ -9,7 +9,14 @@
 - **Source baseline**: dsh-cc `c05b02d7` (PR #473, main adapted to 0.3.0-rc.2);
   harness sibling checkout at tag `dsh-v0.3.0-rc.2` (`3c8592f541`).
 - **Ledger**: REV 1 `2838b1f0` (critic GO-with-changes: P0×1, P1×2, P2×4; codex NO-GO:
-  P0×1, P1×6, P2×1 — all folded below, none rejected).
+  P0×1, P1×6, P2×1 — all folded, none rejected). REV 2 `da6c2b7e` (round-1 folds).
+  REV 3 `313abfa9` (MCP client-swap verdict). REV 4 = this revision (round-2 folds:
+  critic GO-with-changes — ownership predicate equality case, File-4 mechanism
+  via `applyEntryPatches`, trash-recovery startup step, fingerprint citation,
+  probe specificity; codex NO-GO — clone-case scope-out, crash window as
+  serialized publication + recovery step, winner-preserving bump, cold-archive
+  backup story, opt-out one-way-door documentation, disposable-DSH_HOME gates;
+  grok delta pending — folded on arrival if it reports).
 
 ## 1. Background and scope decision
 
@@ -177,30 +184,39 @@ keep jsonl).
   run `pnpm install` and commit the lockfile diff).
 
 **File 3 — `docs/dev.md`**: add a short section "SQLite session storage (opt-in)":
-the env var, the shared `.segments/sessions.sqlite` database (backup story:
-one file, WAL mode), the legacy-import-on-open behavior, and the
-reader-compatibility caveat in §3.5.
+the env var, the shared `.segments/sessions.sqlite` database plus its
+**cold-archive siblings** (`sessions.sqlite.cold*` — idle-session archiving
+moves events OUT of the main database, so a backup that copies only
+`sessions.sqlite` loses archived history; the documented procedure is:
+shut the host down, then copy the whole `<root>` tree — or use SQLite's
+backup API against a quiesced database), the legacy-import-on-open behavior,
+**the opt-out limitation** (turning the env var off returns to jsonl: an
+imported session reopens at its import-time snapshot — NOT its latest state,
+because sqlite writes never update the jsonl files — and sessions CREATED
+under sqlite are invisible to the jsonl backend; the doc says plainly that
+switching back is a one-way door without an export procedure, which is
+out of scope here), and the reader-compatibility caveat in §3.5.
 
 **File 4 — new test `packages/bundle/cc-shell/tests/session-store-patch.spec.ts`**
-(the per-topic spec naming of that directory; there is no `composition.spec.ts`).
-The test must COMPOSE the patch stack, not parse the yml alone:
-load dsh-base's `cordis.patch.yml` (from the harness sibling checkout via the
-existing devDep link resolution used by neighboring specs) plus
-`cc-shell/cordis.patch.yml`, apply both through the patch compositor
-(`@deepseek-ai/dsh-app-boot`'s apply path or the loader's), and assert the
-effective entry states:
-- default (env unset): jsonl row enabled, sqlite row present but effectively
-  disabled (its `!!js` expression evaluates true → disabled);
-- `DSH_CC_SESSION_STORE=sqlite` (set for the evaluation only, restored after):
-  jsonl row effectively disabled, sqlite row enabled;
-- both assertions evaluate the `!!js` expressions through the loader's expression
-  evaluator with a context providing `dshHomePath` (the loader ctx supplies it at
-  runtime — `INSTALLED:dsh-app-boot/lib/index.js:5278`); if the neighboring specs
-  already have a compositor rig (see `profile-stack.spec.ts`,
-  `background-composition.spec.ts`), reuse it and extend it rather than inventing
-  a new one; the env-var write must be save/restore-bracketed.
-- Also assert the compositor emits NO "entry not found" warning for
-  `session-persistence-sqlite` in either mode (guards the §2 invariant).
+(the per-topic spec naming of that directory; there is no `composition.spec.ts` and
+no `profile-stack.spec.ts` in cc-shell/tests). The test must COMPOSE the patch
+stack, not parse the yml alone — the mechanism is `applyEntryPatches` exported
+by `@deepseek-ai/cordis-plugin-include` (already a cc-shell devDependency;
+`HARNESS:packages/vendor/include/src/index.ts:16`):
+- load dsh-base's `cordis.patch.yml` by an explicit path — add a devDependency
+  `"link:../../../../deepseek-harness/packages/bundle/base"` to cc-shell (the
+  same link pattern as the jsonl link, line 76) and read
+  `<resolved>/cordis.patch.yml`; do NOT fall back to yml-text parsing (every
+  neighboring spec is parse-only — that fallback would hollow this guard);
+- apply base then cc-shell patches through `applyEntryPatches`, and evaluate
+  the `disabled:` `!!js` expressions through the loader's expression evaluator
+  with a context providing `dshHomePath` (loader ctx supplies it at runtime —
+  `INSTALLED:dsh-app-boot/lib/index.js:5278`);
+- assertions: default (env unset, save/restore-bracketed): jsonl row enabled,
+  sqlite row present but effectively disabled; with `DSH_CC_SESSION_STORE=sqlite`:
+  jsonl row effectively disabled, sqlite row enabled; in BOTH modes the
+  compositor emits NO "entry not found" warning for `session-persistence-sqlite`
+  (guards the §2 invariant);
 
 ### 3.3 How the dependency resolves (the design point)
 
@@ -231,15 +247,18 @@ PR description.
 
 - **G1 (static)**: `pnpm --filter @dsh-cc/bundle-shell test` green, including the
   new `session-store-patch.spec.ts` cases.
-- **G2 (durability probe, live, dev-synced scratch profile)**:
-  `DSH_CC_SESSION_STORE=sqlite dsh --profile <scratch>` — create a session, run
-  one turn, shut down, restart, and `/resume` the session: the transcript must
-  survive (database-file existence alone is NOT sufficient — round-1 finding).
-  Additionally: (a) resolve `@deepseek-ai/cordis` from both the sqlite package
-  and a shared-pool package and assert the same physical module (no dual
-  instance); (b) list duplicate `@deepseek-ai/*` roots under the profile
-  (`find <profile>/node_modules/@deepseek-ai -maxdepth 1 -name 'dsh-*'` vs the
-  shared pool) and record them in the PR — a duplicated `zod` or
+- **G2 (durability probe, live, dev-synced scratch profile under a DISPOSABLE
+  `DSH_HOME`)** — all live gates in this plan run with a throwaway
+  `DSH_HOME` so the home-scoped plugin cache and sessions root are never the
+  developer's real ones: `DSH_HOME=<tmp> DSH_CC_SESSION_STORE=sqlite dsh --profile <scratch>` —
+  create a session, run one turn, shut down, restart, and `/resume` the
+  session: the transcript must survive (database-file existence alone is NOT
+  sufficient — round-1 finding). Additionally: (a) resolve `@deepseek-ai/cordis`
+  from both the sqlite package and a shared-pool package (e.g.
+  `node -e "console.log(require.resolve(...))"` from each package directory
+  against the disposable profile's pool) and assert the same physical module
+  (no dual instance); (b) list duplicate `@deepseek-ai/*` roots under the
+  profile and record them in the PR — a duplicated `zod` or
   `dsh-session-persistence-jsonl` is acceptable only if G2 passes end to end;
   any zod-schema cross-instance error surfaced during the boot is a blocker.
   Exit code recorded in the PR.
@@ -248,11 +267,15 @@ PR description.
 - **G4 (import probe)**: with an existing jsonl session in the scratch profile,
   boot with the env var and `/resume` — the legacy session must appear and open
   (upstream import-on-open).
-- **G5 (default-untouched)**: same scratch profile without the env var — jsonl
-  backend mounts exactly as on `c05b02d7`, and `smoke:acp`
+- **G5 (default-untouched AND opt-out behavior)**: same scratch profile without
+  the env var — jsonl backend mounts exactly as on `c05b02d7`, and `smoke:acp`
   (`scripts/smoke-acp.mjs`, a jsonl reader per §2) still passes against the
-  profile — proving the default path and one named blast-radius reader are
-  unharmed.
+  profile. Additionally, after G2+G4 ran under sqlite: (i) the imported
+  session reopens from jsonl at its import-time snapshot (record that the
+  transcript is the older state — this is the documented limitation, not a
+  failure); (ii) the session CREATED under sqlite is absent from the jsonl
+  `/resume` list (same). Both behaviors are recorded in the PR as evidence the
+  opt-out contract of File 3 is what actually happens.
 
 ### 3.5 Known blast radius (documented, not fixed here)
 
@@ -292,45 +315,66 @@ standalone and wired into sync. Contract:
    and written; entries recorded solely in a claude home are out of scope and
    the script says so in its `--help` (the merged-view claude read-root is a
    read-only surface for this tool).
-4. Source-ownership check (round-1 finding: name+cache-path matching alone can
-   clobber a same-named plugin from another marketplace): for each installed key
+4. Source-ownership check (round-2, both seats): for each installed key
    `<name>@<marketplace>`, load `<home>/plugins/known_marketplaces.json`, resolve
-   the marketplace's `installLocation`, and require that the repo root is
-   reachable from it (canonicalized path containment — use
-   `fs.realpathSync` on both, then `startsWith(repoReal + sep)`; the dsh-cc
-   marketplace's clone of this repo or a directory source pointing into it both
-   qualify). Entries failing the check are skipped with a printed notice.
-5. For each remaining entry whose plugin name matches a repo plugin AND whose
-   canonicalized `installPath` sits under `<home>/plugins/cache` (canonicalize
-   with `fs.realpathSync` — raw prefix compares diverge on symlinks):
+   the marketplace's `installLocation`, canonicalize both it and the repo root
+   with `fs.realpathSync`, and accept ONLY when
+   `installReal === repoReal || installReal.startsWith(repoReal + sep)` —
+   the equality arm is load-bearing: the common dev setup is
+   `marketplace add <repo-root>`, where `installLocation === repoReal` exactly.
+   A git-sourced marketplace clone (canonicalized under
+   `<home>/plugins/marketplaces/<name>`) can NEVER satisfy containment and is
+   skipped with a printed notice naming the clone case (out of scope: a clone
+   has no filesystem identity with this repo; matching it would need a
+   source-URL comparison, deliberately not attempted in v1). Entries failing
+   the check are skipped with a printed notice. Fixtures must cover: exact
+   root, nested directory under the repo, separate clone, and unrelated
+   marketplace.
+5. **Startup recovery (before ANY canonicalization or sweeping)** — round-2,
+   both seats: a process killed between the two publish renames leaves an
+   `installPath` absent with its old contents sitting in a `.trash-<name>-*`
+   sibling; the next run's `realpathSync(installPath)` would throw before
+   anything could repair it. So, FIRST: for each plugin key in
+   `installed_plugins.json`, if the recorded `installPath` does not exist but
+   a `.trash-<name>-*` sibling of it does, `rename` the NEWEST such trash dir
+   back to `installPath` and print `recovered <name>`. Only then proceed.
+6. For each remaining entry (from step 4's accepted set) whose plugin name
+   matches a repo plugin AND whose canonicalized `installPath` sits under
+   `<home>/plugins/cache` (canonicalize with `fs.realpathSync` — raw prefix
+   compares diverge on symlinks; safe now because step 5 restored any absent
+   installPath):
    - compute the source fingerprint: SHA-256 over the sorted relative paths +
-     contents of `packages/plugin/<name>` excluding `node_modules`, `lib`, `.git`,
-     and `*.log` — the same file-class rules as `scripts/write-build-fingerprints.mjs`;
+     contents of `packages/plugin/<name>`, excluding `node_modules`, `lib`,
+     `.git`, and `*.log` (this rule is stated here as the contract — it is NOT
+     `write-build-fingerprints.mjs`'s rule, which walks only `src/`+`package.json`
+     and excludes a smaller set; do not copy that walker);
    - read the cache stamp `<installPath>/.dsh-cc-plugin-fingerprint` (absent ⇒
      treated as stale);
-   - if equal: no-op; if different: **staged replace** (round-1 finding:
-     `materializeCacheDir` is an overlay `cp` that never deletes, and mutating
-     the live cache dir in place risks mixed revisions):
+   - if equal: no-op; if different: **staged replace, serialized** (publications
+     happen one at a time; round-2, both seats — `materializeCacheDir` is an
+     overlay `cp` that never deletes, and two renames are not one atomic
+     replacement):
      a. copy `packages/plugin/<name>` → `<installPath>/../.staging-<name>-<pid>-<ts>`
         (full copy, excluding the same file classes as the fingerprint);
      b. write the new stamp into the staging dir;
-     c. publish atomically per directory: `rename(<installPath>, <installPath>/../.trash-…)`
+     c. publish: `rename(<installPath>, <installPath>/../.trash-<name>-<ts>)`
         then `rename(staging, <installPath>)`; on failure of the second rename,
-        rename the trash back (rollback) and exit non-zero;
-     d. sweep `.trash-*` dirs older than 1 hour and any `.staging-*` dirs whose
-        pid is dead (best-effort; never touch anything outside
-        `<cache>/<marketplace>/<plugin>/`);
-     e. bump `lastUpdated` (ISO now) on EVERY entry in `installed_plugins.json`
-        whose canonicalized `installPath` equals the refreshed path (entries
-        across scopes share the cache dir; a shared timestamp preserves their
-        index tiebreak in `pickInstallPath`, `discovery.ts:279-292` — the
-        refreshed dir keeps winning, selection order is unchanged). The version
-        is deliberately NOT changed — same-version cache refresh is the exact
-        capability `updatePlugin` lacks;
+        rename the trash back (in-process rollback) and exit non-zero;
+     d. sweep: `.staging-*` dirs whose pid is dead and `.trash-*` dirs older
+        than 1 hour, both best-effort and only ever inside
+        `<cache>/<marketplace>/<plugin>/` siblings;
+     e. winner-preserving `lastUpdated` bump (round-2): BEFORE mutating state,
+        compute `pickInstallPath` (greatest `lastUpdated`, then later index —
+        `discovery.ts:279-292`) over the entry list for the key; bump
+        `lastUpdated` (same ISO now) ONLY on the entries whose canonicalized
+        `installPath` equals the refreshed path AND that path is the CURRENT
+        winner — a non-winning path must never gain a timestamp that could
+        overtake the winner. The version is deliberately NOT changed —
+        same-version cache refresh is the exact capability `updatePlugin` lacks;
      f. write `installed_plugins.json` atomically (write-temp-then-rename).
-6. Output: one line per plugin — `unchanged <name>`, `refreshed <name> (<n> files)`,
-   or `skipped <name> (<reason>)`; exit 0 even when nothing to do; exit 1 only
-   on IO errors (with a clear message).
+7. Output: one line per plugin — `unchanged <name>`, `refreshed <name> (<n> files)`,
+   `recovered <name>`, or `skipped <name> (<reason>)`; exit 0 even when nothing
+   to do; exit 1 only on IO errors (with a clear message).
 
 **File 2 — `scripts/sync-local-profile.sh`**: after the existing lib-sync
 stamper (end of script), add:
@@ -345,20 +389,30 @@ node "$repo_root/scripts/sync-plugin-cache.mjs" --home "$dsh_home"
 **File 3 — `scripts/sync-plugin-cache.test.mjs`** (new, node:test, same
 convention as `check-harness-pin-sync.test.mjs`). Fixtures: a fake repo tree
 with `packages/plugin/x/.claude-plugin/plugin.json`, a fake home with
-`known_marketplaces.json` (directory source at the fake repo), an installed
-entry, and a stale cache dir. Cases:
+`known_marketplaces.json`, an installed entry, and a stale cache dir. Cases:
 - (a) stale ⇒ cache dir fully REPLACED (a file deleted from the source must be
-  gone from the cache), stamp written, `lastUpdated` bumped on every entry
-  sharing that installPath, version unchanged;
-- (b) fresh stamp ⇒ untouched (byte-identical mtime set optional; assert
-  `lastUpdated` unchanged);
+  gone from the cache), stamp written, `lastUpdated` bumped per the
+  winner-preserving rule, version unchanged;
+- (b) fresh stamp ⇒ untouched (assert `lastUpdated` unchanged);
 - (c) non-cache installPath (e.g. claude-owned) ⇒ skipped;
-- (d) same plugin name under a DIFFERENT marketplace whose installLocation is
-  NOT this repo ⇒ skipped with notice (source-ownership guard);
-- (e) interrupted publish: pre-create a `.staging-` dir with a dead pid ⇒ next
+- (d) source-ownership matrix: installLocation at the repo root exactly
+  (`marketplace add <repo-root>` — the equality arm) ⇒ accepted; nested
+  directory under the repo ⇒ accepted; a git-clone marketplace (installLocation
+  outside the repo, e.g. under the fake home's `marketplaces/`) ⇒ skipped with
+  notice; an unrelated marketplace ⇒ skipped;
+- (e) crash recovery: installPath absent + a `.trash-x-*` sibling with older
+  contents ⇒ next run restores it (rename back) BEFORE anything else, prints
+  `recovered x`, and the subsequent refresh proceeds from the restored dir;
+- (f) interrupted staging: pre-create a `.staging-` dir with a dead pid ⇒ next
   run sweeps it and succeeds;
-- (f) multi-entry same installPath ⇒ both entries' `lastUpdated` move to the
-  same value.
+- (g) winner preservation: two entries for the same key with DIFFERENT
+  installPaths where path A is the current `pickInstallPath` winner and path B
+  is the repo-fingerprinted one being refreshed ⇒ only entries pointing at B
+  are bumped ONLY IF B was already the winner; if A is the winner and A is not
+  the refreshed path, no bump may let B overtake A (assert the winner is
+  unchanged after the run);
+- (h) multi-entry same installPath, all winners ⇒ both entries' `lastUpdated`
+  move to the same value.
 
 **File 4 — `package.json`**: add `"sync:plugin-cache": "node scripts/sync-plugin-cache.mjs"`
 to scripts (next to the sync-related entries).
@@ -371,15 +425,18 @@ installs.
 ### 4.3 Verification gates (W-B)
 
 - **G6**: `node --test scripts/sync-plugin-cache.test.mjs` — exit 0.
-- **G7 (live, cache side)**: dirty a file in `packages/plugin/dsh-cc-agents`
-  (e.g. append a comment to an agent .md), DELETE a second file (a removable
-  fixture-like file), run `scripts/sync-local-profile.sh` against a scratch
-  profile, then confirm the cache dir content changed, the deleted file is GONE
-  from the cache, and `installed_plugins.json.lastUpdated` moved. Record command
-  + exit code.
-- **G8 (live, boot pickup — round-1 addition)**: with the scratch profile,
-  restart dsh and verify the changed content is actually loaded (e.g. the
-  appended comment text visible via the agents listing / skill surface), proving
+- **G7 (live, cache side, under a DISPOSABLE `DSH_HOME`)**: dirty a file in
+  `packages/plugin/dsh-cc-agents` with a change that provably reaches a loaded
+  surface (e.g. edit an agent `.md` frontmatter `description:` line — it
+  surfaces in the agents listing), DELETE a second file (a removable
+  fixture-like file), run `scripts/sync-local-profile.sh` with
+  `DSH_HOME=<tmp>` pointing at a home whose marketplace installLocation is
+  this repo root, then confirm the cache dir content changed, the deleted file
+  is GONE from the cache, and `installed_plugins.json.lastUpdated` moved
+  (winner preserved). Record command + exit code.
+- **G8 (live, boot pickup — round-1 addition)**: with the disposable home,
+  restart dsh and verify the changed content is actually loaded (the edited
+  agent `description:` visible via the agents listing / skill surface), proving
   end-to-end pickup, not just cache bytes.
 - **G9 (idempotence)**: run twice; second run reports `unchanged` for every
   plugin and leaves `lastUpdated` byte-identical.
