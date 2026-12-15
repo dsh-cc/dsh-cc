@@ -395,7 +395,10 @@ standalone and wired into sync. Contract:
       `fs.realpathSync(parent)`, requiring
       `parentReal === cacheReal || parentReal.startsWith(cacheReal + sep)` where
       `cacheReal = fs.realpathSync(<home>/plugins/cache)`. Two ENOENT cases must
-      NOT throw (round-4 codex finding: deleting a plugin's whole cache subtree
+      NOT throw (and for `cacheReal` this subsection is CONTROLLING over step
+      1's "per-key skip" phrasing: a missing cache root is a whole-run clean
+      no-op with its own line, not a per-key skip) — the wording is unified
+      here so an implementer has exactly one reading (round-4 codex finding: deleting a plugin's whole cache subtree
       leaves a recorded winner whose parent is gone; the earlier text wrongly
       claimed the parent always exists): `cacheReal` ENOENT ⇒ the whole run is a
       clean no-op (§1's degenerate-home contract); `parent` ENOENT ⇒ report
@@ -453,10 +456,19 @@ standalone and wired into sync. Contract:
      a. copy `packages/plugin/<name>` → `<installPath>/../.staging-<name>-<pid>-<ts>`
         (full copy, excluding the same file classes as the fingerprint);
      b. write the new stamp into the staging dir;
-     c. publish: `rename(<installPath>, <installPath>/../.trash-<name>-<ts>)`
+     c. publish, using the ONE trash-name format defined in 5c so that
+        recovery and the sweep can recognize what a crash leaves behind:
+        `rename(<installPath>, <installPath>/../.trash-<name>-<leaf>-<pid>-<ts>)`
         then `rename(staging, <installPath>)`; on failure of the second rename,
-        rename the trash back (in-process rollback) and exit non-zero. Sweeping
-        is NOT done here — see step 5e, which runs once per invocation;
+        rename the trash back (in-process rollback) and exit non-zero. `<leaf>`
+        is the winning `installPath`'s own directory name (the `<version>`
+        segment), `<pid>` is this process's pid, `<ts>` is epoch millis — the
+        exact triple 5c matches and 5e sweeps. The staging dir uses the same
+        triple with the `.staging-` prefix. (Naming is ours alone: upstream's
+        own orphan convention is an in-directory `.orphaned_at` marker and it
+        never deletes — `packages/compat/cc-plugin-manager/src/install.ts:103-136`
+        — so `.trash-*`/`.staging-*` cannot collide with it.) Sweeping is NOT
+        done here — see step 5e, which runs once per invocation;
      d. **monotonic `lastUpdated` bump for the winner only**: let
         `prev = Date.parse(winning entry's lastUpdated)` (NaN/absent ⇒ `-Infinity`)
         and `next = Math.max(prev, Date.now())`; write `new Date(next).toISOString()`
