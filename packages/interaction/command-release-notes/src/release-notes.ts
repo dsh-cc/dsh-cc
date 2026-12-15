@@ -17,6 +17,19 @@
 /** The bundled changelog, newest section first. */
 export const CHANGELOG = `# Release notes
 
+## 0.9.8-alpha.1
+
+- fix(subagent): make resume-pin service reads fail-soft across realms (#446)
+- fix(memory): stop dream starvation on the mutation lease with a bounded FIFO wait (#447)
+- feat(observability): add the shadow-verdict ledger for the systemone consumer features (#448)
+- feat(alpha): adapt to deepseek-harness 0.2.3-alpha.3 (W1–W12C) (#451)
+- feat(instructions): gate agent-prose rules and shrink AGENTS.md to the eval-validated set (port of #455) (#458)
+- feat(writing): research correspondence and evidence discipline (port of #453) (#459)
+- feat(dsh-cc-mode): add official /dsh-cc-mode operating-mode plugin (port of #456) (#460)
+- feat(alpha): adapt to deepseek-harness 0.3.0-alpha.1 (#466)
+- feat(tools): port the upstream execution-host feature (#468) (#469)
+- feat(release): wire the alpha publishing channel (#470)
+
 ## 0.9.6 — a mathematical research harness and two writing-citation repairs
 
 - **Math harness** — a new marketplace plugin, \`dsh-cc-math\`, adds a
