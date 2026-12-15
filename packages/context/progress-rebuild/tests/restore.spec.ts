@@ -18,13 +18,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { KNOWN_SESSION_EVENT_TYPES, Session, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { KNOWN_SESSION_EVENT_TYPES, SessionId, SessionLogOffset, SessionSeq, buildSessionHeader } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import type { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { ToolCallId, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, mountAgentLoopTestDependencies, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import { appendProgressRebuildInjected, PROGRESS_REBUILD_INJECTED_EVENT } from '../src/events.ts'
@@ -52,8 +54,14 @@ function seedProgress(session: Agent['session']): void {
   })
   appendEvent(session, 'todo/write', { todos: [{ content: 'write the restore spec', status: 'in_progress' }] })
   appendEvent(session, 'tool/call', { callId: 'c1', name: 'bash', arguments: JSON.stringify({ command: 'pnpm test' }) })
+  // 0.3.0 validates a restored log's messages, so the fixture must carry the
+  // canonical identified tool-result message a real append would record.
   appendEvent(session, 'tool/result', {
-    message: { isError: false, content: [{ type: 'text', text: 'ok' }], source: { callId: 'c1' } },
+    message: createToolResultMessage({
+      callId: ToolCallId('c1'),
+      content: [{ type: 'text', text: 'ok' }],
+      isError: false,
+    }),
   }, true)
   appendEvent(session, 'user/message', createUserMessage({
     content: [{ type: 'text', text: 'keep shipping the feature' }],
@@ -71,7 +79,7 @@ function seedProgress(session: Agent['session']): void {
 async function liveRig(): Promise<{ ctx: Context; agent: Agent; events: SessionEvent[] }> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('ok')]))
   // Collect the recorded log BEFORE agent creation (emit scope is captured per session).
   const events: SessionEvent[] = []
@@ -81,10 +89,23 @@ async function liveRig(): Promise<{ ctx: Context; agent: Agent; events: SessionE
   return { ctx, agent, events }
 }
 
+/** The log a storage read hands to a cold replay: complete, borrowed, frozen. */
+function decodedLog(session: Agent['session'], events: readonly SessionEvent[]): DecodedSessionLog {
+  return {
+    header: session.header,
+    events,
+    inheritedEventCount: session.inheritedEventCount,
+    eventState: 'shared-frozen',
+  }
+}
+
 /** The resumed composition: a FRESH context that loads this package (§5 item 5). */
 async function resumedRig(): Promise<{ ctx: Context; registry: SessionProjectionRegistry; rows: unknown[]; dispatched: number }> {
   const ctx = new Context()
-  await mountAgentLoopTestDependencies(ctx)
+  // 0.3.0 seeds checkpoint rows through the SessionData provider, so the replay
+  // side needs the Memory provider (`restoreCheckpoint`) rather than a Store.
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
   const rows: unknown[] = []
   let dispatched = 0
   ctx.on('session/event', (_session: unknown, event: SessionEvent) => {
@@ -110,8 +131,8 @@ describe('projection restore + measurement admission (§5 item 5, §5.3(g))', ()
     expect(events.length).toBeGreaterThan(0)
     expect(events[0]!.seq).toBe(0) // the full log: restore's cold-read base
 
-    const { registry, rows, dispatched } = await resumedRig()
-    const cold = registry.restore({}, events, SessionLogOffset(0), agent.session.header, agent.session.inheritedEventCount)
+    const { ctx: coldCtx, rows, dispatched } = await resumedRig()
+    const cold = restoreCheckpoint(coldCtx, {}, decodedLog(agent.session, events))
     expect(cold.checkpoint['progress-rebuild']?.val).toEqual(live)
 
     // §5.3(g): the replay path dispatches nothing and emits no measurement rows.
@@ -123,13 +144,15 @@ describe('projection restore + measurement admission (§5 item 5, §5.3(g))', ()
     const { ctx, agent, events } = await liveRig()
     seedProgress(agent.session)
     const live = (ctx.get('sessionProjections') as SessionProjectionRegistry).stateOf(agent.session, 'progress-rebuild')
-    const { registry, rows } = await resumedRig()
+    const { ctx: resumedCtx, rows } = await resumedRig()
 
     const cut = Math.max(1, Math.floor(events.length / 2))
     const head = events.slice(0, cut)
-    const tail = events.slice(cut)
-    const first = registry.restore({}, head, SessionLogOffset(0), agent.session.header, agent.session.inheritedEventCount)
-    const second = registry.restore(first.checkpoint, tail, SessionLogOffset(tail[0]!.seq as number), agent.session.header, agent.session.inheritedEventCount)
+    // The checkpoint rows a store would have written at the cut, then the
+    // complete log replayed from them: the rows stand for the head, so only the
+    // forward tail is folded.
+    const first = restoreCheckpoint(resumedCtx, {}, decodedLog(agent.session, head))
+    const second = restoreCheckpoint(resumedCtx, first.checkpoint, decodedLog(agent.session, events))
     expect(second.checkpoint['progress-rebuild']?.val).toEqual(live)
     expect(rows).toHaveLength(0)
   })
@@ -138,10 +161,14 @@ describe('projection restore + measurement admission (§5 item 5, §5.3(g))', ()
     const { ctx, agent, events } = await liveRig()
     seedProgress(agent.session)
     const live = (ctx.get('sessionProjections') as SessionProjectionRegistry).stateOf(agent.session, 'progress-rebuild')
-    const { registry, rows } = await resumedRig()
-    const restored = registry.restore({}, events, SessionLogOffset(0), agent.session.header, agent.session.inheritedEventCount)
-    const session2 = Session.create(SessionId('pr-restore-resumed'))
-    registry.hydrate(session2, restored.checkpoint, events, SessionLogOffset(0))
+    const { ctx: resumedCtx, registry, rows } = await resumedRig()
+    const log = decodedLog(agent.session, events)
+    const restored = restoreCheckpoint(resumedCtx, {}, log)
+    // The seeded read open: rows + log become data whose state cells already
+    // hold the restored value, so the resumed Session reads it without folding.
+    const data = (resumedCtx.sessionData as MemorySessionDataService)
+      .replayDecodedLog(log, { checkpoint: restored.checkpoint })
+    const session2 = Session.fromData(data, { mode: 'restore' })
     expect(registry.stateOf(session2, 'progress-rebuild')).toEqual(live)
     expect(rows).toHaveLength(0) // §5.3(g): materialization emits no rows
   })
@@ -160,8 +187,8 @@ describe('KNOWN admission through the real jsonl backend (§5 item 5, second hal
     await ctx.plugin(Plugin, { readSettings: () => ({ enabled: true, maxLines: 120, includeVerified: true }) })
     await ctx.plugin(JsonlSessionPersistence, { root })
 
-    const seed = Session.create(SessionId('pr-jsonl-reopen'))
-    const write = await ctx.sessionPersistence.create(seed.header)
+    const seed = buildSessionHeader(SessionId('pr-jsonl-reopen'))
+    const write = await ctx.sessionPersistence.create(seed)
     await write.append([
       { type: 'turn/start', seq: SessionSeq(0), time: 1000, data: { turn: 1 } },
       { type: PROGRESS_REBUILD_INJECTED_EVENT, seq: SessionSeq(1), time: 1001, data: { bytes: 1, sections: 1, path: 'pre-step' } },

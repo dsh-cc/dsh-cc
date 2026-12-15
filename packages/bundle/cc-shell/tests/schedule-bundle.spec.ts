@@ -62,7 +62,7 @@ async function harness(): Promise<Context> {
   const persistenceRoot = mkdtempSync(join(tmpdir(), 'cc-schedule-bundle-'))
   await ctx.plugin(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
   ctx.on('session/flush', () => {})
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   return ctx
 }
 

@@ -116,7 +116,10 @@ describe('formal-design skill distribution', () => {
     expect(entry).toContain('${CLAUDE_SKILL_DIR}/scripts/lean-check-evidence.mjs')
     expect(entry).toContain('${CLAUDE_SKILL_DIR}/scripts/check-combined-evidence.mjs')
   })
-  it('includes the complete skill tree in the actual npm publish manifest', () => {
+  // Shells out to `npm pack --dry-run`; node + npm CLI startup alone can
+  // exceed vitest's 5s default under a loaded CI runner (seen on PR #465's
+  // first unit-tests run), so the subprocess owns an explicit budget.
+  it('includes the complete skill tree in the actual npm publish manifest', { timeout: 60_000 }, () => {
     const pack = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json'], { cwd: PKG_DIR, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))[0]
     const packed = new Set(pack.files.map((f: { path: string }) => f.path))
     const walk = (dir: string, prefix = ''): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(dir, e.name), prefix + e.name + '/') : [prefix + e.name])

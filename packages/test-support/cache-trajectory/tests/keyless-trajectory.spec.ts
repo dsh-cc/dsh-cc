@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool } from '@dsh-cc/tools'
 import type { TrajectoryRunResult } from '../src/index.ts'
 import {
   cacheTrajectoryReportSchema,

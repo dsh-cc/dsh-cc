@@ -69,7 +69,7 @@ export async function mountTrajectoryTestStack(
   }
   mountDeepSeekRoute.inject = ['llm']
   await ctx.plugin(mountDeepSeekRoute)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   if (options.ccPlugins === true) {
     await ctx.plugin(TokenMeter)
     // Mounted passive (config default auto:false): the cc agent-plane plugin

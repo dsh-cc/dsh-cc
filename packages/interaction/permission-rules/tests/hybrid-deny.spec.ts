@@ -6,7 +6,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type { ToolExecution } from '@dsh-cc/tools'
 import {
   CLASSIFIER_EVENT,
@@ -223,7 +224,7 @@ function stageExec(opts: { session?: Session; args?: unknown } = {}): ToolExecut
 }
 
 function sessionOf(id: string): Session {
-  return Session.create(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd: '/work' })
+  return detachedSession(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd: '/work' })
 }
 
 function decided(overrides: Partial<DecidedCall> = {}): DecidedCall {

@@ -21,7 +21,7 @@
  * `startActivation({ provider: 'spawn', delivery: 'caller' })`, and the
  * returned activation's result/dispose back the `SubagentRun` the manager
  * wraps. A replay hit fabricates the `SubagentRun` locally — no model call.
- * This provider has no `prepareContinuable`, so the manager routes it as
+ * This provider declares no `continuable` capability, so the manager routes it as
  * external BY DESIGN: `start` is the only point on the ptc-host dispatch
  * (`startActivation({ provider: 'cc-workflow-journal' })`) where a replay hit
  * can be admitted without a model call.

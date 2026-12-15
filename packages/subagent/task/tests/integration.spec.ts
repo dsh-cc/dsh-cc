@@ -83,7 +83,7 @@ async function setup(
   // The subagent runtime's cold-resume delivery resolves sessions through
   // the session-query engine.
   await ctx.plugin(SessionQuery)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(ControlTools)
@@ -341,7 +341,12 @@ describe('Task background mode — cold resume (§4.12)', () => {
         ))
       .map(event => (event.data.content as { type: string; text?: string }[])
         .flatMap(block => block.type === 'text' ? [block.text] : []).join(''))
-    expect(texts[0]).toBe('slow work')
+    expect(texts[0]).toBe('Agent lead sent a message: ')
+    // 0.2.3-alpha.3 wraps the child's initial task in the harness agent-message
+    // envelope (harness subagent manager.ts:426 `createAgentMessage(parent, …,
+    // spec.prompt)`), so the task text rides as the block right after the
+    // "Agent <name> sent a message: " prefix on the same first user/message.
+    expect(texts[1]).toBe('slow work')
     expect(delivered.some(entry => entry.includes('keep going'))).toBe(true)
   }, 20_000)
 })

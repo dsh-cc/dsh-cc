@@ -20,7 +20,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
@@ -97,7 +97,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // dispose a lazily instance-provided registry with it. Provide it from the ROOT
   // fiber (register-if-absent) so every preset standing-mounted tree shares the one
   // instance, and so it is ACTIVE before any instance mounts.
-  const mcpConnections = await ensureMcpConnections(ctx.root)
+  const mcpConnections = await ensureMcpConnections(ctx[Context.root])
 
   // The spawn-time model resolver is provided by the `@dsh-cc/model-aliases`
   // routes service (`ccModelRoutes`). Query it lazily on every spawn so mount
@@ -207,7 +207,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       for (const server of registrations) {
         try {
           // Idempotent per serverName: a second preset tree's mount is a no-op.
-          await mountMcpServerOnce(ctx.root, CcMcpClient, server)
+          await mountMcpServerOnce(ctx[Context.root], CcMcpClient, server)
           deferredNames.push(server.serverName)
           results.push(`mcp server ${server.serverName} mounted from ${file}`)
         } catch (error) {

@@ -6,7 +6,10 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { PermissionRuleSet } from '@dsh-cc/permission-rules/types'
 import * as commandPermissions from '@dsh-cc/command-permissions'
 import { renderPermissions } from '@dsh-cc/command-permissions/permissions'
@@ -35,8 +38,9 @@ async function harness(withService: boolean): Promise<{
 }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   // Shared write-order log: the plan command stub and the engine setMode
   // both append here so tests assert cross-service ordering.
@@ -56,7 +60,7 @@ async function harness(withService: boolean): Promise<{
     })
   }
   const plugin = await ctx.plugin(commandPermissions)
-  const session = ctx.sessions.create(SessionId(`command-permissions-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`command-permissions-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},
@@ -321,11 +325,12 @@ describe('/permissions trailing help request', () => {
   it('answers `/permissions help` with the rendered usage text, not a model turn', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandPermissions)
-  const session = ctx.sessions.create(SessionId(`permissions-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`permissions-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},

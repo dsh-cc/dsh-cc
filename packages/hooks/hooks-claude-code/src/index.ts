@@ -230,7 +230,7 @@ export function apply(ctx: Context, config: Config): void {
   // and every context resolves it. The bridge fiber keeps the lifecycle:
   // an effect clears the publication on unload; consumers degrade to
   // `undefined` (their default behavior) instead of holding a dead runner.
-  const root = ctx.root
+  const root = ctx[Context.root]
   const hookRunInvoke = (point: string, payload: unknown, opts: { signal: AbortSignal }) =>
     runPoint(point, '', payload, { signal: opts.signal })
   const rootKey = root[Context.isolate]['hookRun']

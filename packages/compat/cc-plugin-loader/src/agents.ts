@@ -269,7 +269,7 @@ class CcPluginAgentsRegistry implements CcPluginAgentsService {
  * @returns the shared live registry.
  */
 function publishCcPluginAgents(ctx: Context): CcPluginAgentsRegistry {
-  const root = ctx.root
+  const root = ctx[Context.root]
   // The CcPluginsService idiom verbatim (bundle/cc-shell/src/ccPlugins.ts):
   // inspect the isolate slot, provide on first publication, take the slot
   // back via set after an unload cleared it (or a stale sibling held it).
@@ -340,7 +340,7 @@ export async function mountAgents(options: MountAgentsOptions): Promise<{ dispos
   // undiscoverable by Task, matching the historical colon guard.
   const registry = options.ctx !== undefined && prefix !== undefined
     ? {
-      root: options.ctx.root as unknown as {
+      root: options.ctx[Context.root] as unknown as {
         get(key: string, optional?: boolean): unknown
         set(key: string, value: unknown): void
       },

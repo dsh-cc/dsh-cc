@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import { KNOWN_SESSION_EVENT_TYPES, Session, SessionId } from '@deepseek-ai/dsh-session'
 import { WORKTREE_ENTERED_EVENT, foldSessionCwd } from '../src/events.ts'
 
 function session(): Session {
-  return Session.create(SessionId(`cwd-${Math.random()}`))
+  return detachedSession(SessionId(`cwd-${Math.random()}`))
 }
 
 /** Append a legacy cwd event through the widened wire face (no writer API). */

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { SESSION_ALLOW_EVENT } from '../src/session-allowlist.ts'
@@ -12,7 +13,7 @@ import type { PermissionMode } from '../src/types.ts'
 const SANDBOX_REASON = 'sandbox escalation: operation outside the per-call policy'
 
 function agentWithCwd(cwd: string | undefined): Agent {
-  const session = Session.create(SessionId(`sbx-${Math.random()}`))
+  const session = detachedSession(SessionId(`sbx-${Math.random()}`))
   return {
     id: 'agent-1',
     session,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { ToolExecution, ToolExecutionResult } from '@dsh-cc/tools'
@@ -32,7 +33,7 @@ function exec(opts: { name?: string; args?: unknown; session?: Session; signal?:
 }
 
 function sessionOf(id: string, cwd = '/work'): Session {
-  return Session.create(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
+  return detachedSession(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
 }
 
 const text = (t: string): ContentBlock => ({ type: 'text', text: t })

@@ -20,6 +20,8 @@ import * as ToolWebFetch from '@dsh-cc/tool-web-fetch'
 import type { ModelRoutes } from '@dsh-cc/model-aliases'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const FETCH_RESULT = {
   url: 'https://example.com/x',
@@ -42,6 +44,8 @@ interface SetupOptions {
 
 async function setup(options: SetupOptions = {}) {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntimeCC)
   // Upstream split execution into pluggable executors: a composition that
@@ -263,6 +267,8 @@ describe('error paths', () => {
 describe('replacement of stock dsh-tool-web web_fetch', () => {
   it('mounts exactly one web_fetch (ours) next to a fetch:false stock tool-web', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntimeCC)
     // Upstream split execution into pluggable executors: a composition that

@@ -69,7 +69,7 @@ async function mount(root: string, responses: ReturnType<typeof textResponse>[],
   await mountAgentLoopTestDependencies(ctx)
   // Real backend, DEFAULT compression (zstd) — no 'none' stand-in (§5.8).
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   if (gate) {
     ctx.tools.register(defineTool({
       name: 'read',

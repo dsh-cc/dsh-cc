@@ -14,6 +14,7 @@ import ToolRuntime from '@dsh-cc/tools'
 import { apply } from '@dsh-cc/mcp-client/src/index.ts'
 import type { Config } from '@dsh-cc/mcp-client'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 function crashConfig(): Config {
   return {
@@ -53,6 +54,7 @@ describe('supervisor warn carries the stdio stderr tail (real child)', () => {
 
   it('attaches the crash banner to the connection-failed warn', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that

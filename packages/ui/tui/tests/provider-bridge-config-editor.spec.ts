@@ -84,7 +84,7 @@ async function mount(opts: { userDoc?: Record<string, unknown>; profilePatch?: u
   if (opts.profilePatch !== undefined) writeFileSync(join(dir, 'cordis.patch.yml'), JSON.stringify(opts.profilePatch))
   const profile: ProfileContext = {
     name: 'test', startedBundles: ['test-bundle'], dir, patchPath: join(dir, 'cordis.patch.yml'),
-    installAnchor: join(home, 'package.json'), cwd: home, home, overlays: [], telemetryDisabledEnv: undefined,
+    installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [], telemetryDisabledEnv: undefined,
   }
   const root = new Context()
   await root.plugin(MemorySettings, { doc: opts.userDoc ?? {} })

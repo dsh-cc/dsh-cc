@@ -16,6 +16,8 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import type { Scope } from '@deepseek-ai/dsh-scope'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import * as SerenaFirst from '@dsh-cc/prompt-extras/serena-first'
 import type { Config } from '@dsh-cc/prompt-extras/serena-first'
 
@@ -62,6 +64,8 @@ interface Entry {
  */
 async function host(options: { config?: Config; entries?: Entry[]; withPlugin?: boolean } = {}) {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   for (const section of FS_SECTIONS) ctx.systemPrompt.section(section)
   if (options.entries !== undefined) {
@@ -207,6 +211,8 @@ describe('scope-less assemblies', () => {
 describe('deployments without the fs sections', () => {
   it('still renders the policy section and never throws', async () => {
     const ctx = new Context()
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     ctx.provide('mcpConnections', { entries: () => [{ name: 'serena', state: 'ready', toolCount: 30 }] })
     await ctx.plugin(SerenaFirst, {})

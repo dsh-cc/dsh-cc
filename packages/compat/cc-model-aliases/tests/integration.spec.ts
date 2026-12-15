@@ -68,7 +68,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0]): Prom
   const root = mkdtempSync(join(tmpdir(), 'dsh-alias-effort-'))
   roots.push(root)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(SubagentFork, { providerName: 'fork' })

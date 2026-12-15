@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -12,6 +14,14 @@ import PermissionRules, { PERMISSION_SETTINGS_NAMESPACE, type Config } from '@ds
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 const testToolSignal = new AbortController().signal
 
@@ -33,6 +43,8 @@ class MemorySettings extends SettingsProvider {
 async function mount(config: Config = {}): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -40,7 +52,8 @@ async function mount(config: Config = {}): Promise<Context> {
   await ctx.plugin(CcToolExecutor)
   // ApprovalService injects `sessionProjections`; without it the plugin does not
   // activate and every ask degrades to the no-seam deny.
-  await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(ApprovalService, { policy: 'ask' })
   ctx.on('approval/request', async () => 'allowed-once')
   await ctx.plugin(PermissionRules, {
@@ -89,14 +102,14 @@ function text(result: ToolExecutionResult): string {
 }
 
 function openTurnAgent(id: string): Agent {
-  const session = Session.create(SessionId(id))
+  const session = detachedSession(SessionId(id))
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }
 
 /** An agent whose session carries a working directory (enables the escape check). */
 function openAgentWithCwd(id: string, cwd: string): Agent {
-  const session = Session.create(SessionId(id), undefined, {
+  const session = detachedSession(SessionId(id), undefined, {
     version: 4,
     isSeeded: false,
     id: SessionId(id),
@@ -227,6 +240,8 @@ describe('settings config and hot reload', () => {
   it('merges settings rules with config rules by source priority', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -255,6 +270,8 @@ describe('settings config and hot reload', () => {
   it('hot-reloads on settings change (old listener re-reads merged state)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -282,6 +299,8 @@ describe('settings config and hot reload', () => {
   it('fails loud when settings carry a malformed rule', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -362,6 +381,8 @@ describe('session mode overrides (durable)', () => {
   it('auto mode prompts on a classifier-LOW rule ask (F1 proxy removed — design doc D3; strict-rule auto)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -369,7 +390,8 @@ describe('session mode overrides (durable)', () => {
     await ctx.plugin(CcToolExecutor)
     // ApprovalService injects `sessionProjections`; without it the plugin does not
     // activate and every ask degrades to the no-seam deny.
-    await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService, { policy: 'ask' })
     const asked: unknown[] = []
     ctx.on('approval/request', async request => { asked.push(request); return 'allowed-once' })
@@ -393,6 +415,8 @@ describe('session mode overrides (durable)', () => {
   it('auto mode still asks on a classifier-MEDIUM call', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -400,7 +424,8 @@ describe('session mode overrides (durable)', () => {
     await ctx.plugin(CcToolExecutor)
     // ApprovalService injects `sessionProjections`; without it the plugin does not
     // activate and every ask degrades to the no-seam deny.
-    await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService, { policy: 'ask' })
     const asked: unknown[] = []
     ctx.on('approval/request', async request => { asked.push(request); return 'allowed-once' })
@@ -444,7 +469,7 @@ describe('session mode overrides (durable)', () => {
   it('session/created pin: bypassPermissions default pins the new session to full access', async () => {
     const ctx = await mount({ defaultMode: 'bypassPermissions' })
     ctx.reflect.provide('shell', { sandboxMode: 'workspace-write' } as never)
-    const session = ctx.sessions.create(SessionId('pin-bypass'))
+    const session = await liveSession(ctx, SessionId('pin-bypass'))
     // 0.2.2: the pin lands one microtask after the creation announcement.
     await new Promise(resolve => queueMicrotask(resolve))
     expect(foldPermissionMode(session.snapshotEvents())).toBe('bypassPermissions')
@@ -453,7 +478,7 @@ describe('session mode overrides (durable)', () => {
 
   it('session/created pin: plan default seeds plan/mode active on the new session', async () => {
     const ctx = await mount({ defaultMode: 'plan' })
-    const session = ctx.sessions.create(SessionId('pin-plan'))
+    const session = await liveSession(ctx, SessionId('pin-plan'))
     await new Promise(resolve => queueMicrotask(resolve))
     expect(foldPlanMode(session.snapshotEvents())).toBe(true)
   })
@@ -551,6 +576,8 @@ describe('risk-classifier escalation', () => {
   it('allows an out-of-scope write under bypassPermissions (MEDIUM → allow)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -558,7 +585,8 @@ describe('risk-classifier escalation', () => {
     await ctx.plugin(CcToolExecutor)
     // ApprovalService injects `sessionProjections`; without it the plugin does not
     // activate and every ask degrades to the no-seam deny.
-    await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService, { policy: 'ask' })
     const asked: unknown[] = []
     ctx.on('approval/request', async request => { asked.push(request); return 'allowed-once' })
@@ -580,6 +608,8 @@ describe('risk-classifier escalation', () => {
   it('asks on an out-of-scope write under default mode (MEDIUM → ask)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -587,7 +617,8 @@ describe('risk-classifier escalation', () => {
     await ctx.plugin(CcToolExecutor)
     // ApprovalService injects `sessionProjections`; without it the plugin does not
     // activate and every ask degrades to the no-seam deny.
-    await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService, { policy: 'ask' })
     const asked: unknown[] = []
     ctx.on('approval/request', async request => { asked.push(request); return 'allowed-once' })
@@ -626,6 +657,8 @@ describe('defaultMode getter (live merged settings default)', () => {
   it('reflects a settings reload (live state, not a boot snapshot)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -643,6 +676,8 @@ describe('autoSuspensionReason (D6 service notice seam)', () => {
   async function mountWithSettings(): Promise<Context> {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
