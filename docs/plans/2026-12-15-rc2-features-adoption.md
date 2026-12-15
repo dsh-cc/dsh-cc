@@ -1,127 +1,170 @@
 # Adopting deepseek-harness 0.3.0-rc.2 optional features into dsh-cc
 
 - **Date**: 2026-12-15
-- **Status**: REV 1 — DRAFT, awaiting three-seat cold review.
+- **Status**: REV 2 — folded critic (GO-with-changes) + codex (NO-GO) round-1 findings; awaiting two-seat delta re-review. Grok seat unavailable (lane auth failure), roster reduction stated to the operator.
 - **Deliverable**: implementation plan for the subset of upstream 0.3.0-rc.2 features
   that dsh-cc should proactively enable or adopt. No code is written by this document;
   it names every file, its exact change, the order, and the verification gates so an
   implementer can proceed without design decisions.
 - **Source baseline**: dsh-cc `c05b02d7` (PR #473, main adapted to 0.3.0-rc.2);
   harness sibling checkout at tag `dsh-v0.3.0-rc.2` (`3c8592f541`).
+- **Ledger**: REV 1 `2838b1f0` (critic GO-with-changes: P0×1, P1×2, P2×4; codex NO-GO:
+  P0×1, P1×6, P2×1 — all folded below, none rejected).
 
 ## 1. Background and scope decision
 
 The feature survey of `dsh-v0.2.2-rc.5..dsh-v0.3.0-rc.2` (5068 commits, 571 non-merge
-`feat`) produced five candidate workstreams. Two of them collapse to verified
-non-work items once the current tree is read (evidence below); one is a deferred
-non-goal; two remain as real work:
+`feat`) produced five candidate workstreams. Two collapse to verified non-work or
+deferred items once the current tree is read (evidence below); two remain as real work:
 
 | Candidate | Verdict | Evidence |
 |---|---|---|
 | W-A SQLite session persistence (opt-in) | **WORK** (§3) | patch-layer swap is mechanically possible; dependency resolution is the design point |
 | W-B plugin cache refresh on dev sync | **WORK** (§4) | the "已合并 ≠ 已生效" gap is real and reproducible |
 | Subagent model routing runtime-configurable | NON-WORK: at parity | `packages/compat/cc-model-aliases/src/resolver.ts:32-33` — "a configured value still wins over this fallback"; the `model-aliases` settings namespace overlays builtin aliases (`service.ts:44`), plugin agents resolve through it (`packages/compat/cc-plugin-loader/src/agents.ts:183-192`), the plugin README documents the flow (`packages/plugin/dsh-cc-agents/README.md:26`), and resume-time model recovery is governed by resume-pins (`packages/subagent/resume-pins/src/policy.ts:19-42`, `onUnavailableModel`). Upstream's additions here (persisted model choices, plugin-page default model) are either covered by resume-pins or are UI we do not ship. |
-| MCP OAuth (grants / passive refresh / re-auth) | NON-WORK: own implementation at parity | `packages/mcp/mcp-client/src/auth.ts:1-20` (RFC 9728→8414, PKCE, DCR, refresh, 401 retry) — dsh-cc ships its own client and does not consume `@deepseek-ai/dsh-mcp-client`'s OAuth face |
-| session-auto-resume bundle | DEFERRED non-goal | upstream `@deepseek-ai/dsh-session-auto-resume` drags `dsh-storage-domain` + `dsh-typert-protocol` + `dsh-api-session-controller` Remote namespaces — four new inject surfaces in dsh-cc; dsh-cc's TUI already covers the user-facing case via the project resume marker (`packages/launcher/tui/bootstrap.mjs:60-63`, `packages/bundle/cc-tui/cordis.patch.yml:73`). Revisit only if marker-based resume proves insufficient. |
+| MCP OAuth grant lifecycle | DEFERRED with a **documented capability gap** (not parity) | dsh-cc's own client covers PKCE, DCR, refresh, 401 retry (`packages/mcp/mcp-client/src/auth.ts`), but it stores tokens under server-name-derived references (`auth.ts:45-72`), logs authorization URLs rather than completing an authorization-code flow in-client, and invalidates stored tokens before unauthorized recovery (`connection.ts:184`). Upstream's grant lifecycle binds grants to endpoint+issuer+client+scope, checks grant identity during requests, and does passive serialized refresh (`HARNESS:packages/mcp/mcp-client/src/oauth-credentials.ts:20-37,210-245`). Adopting that lifecycle is a real future candidate, out of scope here. |
+| session-auto-resume bundle | DEFERRED non-goal | upstream `@deepseek-ai/dsh-session-auto-resume` drags `dsh-storage-domain` + `dsh-typert-protocol` + `dsh-api-session-controller` Remote namespaces — four new inject surfaces in dsh-cc. dsh-cc's TUI marker resumes REOPENING a known project session (`packages/launcher/tui/bootstrap.mjs:60-63`, `packages/bundle/cc-tui/cordis.patch.yml:73`); upstream restores interrupted turns across sessions after a crash — adjacent but distinct capabilities. Revisit if marker-based resume proves insufficient for crash recovery. |
 | exec-host / remote execution | NON-GOAL | rc.1 adaptation verdict: no consumers in dsh-cc's tool plane; recorded in the tools fork DRIFT_ALLOWANCE and README "Not adopted" |
 
 Non-goals for the whole plan: changing default persistence (jsonl stays the
 default), upstream's compaction checkpoint-handoff instruction text (dsh-cc's
-compaction packages are its own), any UI-plane feature.
+compaction packages are its own), the MCP OAuth grant-lifecycle gap (§1, deferred),
+any UI-plane feature.
 
-## 2. Current-state anchors (verified this session)
+## 2. Current-state anchors (verified this session, incl. round-1 review)
 
-All `file:line` references were read on `c05b02d7` unless prefixed `HARNESS:`.
+All `file:line` references were read on `c05b02d7` unless prefixed `HARNESS:`
+(harness checkout at tag `dsh-v0.3.0-rc.2`) or `INSTALLED:` (the live runtime under
+`~/.dsh/`).
 
 - The jsonl persistence is mounted by **dsh-base**, not by dsh-cc:
   `HARNESS:packages/bundle/base/cordis.patch.yml:142-145` —
-  `- id: session-persistence-jsonl / name: '@deepseek-ai/dsh-session-persistence-jsonl' / config.root: !!js dshHomePath('sessions')`.
-- dsh-cc's `cc-shell` bundle patch already disables and re-mounts dsh-base rows:
+  `- id: session-persistence-jsonl / name: '@deepseek-ai/dsh-session-persistence-jsonl' / config.root: !!js dshHomePath('sessions')`
+  (inside dsh-base's single large `- insert:` block).
+- dsh-cc's `cc-shell` bundle patch already overrides dsh-base rows at top level:
   `packages/bundle/cc-shell/cordis.patch.yml:12-23` (`- id: tools / disabled: true`,
-  `- id: tool-executor-native / disabled: true`) — the swap pattern is established.
+  `- id: tool-executor-native / disabled: true`) — the same-id disable pattern.
+- **Patch compositor invariant (round-1 finding, both seats)**: a top-level
+  non-`insert` patch row whose `id` does NOT exist in the entry map is warned
+  (`patch: entry <id> not found`) and SKIPPED —
+  `INSTALLED:~/.dsh/profiles/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js`
+  (`applyPatches`, ~line 527); same behavior `HARNESS:packages/vendor/include/src/patch.ts:143-164`.
+  Therefore: **same-id overrides go at top level; NEW rows must go inside an
+  `- insert:` block** — cc-shell adds new rows inside its existing insert list
+  (`cordis.patch.yml:229-231`), and its own comments document the top-level-vs-insert
+  semantics (`:49-52`, `:112-114`).
 - **`disabled:` accepts `!!js` expressions** — verified against the installed loader:
-  `~/.dsh/profiles/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js:473-477`
+  `INSTALLED:~/.dsh/profiles/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js:473-477`
   ("Effective disabled state: a `!!js` expression evaluates against the loader";
   `isJsExpr(options.disabled) ? Boolean(this.evaluate(options.disabled.__jsExpr))`).
   Precedent for env-driven config in a patch yml:
   `packages/bundle/cc-tui/cordis.patch.yml:73`
-  (`autoResume: !!js process.env.DSH_CC_AUTO_RESUME === '1'`).
+  (`autoResume: !!js process.env.DSH_CC_AUTO_RESUME === '1'`). `dshHomePath` is a
+  loader-context global available to bundle patches (`INSTALLED:dsh-app-boot/lib/index.js:5278`).
 - Upstream sqlite plugin contract: `HARNESS:packages/session/session-persistence-sqlite/src/index.ts` —
   `Config = { root (required), compression, listConcurrency (default 3), recovery: 'replace'|'report' (default 'replace'), coldAfterDays (default 30) }`;
   it mounts a `session-persistence-sqlite-service` that wraps a
   `JsonlSessionPersistence` for legacy import on open.
-- Storage layout stays `<root>/<projectKey>/<sessionId>/` with a per-session
-  `sessions.sqlite` file (`HARNESS:.../session-persistence-sqlite/src/persistence.ts:62-63`)
-  and `HARNESS:.../src/paths.ts` (`encodeSegment`, `projectKey` — JSONL retains a
-  separate copy of the same helpers, so directory shapes match).
+- **SQLite storage layout (round-1 correction)**: ONE shared database at
+  `<root>/.segments/sessions.sqlite` across all sessions
+  (`HARNESS:.../session-persistence-sqlite/src/persistence.ts:60-63` —
+  `this.directory = join(this.rootPath, '.segments')`, `path: join(this.directory, 'sessions.sqlite')`,
+  `legacyRoot: this.rootPath`). The `<root>/<projectKey>/<sessionId>/` directory shape
+  (from `HARNESS:.../src/paths.ts`) is the legacy-JSONL layout the import reader and
+  the archive/`coldAfterDays` machinery operate on, not per-session databases.
 - **Dependency resolution**: the shared pool `~/.dsh/profiles/node_modules/@deepseek-ai/`
   (249 packages) contains `dsh-session-persistence-jsonl` and
   `dsh-session-query-sqlite` but **NOT** `dsh-session-persistence-sqlite`
-  (it is absent from `HARNESS:packages/bundle/base/package.json` deps). The
-  profile-local pattern for packages with `@deepseek-ai/*` peers is proven in
-  production (`~/.dsh/profiles/tui/node_modules/@deepseek-ai/` holds
-  `cosmokit`, `dsh-web-fetch-http`, `schemastery`; peers resolve by walking up to
-  the shared pool).
-- Readers of the sessions tree that assume jsonl file names (blast-radius inventory):
+  (absent from `HARNESS:packages/bundle/base/package.json` deps). The profile root's
+  `pnpm-workspace.yaml` sets `nodeLinker: hoisted` and `autoInstallPeers: false`
+  (verified round 1), so a bundle-shell dependency tree lands its transitive
+  `@deepseek-ai/*` deps at the profile root — evidenced today by `cosmokit` /
+  `schemastery` sitting profile-locally as transitives of the direct profile dep
+  `dsh-web-fetch-http` (the direct-dep placement of that package is NOT the precedent
+  for a bundle-shell dependency — round-1 correction). Resolution probes from a
+  profile-local package and from shared `dsh-base` reach the SAME physical cordis
+  module (round-1 verification), so no dual-instance of cordis — but sqlite's own
+  `dependencies` (`dsh-llm`, `dsh-brand`, `dsh-session-format`,
+  `dsh-session-persistence-jsonl`, `schemastery`, `zod@4.6.6`, `koffi`) will exist
+  BOTH profile-locally and in the shared pool; G2 must check for identity-sensitive
+  duplicates (§3.4).
+- Readers of the sessions tree that assume jsonl file names (blast-radius inventory,
+  expanded in round 1):
   - `packages/session/session-forensics/src/scan.ts:4` — expects `session.v4.jsonl.zstd`;
-  - `packages/memory/memory-consolidation/src/index.ts:132` — walks `join(defaultDshHome(),'sessions')`;
+  - `packages/memory/memory-consolidation/src/index.ts:132` walks the root, and the
+    file-name logic lives in `.../src/session-scan.ts:47` (`V4_STREAM`);
   - `packages/memory/memory/src/title-sidecar.ts:27-28` — reads a sidecar next to session files;
+  - `scripts/smoke-acp.mjs:226-241` — searches v4/v3/legacy JSONL headers under
+    `<home>/sessions/<projectKey>/<sessionId>/` and fails when absent (an active
+    `smoke:acp` gate in `package.json`);
+  - `scripts/audit-subagent-children.mjs:155-161` — discovers only `session.jsonl.zstd`;
+  - `packages/interaction/permission-rules/scripts/replay-gauge-asks.mjs:37-49` and
+    `.../replay-segment-coverage.mjs:160` — select/read v3 JSONL transcripts
+    (pre-existing v3-only limitation, not a new sqlite regression);
   - `/resume` lists through the persistence service (works for both backends);
     `command-resume` README already names `dsh-session-query-sqlite` as an example backend.
 - Plugin cache: state dir `~/.dsh/plugins` (`packages/compat/cc-plugin-manager/src/paths.ts:60-70`),
   cache layout `<cache>/<marketplace>/<plugin>/<version>` (`install.ts:51-53`),
   same version ⇒ update no-op (`update.ts:57-59`), `materializeCacheDir` at
-  `install.ts:140`. Dev sync touches only profile `node_modules`
-  (`scripts/sync-local-profile.sh:40-41`) and never the plugin cache — the
-  "已合并 ≠ 已生效" gap.
+  `install.ts:140-143` — which is ONLY `cp(sourceDir, dest, { recursive: true })`:
+  an overlay that never deletes, not a replace (round-1 finding, both seats).
+  Installed-plugin id format is `<name>@<marketplace>`
+  (`packages/compat/cc-plugin-manager/src/resolve-id.ts:34-39`); discovery picks the
+  winning installPath by greatest `lastUpdated` then later array index
+  (`packages/compat/cc-plugin-loader/src/discovery.ts:279-292`). Dev sync touches
+  only profile `node_modules` (`scripts/sync-local-profile.sh:40-41`) and never the
+  plugin cache — the "已合并 ≠ 已生效" gap.
 
 ## 3. W-A — opt-in SQLite session persistence
 
 ### 3.1 Goal and shape
 
 A user opts in with `DSH_CC_SESSION_STORE=sqlite`; the default stays jsonl with
-byte-identical behavior (the disabled-expression evaluates false and the new row
-is inert). Sessions live in the same `dshHomePath('sessions')` root; legacy jsonl
-sessions import on open (upstream plugin behavior, no dsh-cc code).
+byte-identical behavior. Sessions live under the same `dshHomePath('sessions')`
+root, but sqlite keeps ONE shared database at `<root>/.segments/sessions.sqlite`
+(plus its `legacyRoot` view of the existing jsonl tree); legacy jsonl sessions
+import on open (upstream plugin behavior, no dsh-cc code).
 
 ### 3.2 Changes
 
-**File 1 — `packages/bundle/cc-shell/cordis.patch.yml`** (append two rows at top
-level, after the `tool-executor-native` block; comment style of the file applies):
+**File 1 — `packages/bundle/cc-shell/cordis.patch.yml`**, two edits:
+
+(1) A top-level same-id override that disables the base jsonl row under the
+opt-in (same pattern as `tools` / `tool-executor-native`, `cordis.patch.yml:12-23`):
 
 ```yaml
 # Opt-in SQLite session persistence (deepseek-harness 0.3.0-rc.2). The base
 # bundle mounts the jsonl backend; when DSH_CC_SESSION_STORE=sqlite this row
-# disables it and the sqlite row below mounts instead, on the same root. The
-# loader evaluates `disabled:` expressions (cordis-plugin-loader lib/index.js
-# "effective disabled state"), same mechanism as cc-tui's autoResume config.
+# disables it and the sqlite row inside the insert list below mounts instead,
+# on the same root. The loader evaluates `disabled:` expressions
+# (cordis-plugin-loader lib/index.js "effective disabled state"), same
+# mechanism as cc-tui's autoResume config.
 - id: session-persistence-jsonl
   disabled: !!js process.env.DSH_CC_SESSION_STORE === 'sqlite'
-
-# Same root as the jsonl row: the sqlite backend keeps the
-# <root>/<projectKey>/<sessionId>/ directory shape (a per-session
-# sessions.sqlite), imports legacy jsonl sessions on open, archives idle
-# sessions after coldAfterDays, and reads the jsonl settings for the import
-# reader. coldAfterDays 30 matches the upstream default.
-- id: session-persistence-sqlite
-  name: '@deepseek-ai/dsh-session-persistence-sqlite'
-  disabled: !!js process.env.DSH_CC_SESSION_STORE !== 'sqlite'
-  config:
-    root: !!js dshHomePath('sessions')
-    compression: zstd
-    coldAfterDays: 30
 ```
 
-Ordering contract: the `session-persistence-jsonl` disable row is a same-id
-restatement at top level of the bundle patch — exactly the `tools` /
-`tool-executor-native` pattern (`cordis.patch.yml:12-23`). The sqlite row is a
-new plugin id, so `insert:` is not required for it (it is a plain new row in the
-patch's plugin list, like the existing `decision-usage` row in
-`packages/preset/cc/agent.shared.cordis.yml:574-577`). If the patch schema
-requires new rows inside `- insert:`, place the sqlite row in the existing
-insert list instead — the implementer verifies against how `cc-shell`'s patch
-already adds new plugin rows and follows that precedent; both shapes are
-schema-legal, the disabled-expressions are what carry the gate.
+(2) The new sqlite row INSIDE the existing `- insert:` list of the same file
+(a new-id row at top level would be warned and skipped by the patch compositor —
+§2; this is not a stylistic choice):
+
+```yaml
+    # Same root as the jsonl row. The sqlite backend keeps ONE shared database
+    # at <root>/.segments/sessions.sqlite (legacyRoot = the sessions root), so
+    # the existing <root>/<projectKey>/<sessionId>/ jsonl tree is imported on
+    # open, not rewritten. coldAfterDays 30 matches the upstream default
+    # (idle-session archiving; jsonl files are never deleted by it).
+    - id: session-persistence-sqlite
+      name: '@deepseek-ai/dsh-session-persistence-sqlite'
+      disabled: !!js process.env.DSH_CC_SESSION_STORE !== 'sqlite'
+      config:
+        root: !!js dshHomePath('sessions')
+        compression: zstd
+        coldAfterDays: 30
+```
+
+The two `disabled:` expressions are exact complements, so exactly one backend is
+mounted under any environment value (including values other than `sqlite`, which
+keep jsonl).
 
 **File 2 — `packages/bundle/cc-shell/package.json`**:
 - add `"@deepseek-ai/dsh-session-persistence-sqlite": "0.3.0-rc.2"` to
@@ -129,66 +172,98 @@ schema-legal, the disabled-expressions are what carry the gate.
   `packages/launcher/tui/bootstrap.mjs:32-33`; bump with harness pin bumps);
 - add the same package as a devDependency
   `"link:../../../../deepseek-harness/packages/session/session-persistence-sqlite"`
-  next to the existing jsonl link (line 76).
+  next to the existing jsonl link (line 76). After editing, regenerate
+  `pnpm-lock.yaml` (`pnpm install --lockfile-only` is not used in this repo —
+  run `pnpm install` and commit the lockfile diff).
 
-**File 3 — `docs/dev.md`**: add a short section "SQLite session storage (opt-in)"
-under the persistence/channel notes: the env var, what changes on disk, the
-legacy-import behavior, and the reader-compatibility caveat in §3.5.
+**File 3 — `docs/dev.md`**: add a short section "SQLite session storage (opt-in)":
+the env var, the shared `.segments/sessions.sqlite` database (backup story:
+one file, WAL mode), the legacy-import-on-open behavior, and the
+reader-compatibility caveat in §3.5.
 
-**File 4 — `packages/bundle/cc-shell/tests/composition.spec.ts`**: two cases —
-(a) default: yml snapshot keeps jsonl mounted, sqlite row present-but-disabled
-(plain row disabled-expression must evaluate false under unset env);
-(b) opt-in: with `DSH_CC_SESSION_STORE=sqlite` set for the loader evaluation,
-jsonl row disabled, sqlite row enabled. Follow the existing test file's rig;
-assert on the parsed patch rows (loader entry `disabled` effective state), not
-on yml text.
+**File 4 — new test `packages/bundle/cc-shell/tests/session-store-patch.spec.ts`**
+(the per-topic spec naming of that directory; there is no `composition.spec.ts`).
+The test must COMPOSE the patch stack, not parse the yml alone:
+load dsh-base's `cordis.patch.yml` (from the harness sibling checkout via the
+existing devDep link resolution used by neighboring specs) plus
+`cc-shell/cordis.patch.yml`, apply both through the patch compositor
+(`@deepseek-ai/dsh-app-boot`'s apply path or the loader's), and assert the
+effective entry states:
+- default (env unset): jsonl row enabled, sqlite row present but effectively
+  disabled (its `!!js` expression evaluates true → disabled);
+- `DSH_CC_SESSION_STORE=sqlite` (set for the evaluation only, restored after):
+  jsonl row effectively disabled, sqlite row enabled;
+- both assertions evaluate the `!!js` expressions through the loader's expression
+  evaluator with a context providing `dshHomePath` (the loader ctx supplies it at
+  runtime — `INSTALLED:dsh-app-boot/lib/index.js:5278`); if the neighboring specs
+  already have a compositor rig (see `profile-stack.spec.ts`,
+  `background-composition.spec.ts`), reuse it and extend it rather than inventing
+  a new one; the env-var write must be save/restore-bracketed.
+- Also assert the compositor emits NO "entry not found" warning for
+  `session-persistence-sqlite` in either mode (guards the §2 invariant).
 
 ### 3.3 How the dependency resolves (the design point)
 
 Runtime: `@dsh-cc/bundle-shell`'s dependency tree installs
-`@deepseek-ai/dsh-session-persistence-sqlite` into the profile-local
-`node_modules` (the `dsh-web-fetch-http` precedent). Its peers
-(`@deepseek-ai/cordis`, `dsh-session`, `dsh-session-persistence`) resolve by
-walking up to the shared pool `~/.dsh/profiles/node_modules/@deepseek-ai/`, the
-same physical copies the running app uses — no dual-instance break.
+`@deepseek-ai/dsh-session-persistence-sqlite` at the profile root (the profile's
+`nodeLinker: hoisted` layout — same placement as today's `cosmokit` /
+`schemastery` transitives). Its peers (`@deepseek-ai/cordis`, `dsh-session`,
+`dsh-session-persistence`) resolve to the shared pool
+`~/.dsh/profiles/node_modules/@deepseek-ai/` — the same physical cordis the
+running app uses (verified round 1 by resolution probes). Residual risk: the
+package's own `dependencies` will exist BOTH profile-locally and in the shared
+pool; G2 (§3.4) must detect identity-sensitive duplicates and compare resolved
+module identities rather than trusting the layout.
 
 Dev: the devDependency link satisfies imports during build/test. For a live dev
 boot with `DSH_CC_SESSION_STORE=sqlite`, the profile-local copy comes from the
-bundle install (a profile booted from the dev repo has `@dsh-cc` libs synced by
-`sync-local-profile.sh`, which copies only `@dsh-cc/*` — see W-B; the sqlite
-package is `@deepseek-ai/*` and is NOT synced). Therefore **Gate G3** (below)
-must first confirm profile-local resolution; if the loader cannot resolve the
-yml-named plugin from the profile-local tree in the dev setup, the fallback is a
-one-line addition to `scripts/sync-local-profile.sh` copying the linked package
-into `$profile_dir/node_modules/@deepseek-ai/` (same copy loop as the `@dsh-cc`
-one, scope name changed) — the implementer adds that only if G3 fails, and
-records the outcome in the PR description.
+bundle install; the dev-repo-synced profile (`sync-local-profile.sh` copies only
+`@dsh-cc/*`) will NOT have it. Therefore **Gate G3** must first confirm
+profile-local resolution in the dev setup; if the loader cannot resolve the
+yml-named plugin there, the fallback is extending `scripts/sync-local-profile.sh`
+with a copy of the linked package into `$profile_dir/node_modules/@deepseek-ai/`
+(flat copy, never a symlink — the script header documents why symlinks
+realpath back into the dev tree and create a second cordis instance). The
+implementer adds that fallback only if G3 fails, and records the outcome in the
+PR description.
 
 ### 3.4 Verification gates (W-A)
 
 - **G1 (static)**: `pnpm --filter @dsh-cc/bundle-shell test` green, including the
-  two new composition cases.
-- **G2 (resolve probe, live)**: in a scratch profile, `DSH_CC_SESSION_STORE=sqlite dsh --profile <scratch>` —
-  boot must reach the main loop with the sqlite backend mounted (log line from
-  the plugin, or a session created and `<sessionsRoot>/<projectKey>/<id>/sessions.sqlite`
-  existing after one turn). Exit code recorded in the PR.
-- **G3 (dev-resolution probe)**: same boot in the dev-repo-synced profile; if the
-  plugin fails to resolve, apply the documented fallback in §3.3 and re-run.
+  new `session-store-patch.spec.ts` cases.
+- **G2 (durability probe, live, dev-synced scratch profile)**:
+  `DSH_CC_SESSION_STORE=sqlite dsh --profile <scratch>` — create a session, run
+  one turn, shut down, restart, and `/resume` the session: the transcript must
+  survive (database-file existence alone is NOT sufficient — round-1 finding).
+  Additionally: (a) resolve `@deepseek-ai/cordis` from both the sqlite package
+  and a shared-pool package and assert the same physical module (no dual
+  instance); (b) list duplicate `@deepseek-ai/*` roots under the profile
+  (`find <profile>/node_modules/@deepseek-ai -maxdepth 1 -name 'dsh-*'` vs the
+  shared pool) and record them in the PR — a duplicated `zod` or
+  `dsh-session-persistence-jsonl` is acceptable only if G2 passes end to end;
+  any zod-schema cross-instance error surfaced during the boot is a blocker.
+  Exit code recorded in the PR.
+- **G3 (dev-resolution probe)**: G2's boot in the dev-repo-synced profile; if the
+  plugin fails to resolve, apply the documented §3.3 fallback and re-run.
 - **G4 (import probe)**: with an existing jsonl session in the scratch profile,
   boot with the env var and `/resume` — the legacy session must appear and open
   (upstream import-on-open).
 - **G5 (default-untouched)**: same scratch profile without the env var — jsonl
-  backend mounts exactly as on `c05b02d7` (no behavior delta; compare boot log
-  persistence line).
+  backend mounts exactly as on `c05b02d7`, and `smoke:acp`
+  (`scripts/smoke-acp.mjs`, a jsonl reader per §2) still passes against the
+  profile — proving the default path and one named blast-radius reader are
+  unharmed.
 
 ### 3.5 Known blast radius (documented, not fixed here)
 
-Under the opt-in, the three jsonl-file-name readers degrade: session-forensics
-scan, memory-consolidation's directory walk, title-sidecar. The doc section
-(File 3) states this plainly: those tools are jsonl-only until a follow-up;
-the opt-in is for users who want sqlite's idle-archiving and compaction more
-than those readers. Fixing them is explicitly out of scope (a follow-up plan
-if adoption lands).
+Under the opt-in, the jsonl-file-name readers degrade: session-forensics scan,
+memory-consolidation's session scan, title-sidecar, `smoke-acp`,
+`audit-subagent-children`, and (pre-existing v3-only limitation, unchanged by
+this work) the permission-rules replay scripts. The doc section (File 3) states
+this plainly, tool by tool: those tools are jsonl-only until a follow-up; the
+opt-in is for users who want sqlite's idle-archiving and store compaction more
+than those readers. Fixing them is explicitly out of scope (a follow-up plan if
+adoption lands).
 
 ## 4. W-B — plugin cache refresh on dev sync (fingerprint-aware)
 
@@ -210,46 +285,80 @@ standalone and wired into sync. Contract:
    root relative to the script). No network, no git writes.
 2. Discover plugins: iterate `packages/plugin/*/.claude-plugin/plugin.json`;
    the plugin name is the manifest's `name`.
-3. Read `~/.dsh/plugins/installed_plugins.json` (shape:
-   `plugins[id]: InstallEntry[]`, id `"<marketplace>/<name>"` — see
-   `packages/compat/cc-plugin-manager/src/types.ts` and `install.ts:203`).
-4. For each installed entry whose plugin name matches a repo plugin AND whose
-   `installPath` sits under `<home>/plugins/cache`:
+3. Read `<home>/plugins/installed_plugins.json`. Keys are `<name>@<marketplace>`
+   (`resolve-id.ts:34-39` — the marketplace part is everything after the LAST
+   `@`); values are `InstallEntry[]` (`types.ts:37-50`: `scope`, `installPath`,
+   `version`, `installedAt`, `lastUpdated`). ONLY the dsh home's file is read
+   and written; entries recorded solely in a claude home are out of scope and
+   the script says so in its `--help` (the merged-view claude read-root is a
+   read-only surface for this tool).
+4. Source-ownership check (round-1 finding: name+cache-path matching alone can
+   clobber a same-named plugin from another marketplace): for each installed key
+   `<name>@<marketplace>`, load `<home>/plugins/known_marketplaces.json`, resolve
+   the marketplace's `installLocation`, and require that the repo root is
+   reachable from it (canonicalized path containment — use
+   `fs.realpathSync` on both, then `startsWith(repoReal + sep)`; the dsh-cc
+   marketplace's clone of this repo or a directory source pointing into it both
+   qualify). Entries failing the check are skipped with a printed notice.
+5. For each remaining entry whose plugin name matches a repo plugin AND whose
+   canonicalized `installPath` sits under `<home>/plugins/cache` (canonicalize
+   with `fs.realpathSync` — raw prefix compares diverge on symlinks):
    - compute the source fingerprint: SHA-256 over the sorted relative paths +
-   contents of `packages/plugin/<name>` excluding `node_modules`, `lib`, `.git`,
-   and `*.log` — the same file-class rules as `scripts/write-build-fingerprints.mjs`;
+     contents of `packages/plugin/<name>` excluding `node_modules`, `lib`, `.git`,
+     and `*.log` — the same file-class rules as `scripts/write-build-fingerprints.mjs`;
    - read the cache stamp `<installPath>/.dsh-cc-plugin-fingerprint` (absent ⇒
-   treated as stale);
-   - if equal: no-op; if different: re-materialize the cache dir by calling the
-   SAME `materializeCacheDir(cacheDir, marketplace, name, version, sourceDir)`
-   from `packages/compat/cc-plugin-manager/lib/index.js` (re-export it from
-   `src/index.ts` if it is not already in the export list — check lines 49-56;
-   the script imports the built lib by a relative path so workspace resolution
-   cannot diverge), then write the new stamp into the new cache dir, then bump
-   `lastUpdated` (ISO now) on that entry in `installed_plugins.json` with an
-   atomic write (write-temp-then-rename, same as `saveJsonFileAtomic`).
-   The version is deliberately NOT changed — same-version cache refresh is the
-   exact capability `updatePlugin` lacks.
-5. Output: one line per plugin — `unchanged <name>` or `refreshed <name> (<n> files)`;
-   exit 0 even when nothing to do; exit 1 only on IO errors (with a clear message).
+     treated as stale);
+   - if equal: no-op; if different: **staged replace** (round-1 finding:
+     `materializeCacheDir` is an overlay `cp` that never deletes, and mutating
+     the live cache dir in place risks mixed revisions):
+     a. copy `packages/plugin/<name>` → `<installPath>/../.staging-<name>-<pid>-<ts>`
+        (full copy, excluding the same file classes as the fingerprint);
+     b. write the new stamp into the staging dir;
+     c. publish atomically per directory: `rename(<installPath>, <installPath>/../.trash-…)`
+        then `rename(staging, <installPath>)`; on failure of the second rename,
+        rename the trash back (rollback) and exit non-zero;
+     d. sweep `.trash-*` dirs older than 1 hour and any `.staging-*` dirs whose
+        pid is dead (best-effort; never touch anything outside
+        `<cache>/<marketplace>/<plugin>/`);
+     e. bump `lastUpdated` (ISO now) on EVERY entry in `installed_plugins.json`
+        whose canonicalized `installPath` equals the refreshed path (entries
+        across scopes share the cache dir; a shared timestamp preserves their
+        index tiebreak in `pickInstallPath`, `discovery.ts:279-292` — the
+        refreshed dir keeps winning, selection order is unchanged). The version
+        is deliberately NOT changed — same-version cache refresh is the exact
+        capability `updatePlugin` lacks;
+     f. write `installed_plugins.json` atomically (write-temp-then-rename).
+6. Output: one line per plugin — `unchanged <name>`, `refreshed <name> (<n> files)`,
+   or `skipped <name> (<reason>)`; exit 0 even when nothing to do; exit 1 only
+   on IO errors (with a clear message).
 
 **File 2 — `scripts/sync-local-profile.sh`**: after the existing lib-sync
 stamper (end of script), add:
 
 ```bash
 # Refresh the plugin cache for repo-sourced plugins (fingerprint-aware,
-# same-version re-materialize — updatePlugin cannot do this). See
+# same-version staged re-materialize — updatePlugin cannot do this). See
 # docs/plans/2026-12-15-rc2-features-adoption.md §4.
 node "$repo_root/scripts/sync-plugin-cache.mjs" --home "$dsh_home"
 ```
 
 **File 3 — `scripts/sync-plugin-cache.test.mjs`** (new, node:test, same
-convention as `check-harness-pin-sync.test.mjs`): fixture tree with a fake
-`packages/plugin/x/.claude-plugin/plugin.json` + fake home with
-`installed_plugins.json` and a stale cache dir; assert (a) stale ⇒ cache dir
-contents replaced + stamp written + `lastUpdated` bumped, version unchanged;
-(b) fresh stamp ⇒ untouched; (c) non-cache installPath (e.g. claude-owned) ⇒
-skipped.
+convention as `check-harness-pin-sync.test.mjs`). Fixtures: a fake repo tree
+with `packages/plugin/x/.claude-plugin/plugin.json`, a fake home with
+`known_marketplaces.json` (directory source at the fake repo), an installed
+entry, and a stale cache dir. Cases:
+- (a) stale ⇒ cache dir fully REPLACED (a file deleted from the source must be
+  gone from the cache), stamp written, `lastUpdated` bumped on every entry
+  sharing that installPath, version unchanged;
+- (b) fresh stamp ⇒ untouched (byte-identical mtime set optional; assert
+  `lastUpdated` unchanged);
+- (c) non-cache installPath (e.g. claude-owned) ⇒ skipped;
+- (d) same plugin name under a DIFFERENT marketplace whose installLocation is
+  NOT this repo ⇒ skipped with notice (source-ownership guard);
+- (e) interrupted publish: pre-create a `.staging-` dir with a dead pid ⇒ next
+  run sweeps it and succeeds;
+- (f) multi-entry same installPath ⇒ both entries' `lastUpdated` move to the
+  same value.
 
 **File 4 — `package.json`**: add `"sync:plugin-cache": "node scripts/sync-plugin-cache.mjs"`
 to scripts (next to the sync-related entries).
@@ -262,11 +371,17 @@ installs.
 ### 4.3 Verification gates (W-B)
 
 - **G6**: `node --test scripts/sync-plugin-cache.test.mjs` — exit 0.
-- **G7 (live)**: dirty a file in `packages/plugin/dsh-cc-agents` (e.g. append a
-  comment to an agent .md), run `scripts/sync-local-profile.sh` against a
-  scratch profile, then confirm the cache dir content changed and
-  `installed_plugins.json.lastUpdated` moved. Record command + exit code.
-- **G8 (idempotence)**: run twice; second run reports `unchanged` for every
+- **G7 (live, cache side)**: dirty a file in `packages/plugin/dsh-cc-agents`
+  (e.g. append a comment to an agent .md), DELETE a second file (a removable
+  fixture-like file), run `scripts/sync-local-profile.sh` against a scratch
+  profile, then confirm the cache dir content changed, the deleted file is GONE
+  from the cache, and `installed_plugins.json.lastUpdated` moved. Record command
+  + exit code.
+- **G8 (live, boot pickup — round-1 addition)**: with the scratch profile,
+  restart dsh and verify the changed content is actually loaded (e.g. the
+  appended comment text visible via the agents listing / skill surface), proving
+  end-to-end pickup, not just cache bytes.
+- **G9 (idempotence)**: run twice; second run reports `unchanged` for every
   plugin and leaves `lastUpdated` byte-identical.
 
 ## 5. Implementation order
@@ -282,23 +397,27 @@ Branch: `feat/rc2-features-adoption` off `c05b02d7`. One PR per workstream
 ## 6. What an implementer must NOT do
 
 - Do not flip the default store, add a settings namespace for it, or touch
-  dsh-base's jsonl row (the disable is dsh-cc's patch only).
-- Do not "adopt" exec-host, auto-resume, or MCP-OAuth work in the same PRs.
+  dsh-base's jsonl row beyond the same-id disable in dsh-cc's patch.
+- Do not place the sqlite row at the patch top level (the compositor skips
+  unknown top-level ids — §2).
+- Do not "adopt" exec-host, auto-resume, the MCP OAuth grant lifecycle, or
+  model-routing work in the same PRs.
 - Do not modify `updatePlugin`'s same-version no-op (release semantics stay).
-- Do not widen the plugin-cache script beyond repo-sourced plugins (no
-  marketplace cloning, no network).
+- Do not widen the plugin-cache script beyond repo-sourced, dsh-home-installed
+  plugins (no marketplace cloning, no network, no claude-home writes).
 
 ## 7. Review anchors for the cold seats
 
 Load-bearing claims to attack:
-- `disabled: !!js` actually gates a base-bundle row from a dependent bundle's
-  patch (loader lib evidence in §2; G2 is the live proof).
-- Profile-local `@deepseek-ai/*` installs resolve peers from the shared pool
-  without dual-instance breakage (§3.3; G3 is the live proof; the fallback is
-  specified for the dev case).
-- Same-version cache re-materialize with a `lastUpdated` bump is enough for a
-  booted session to pick the new plugin code (plugin cache is read at boot;
-  `sync-local-profile.sh:24-26` documents the restart requirement — G7 proves
-  the cache side; the boot pick-up is the existing documented behavior).
-- The three jsonl-only readers (§3.5) are the complete set of file-name-level
-  consumers of the sessions tree (any missed consumer is a P1 finding).
+- The two-row env-gated swap (top-level disable + insert-list new row) mounts
+  exactly one backend in every environment value (compositor + loader evidence
+  in §2; G2/G5 are the live proofs).
+- Profile-local `@deepseek-ai/*` install resolves peers from the shared pool and
+  boots without identity-sensitive duplicate breakage (§3.3/§3.4 G2; the
+  fallback is specified for the dev case).
+- The staged-replace cache refresh is crash-safe enough for a dev tool (staging
+  dir + trash-rename rollback; §4.2), and same-version refresh + shared
+  `lastUpdated` bump preserves discovery selection.
+- The jsonl-reader inventory in §3.5 is the complete set of file-name-level
+  consumers of the sessions tree (any missed consumer is a P1 finding; round 1
+  already caught four — assume more may exist and search hard).
