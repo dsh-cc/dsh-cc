@@ -20,7 +20,9 @@
 //
 // A missing sibling checkout is a HARD FAIL: drift must never read as "no
 // drift". CI always has the checkout side-by-side with this repository.
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -789,6 +791,75 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
   },
 }
 
+/**
+ * UPSTREAM_LAG — upstream capabilities deliberately NOT ported into the fork
+ * yet, declared per file with the upstream commits that introduced them and an
+ * exact digest of the upstream-only code lines they account for.
+ *
+ * This is a SHRINK-ONLY ratchet, the same idiom as `check:size`'s baseline: the
+ * gate still fails on ANY change to the residual delta (a new upstream line, or
+ * a line swapped for another), so a further harness bump cannot slip through
+ * unreviewed. Folding part of the lag requires re-reviewing the upstream delta
+ * and re-baselining the digest downward; the assertion message prints the exact
+ * residual lines to make that review cheap.
+ *
+ * Every `introducedBy` commit must exist in the harness checkout, so the
+ * declaration is bound to real upstream history rather than to prose.
+ *
+ * Why the lag exists (0.3.0-alpha.1): upstream turned tool execution into a
+ * remote-execution-host feature — `ToolHostId` / `ToolHostMode` /
+ * `ToolHostTarget`, an exec-host registry per scope with host-switch selection
+ * (`ToolsService.setHosts`, `selectBaseRoot`), `HostUnsupportedError` /
+ * `HostUnavailableError`, and a restructured pipeline call path that carries the
+ * resolved host through `ToolExecutionInput.parent` and the `args` value/error
+ * union. Porting it means adopting the exec-host subsystem (its registry
+ * service, `list_host`, and the bound/explicit/independent execution modes),
+ * which is a feature port in its own right — tracked as a follow-up, not folded
+ * into a pin-adaptation change.
+ */
+const UPSTREAM_LAG: Record<
+  string,
+  { why: string, introducedBy: readonly string[], lines: number, sha: string, forkLines?: number, forkSha?: string }
+> = {
+  'src/contracts.ts': {
+    why: 'tool execution hosts: ToolHostId/ToolHostMode/ToolHostTarget, HostUnsupportedError/HostUnavailableError, and the host-carrying ToolCallParent/ToolExecutionInput',
+    introducedBy: ['f4a6cb3993', '22c8b4a843', 'c753c36ca1'],
+    lines: 23,
+    sha: 'ed2ae8eac07a9452',
+    forkLines: 2,
+    forkSha: '8b040553fd0f5cb9',
+  },
+  'src/error-codes.ts': {
+    why: 'the HOST_UNSUPPORTED / HOST_UNAVAILABLE codes of the execution-host errors',
+    introducedBy: ['f4a6cb3993', 'c753c36ca1'],
+    lines: 2,
+    sha: '0153aaac657aa83d',
+  },
+  'src/index.ts': {
+    why: 'the per-scope exec-host registry (setHosts, selectBaseRoot) and the host-aware root selection in lookups and includes',
+    introducedBy: ['f4a6cb3993', 'c753c36ca1'],
+    lines: 21,
+    sha: 'c45e9bf1443a2eb1',
+  },
+  'src/pipeline.ts': {
+    why: 'host resolution and enforcement in the call path (resolveCallHost, HostUnsupportedError on a non-bound tool), the upstream errorMessage helper, and the args value/error union the host path threads',
+    introducedBy: ['f4a6cb3993', '22c8b4a843', 'aad1caba46'],
+    lines: 41,
+    sha: '62adc28e363ad5bb',
+    forkLines: 14,
+    forkSha: 'e2a4b4746c0d5a68',
+  },
+  'src/schema.ts': {
+    why: "the declarable `host` mode on ToolDefinition/ToolSpec (beside the `guidance` field the fork already carries)",
+    introducedBy: ['a6ed4eae37', '22c8b4a843'],
+    lines: 3,
+    sha: '81ad4f76bb5a334c',
+  },
+}
+
+/** Digest of an empty line multiset (the value of a declaration with no fork-side residual). */
+const EMPTY_SHA = 'e3b0c44298fc1c14'
+
 /** Vendored file → fork-only module(s) whose code lines cover its upstream-only lines (an extraction). */
 const EXTRACTED_FILES: Record<string, string[]> = {
   // Upstream inlines the value validator; the fork carries it in its own module
@@ -819,6 +890,32 @@ describe('tools fork drift (harness 0.2.2-rc.1)', () => {
     }
     const forkOnly = uncovered(forkMultiset, upstreamMultiset, allowance.forkOnly)
     const upstreamOnly = uncovered(upstreamMultiset, forkMultiset, allowance.upstreamOnly, extracted)
-    expect({ why: allowance.why, forkOnly, upstreamOnly }).toEqual({ why: allowance.why, forkOnly: [], upstreamOnly: [] })
+    // Both sides are exact; the declared lag is a shrinking baseline, not a budget.
+    const lag = UPSTREAM_LAG[key]
+    if (lag === undefined) {
+      expect({ why: allowance.why, forkOnly }).toEqual({ why: allowance.why, forkOnly: [] })
+      expect({ why: allowance.why, upstreamOnly }).toEqual({ why: allowance.why, upstreamOnly: [] })
+      return
+    }
+    // A declaration that stopped describing reality must be lowered, never widened.
+    const forkSha = createHash('sha256').update([...forkOnly].sort().join('\n')).digest('hex').slice(0, 16)
+    expect(
+      { lines: forkOnly.length, sha: forkSha },
+      `${key}: the fork-side residual changed. ${lag.why} declared ${lag.forkLines ?? 0} line(s) `
+        + `(sha ${lag.forkSha ?? EMPTY_SHA}); the fork now develops ${forkOnly.length} (sha ${forkSha}). `
+        + `Residual fork-only lines:\n${forkOnly.map(line => `  ${line}`).join('\n')}`,
+    ).toEqual({ lines: lag.forkLines ?? 0, sha: lag.forkSha ?? EMPTY_SHA })
+    const sha = createHash('sha256').update([...upstreamOnly].sort().join('\n')).digest('hex').slice(0, 16)
+    expect(
+      { lines: upstreamOnly.length, sha },
+      `${key}: the upstream delta changed. ${lag.why} declared ${lag.lines} line(s) of lag `
+        + `(sha ${lag.sha}); the checkout now develops ${upstreamOnly.length} (sha ${sha}). `
+        + 'Re-review the upstream delta, fold what is mechanical, then lower the declaration (shrink-only). '
+        + `Residual upstream-only lines:\n${upstreamOnly.map(line => `  ${line}`).join('\n')}`,
+    ).toEqual({ lines: lag.lines, sha: lag.sha })
+    for (const shaRef of lag.introducedBy) {
+      const probe = spawnSync('git', ['-C', HARNESS, 'cat-file', '-e', `${shaRef}^{commit}`], { encoding: 'utf8' })
+      expect(probe.status, `UPSTREAM_LAG ${key} names ${shaRef}, which is not a commit in ${HARNESS}`).toBe(0)
+    }
   })
 })
