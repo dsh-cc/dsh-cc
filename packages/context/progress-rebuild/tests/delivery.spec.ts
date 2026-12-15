@@ -57,7 +57,7 @@ async function build(adapter: MockAdapter, options: RigOptions): Promise<{ ctx: 
   dirs.push(home)
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(LocalSubprocessRuntime)
   void new TokenMeter(ctx)
   ctx.tools.register(defineContentToolFixture({

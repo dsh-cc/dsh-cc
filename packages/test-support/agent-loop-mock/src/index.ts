@@ -117,3 +117,4 @@ export class MockAdapter extends LlmAdapter {
     }
   }
 }
+export { detachedSession } from './detached-session.ts'

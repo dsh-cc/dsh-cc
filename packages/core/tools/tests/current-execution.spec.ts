@@ -16,6 +16,8 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { currentToolExecution, type ToolDefinition, type ToolExecution, type ToolExecutionInput } from '@dsh-cc/tools'
 import { executeToolInvocation } from './executor-fixture.ts'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const signal = new AbortController().signal
 const input = (name: string, args: unknown = {}): ToolExecutionInput => ({ name, arguments: args, callId: ToolCallId('same-id'), signal })
@@ -27,6 +29,8 @@ const deferred = () => {
 
 async function setup() {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   return ctx

@@ -261,11 +261,16 @@ export function apply(ctx: Context, config: ResumePinsPluginConfig): void {
       const tools = ctx.tools as unknown as {
         restrictableNames?: (agent: unknown) => ReadonlySet<string>
         definitions?: (agent: unknown) => readonly { name: string }[]
+        getAll?: (agent: unknown) => readonly { name: string }[]
       }
       // Upstream's registry has no fork-only restrictableNames; the visible
-      // definitions' names are the closest public equivalent there.
+      // definitions' names are the closest public equivalent there. Harness
+      // 0.2.3-alpha.3 replaced `definitions` with `getAll`, so the fallback
+      // walks both rather than collapsing to an empty set (which would report
+      // every pinned filter name as unavailable).
+      const visible = tools.definitions?.(callingAgent) ?? tools.getAll?.(callingAgent) ?? []
       restrictableNames = tools.restrictableNames?.(callingAgent)
-        ?? new Set((tools.definitions?.(callingAgent) ?? []).map(tool => tool.name))
+        ?? new Set(visible.map(tool => tool.name))
     } catch {
       restrictableNames = new Set()
     }

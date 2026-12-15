@@ -17,8 +17,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { SessionId, default as SessionStore } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import type { ResolvedSubagentStartRequest, SubagentCapabilities, SubagentProvider, SubagentResult, SubagentRun } from '@deepseek-ai/dsh-subagent'
@@ -98,13 +101,16 @@ async function setup() {
   // mounted BEFORE it — a fabricated session leaves the projection cursor
   // NaN and SandboxPolicy throws `SessionSeq must be a non-negative safe
   // integer` (the upstream workflow-ptc tests/setup.ts fakeParent idiom).
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SessionStore)
   // rc.5: SubagentRuntime injects `workingDirectory` (which itself injects
   // fs/sessionProjections/systemPrompt — all must activate first), and
   // startActivation requires the parent to be the exact LIVE agent in the
   // agents registry — both mounted/registered below.
   await ctx.plugin(FileSystem)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(AgentRegistryService)
   await ctx.plugin(WorkingDirectory)
@@ -130,8 +136,11 @@ async function setup() {
   await ctx.plugin(PtcWorkflowEngine, { provider: 'cc-workflow-journal', maxConcurrentAgents: 8 })
   // Real parent session + agent through the store, REGISTERED in the agents
   // registry (rc.5 exact-live-parent requirement; the upstream
-  // externalTestParent idiom, with an inlined in-memory inbox stub).
-  const session = ctx.sessions.create(undefined, { meta: { cwd: scratch } })
+  // externalTestParent idiom, with an inlined in-memory inbox stub). 0.3.0
+  // removed `SessionStore.create`: publication goes through the testkit
+  // fixture, which prepares the store-owned Session over the mounted
+  // `sessionData` provider and announces it.
+  const session = await createLiveSession(ctx, { id: SessionId('spike-parent'), meta: { cwd: scratch } })
   const inbox = {
     nextTurn: [] as unknown[],
     nextStep: [] as unknown[],

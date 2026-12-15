@@ -204,15 +204,14 @@ alpha bump cannot drag the stable release line with it.
 | Line | Branch | Harness pin today | npm dist-tag |
 | --- | --- | --- | --- |
 | latest | `main` | `9c2670d3bc` (0.2.2-rc.5) | `latest` |
-| next | `next` | `9c2670d3bc` (0.2.2-rc.5) | `next` |
+| next | `next` | `bb6cdc3826` (0.3.0-rc.1) | `next` |
 | alpha | `alpha` | `841f76d3c5` (0.2.3-alpha.3) | `alpha` (not wired yet) |
 
-`next` currently sits at parity with `main`: the harness `next` channel is
-still on the 0.2.2 line, so the branch is a tracking pointer that diverges
-when a `0.2.3-rc.1` tag appears. Note the same fact from the other side —
-harness 0.2.2 has not cut a stable tag, so the `latest` line is itself built
-on a release candidate today: the table's three clean channels are the target
-shape, not a description of the current pin values.
+The harness `next` channel moved to the 0.3.0 line (`dsh-v0.3.0-rc.1`), so
+`next` diverged from `main` and now pins that release. Note from the other
+side — harness 0.2.2 has not cut a stable tag, so the `latest` line is itself
+built on a release candidate today: the table's three clean channels are the
+target shape, not a description of the current pin values.
 
 Rules:
 
@@ -226,20 +225,25 @@ Rules:
   tag takes `latest`. That direction is what keeps `latest` untouched by
   channel work.
 - **Each branch pins its own `DSH_HARNESS_REF`** in
-  `.github/workflows/presubmit.yml`. `publish.yml` greps that same line at the
-  tagged commit, so the pin itself needs no workflow change, and CI caches are
-  branch-scoped, so a pin change costs one cold build on that line only.
-  **The trigger does need one**: presubmit.yml's `on:` lists only
-  `branches: [main, 'split/vwa-*']`, so a pull request based on `next` or
-  `alpha` currently runs no CI at all, and a push to either branch triggers
-  nothing. Extend that list before the first channel-branch PR; until then a
-  channel branch is a pin holder, not a gated line.
+  `.github/workflows/presubmit.yml` **and**
+  `.github/workflows/formal-design.yml` — the one value is hand-copied in both,
+  so they must be moved together. `publish.yml` greps the `presubmit.yml` line
+  at the tagged commit, so publishing needs no third copy, and CI caches are
+  branch-scoped, so a pin change costs one cold build on that line only (the
+  Lean toolchain cache is keyed on `lean-toolchain.json`, not on this pin, so
+  it survives a pin move; only the pnpm-store key forks, and that entry has a
+  `restore-keys` fallback).
+  **Each new line also needs its `on:` extended**: both workflows gate
+  `branches: [main, next]` on this branch (`presubmit.yml` additionally keeps
+  `'split/vwa-*'` for stacked VWA PRs), so a `next`-based pull request runs
+  the full suite, the Lean/TLA+ acceptance and a harness checkout at next's
+  own pin. `alpha` gates itself the same way on its own branch.
 - **Merge `main` down weekly at minimum**, or immediately after every
   harness channel release. The longer the gap, the more expensive the
   adaptation PR.
 - **Local work on a channel uses a pair worktree** (previous section) at that
-  channel's ref: `scripts/mk-harness-pair.sh create pair-alpha --ref
-  0.2.3-alpha.3`. The shared sibling clone stays on the `main` line so
+  channel's ref: `scripts/mk-harness-pair.sh create pair-next --ref
+  0.3.0-rc.1`. The shared sibling clone stays on the `main` line so
   ordinary worktrees keep building against it.
 
 Publishing from a channel is deliberately not wired yet. `publish.yml`
@@ -248,7 +252,7 @@ derives the dist-tag from the tag name alone (`*-*` -> `next`, otherwise
 gates ancestry against `origin/main`. Wiring a third channel means teaching
 both the channel name, plus keeping the `daily-release` ladder off channel
 branches — do that in the PR that first needs to publish an alpha, not
-speculatively.
+before.
 
 ## Cache hit-rate benchmark (`cache-trajectory`)
 

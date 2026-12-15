@@ -40,7 +40,7 @@ function world(initialRunning: number) {
         dispose: () => Promise.resolve(),
       }
     },
-    getProvider: () => ({ prepareContinuable: () => undefined }),
+    getProvider: () => ({ continuable: true as const }),
   } satisfies SubagentsLike
   const parentOf = (id: string) => ({
     id,

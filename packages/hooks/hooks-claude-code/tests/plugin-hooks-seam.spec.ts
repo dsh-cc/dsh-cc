@@ -69,7 +69,7 @@ interface HooksSeam {
 async function mountBridge(configPath: string | undefined, adapter: MockAdapter): Promise<{ ctx: Context; seam: HooksSeam }> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000 })
   await ctx.plugin(HooksClaude, configPath !== undefined ? { configPath } : {})

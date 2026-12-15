@@ -1,8 +1,12 @@
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, vi } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool, type ToolExecutionInput } from '@dsh-cc/tools'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
@@ -97,7 +101,7 @@ class FakeAgents extends Service {
 }
 
 function childOf(id: string, events: 'none' | 'deny' | 'breaker' | 'asks4' | 'asks5' | 'tripProbeBreaker' = 'none'): Agent {
-  const session = Session.create(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd: '/work' })
+  const session = detachedSession(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd: '/work' })
   session.append('turn/start', { turn: 1 })
   if (events === 'deny') {
     appendSessionClassifier(session, { tool: 'Bash', digest: 'd', verdict: 'deny', rule: 'hard rule', latencyMs: 1, cacheHit: false })
@@ -117,6 +121,8 @@ function childOf(id: string, events: 'none' | 'deny' | 'breaker' | 'asks4' | 'as
 async function mount(opts: { agents?: boolean } = {}): Promise<{ ctx: Context; llm: FakeLlm; agents: FakeAgents | undefined }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -160,7 +166,7 @@ function exec(name: string, args: unknown, agent?: Agent): ToolExecutionInput {
 }
 
 function agentOf(id: string, cwd = '/work'): Agent {
-  const session = Session.create(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
+  const session = detachedSession(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }

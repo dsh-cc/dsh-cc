@@ -5,7 +5,10 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SettingsProvider, { type SettingsNamespace } from '@dsh-cc/settings'
 import z from '@deepseek-ai/schemastery'
 import * as commandConfig from '@dsh-cc/command-config'
@@ -30,13 +33,14 @@ async function harness(): Promise<{
 }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(MemorySettings)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   ctx.settings.register('ui-theme' as SettingsNamespace, THEME_SCHEMA)
   const plugin = await ctx.plugin(commandConfig)
-  const session = ctx.sessions.create(SessionId(`command-config-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`command-config-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},

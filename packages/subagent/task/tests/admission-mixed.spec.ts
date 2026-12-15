@@ -24,7 +24,7 @@ describe('spawn + continuation share one admission lease', () => {
           dispose: () => Promise.resolve(),
         }
       },
-      getProvider: () => ({ prepareContinuable: () => undefined }),
+      getProvider: () => ({ continuable: true as const }),
     } satisfies SubagentsLike
     const spawn = startBackground(seam, {
       label: 'x', prompt: [{ type: 'text', text: 'go' }], parent: { id: 'parent-m' } as never, signal: new AbortController().signal,

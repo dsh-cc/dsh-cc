@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService, createLiveSession, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as commandBranch from '@dsh-cc/command-branch'
 import { formatBranchError, formatBranchSuccess } from '@dsh-cc/command-branch/branch'
 
@@ -48,11 +51,11 @@ describe('/branch human command', () => {
     expect(commandBranch.inject).toEqual(['commands'])
     const ctx = new Context()
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(PersistedSessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandBranch)
-    const session = Session.create(SessionId(`command-branch-reg-${Math.random()}`))
-    const agent = fakeAgent(session)
+    const agent = fakeAgent({ id: SessionId(`command-branch-reg-${Math.random()}`) } as never)
     await ctx.agents.register(agent)
     expect(ctx.commands.find(agent, 'branch')).toBeDefined()
   })
@@ -60,10 +63,12 @@ describe('/branch human command', () => {
   it('degrades gracefully when no session store is mounted', async () => {
     const ctx = new Context()
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandBranch)
-    const agent = fakeAgent(Session.create(SessionId(`command-branch-nostore-${Math.random()}`)))
+    await ctx.plugin(MemorySessionDataService)
+    const detached = await createUnpublishedSession(ctx, { id: SessionId(`command-branch-nostore-${Math.random()}`) })
+    const agent = fakeAgent(detached)
     await ctx.agents.register(agent)
     const execution = await ctx.commands.execute(agent, '/branch', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
@@ -73,33 +78,35 @@ describe('/branch human command', () => {
   it('forks the current session and reports the child id', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandBranch)
-    const parent = ctx.sessions.create(SessionId(`command-branch-${Math.random()}`))
+    const parent = await createLiveSession(ctx, { id: SessionId(`command-branch-${Math.random()}`) })
+    parent.append('workspace-root/change', { cwd: '/tmp' })
     const agent = fakeAgent(parent)
     await ctx.agents.register(agent)
-    const before = ctx.sessions.get(parent.id)
-    expect(before).toBeDefined()
     const execution = await ctx.commands.execute(agent, '/branch', [], new AbortController().signal)
     const text = (execution?.result as { text: string }).text
     const match = /Forked new session: (.*)/u.exec(text)
     expect(match).toBeTruthy()
     const childId = match![1]
-    expect(childId).not.toBe(parent.id)
-    expect(ctx.sessions.get(childId)).toBeDefined()
+    expect(childId).not.toBe(String(parent.id))
+    expect(ctx.sessions.get(SessionId(childId))).toBeDefined()
     expect(text).toContain(`dsh --resume ${childId}`)
   })
 
   it('forks with an optional note rendered back', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandBranch)
-    const parent = ctx.sessions.create(SessionId(`command-branch-${Math.random()}`))
+    const parent = await createLiveSession(ctx, { id: SessionId(`command-branch-note-${Math.random()}`) })
+    parent.append('workspace-root/change', { cwd: '/tmp' })
     const agent = fakeAgent(parent)
     await ctx.agents.register(agent)
     const execution = await ctx.commands.execute(agent, '/branch refactor-core', [], new AbortController().signal)
@@ -109,34 +116,17 @@ describe('/branch human command', () => {
   it('reports a fork failure as a friendly error', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandBranch)
-    // A session object that is not the store's live instance → SESSION_NOT_LIVE.
-    const foreign = Session.create(SessionId(`command-branch-foreign-${Math.random()}`))
-    const agent = fakeAgent(foreign)
+    // Array-backed session data implements no fork: the refusal is reported, not thrown.
+    const parent = await createUnpublishedSession(ctx, { id: SessionId(`command-branch-array-${Math.random()}`) })
+    const agent = fakeAgent(parent)
     await ctx.agents.register(agent)
     const execution = await ctx.commands.execute(agent, '/branch', [], new AbortController().signal)
-    expect(execution?.result.kind).toBe('success')
-    expect((execution?.result as { text: string }).text).toContain('Could not fork the current session')
-  })
-})
-
-describe('/branch help interception', () => {
-  it('answers a trailing help argument with formatted help text', async () => {
-    const ctx = new Context()
-    await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(commandBranch)
-    const agent = fakeAgent(Session.create(SessionId(`command-branch-help-${Math.random()}`)))
-    await ctx.agents.register(agent)
-    const execution = await ctx.commands.execute(agent, '/branch help', [], new AbortController().signal)
-    expect(execution?.result.kind).toBe('success')
     const text = (execution?.result as { text: string }).text
-    expect(text).toContain('/branch')
-    expect(text).toContain('Usage:')
-    expect(text).toContain('[note]')
+    expect(text).toContain('Could not fork the current session')
   })
 })

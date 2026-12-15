@@ -18,13 +18,15 @@ import { AgentRegistry } from '../src/registry.ts'
 import { registerTaskTool, TASK_TOOL } from '../src/tool.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const DEFERRED_MCP = 'mcp__github__create_issue'
 
 interface FakeProvider {
   name: string
   capabilities: { outputSchema: boolean; depthLimit: boolean; toolFilter: boolean; persona: boolean }
-  prepareContinuable?: () => Promise<unknown>
+  continuable?: true
   start(request: Record<string, unknown>): Promise<{ result: Promise<{ stopReason: string; output?: readonly { type: string; text?: string }[] }> }>
 }
 
@@ -32,7 +34,7 @@ function capableProvider(name: string): FakeProvider {
   return {
     name,
     capabilities: { outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-    prepareContinuable: async () => ({}),
+    continuable: true as const,
     start: async () => ({ result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: 'done' }] }) }),
   }
 }
@@ -88,6 +90,8 @@ async function mount(opts: { toolSearch?: unknown; order?: string[] } = {}): Pro
   warn: ReturnType<typeof vi.fn>
 }> {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -291,6 +295,8 @@ describe('integration: real DeferredToolRegistry preload', () => {
     const ws = freshWorkspace()
     writeAgent(ws, 'mcp-user', '---\nname: mcp-user\ndescription: MCP\ntools: [mcp__fakesrv__heavy_tool]\n---\nMCP.\n')
     const ctx = new Context()
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that

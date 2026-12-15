@@ -6,7 +6,10 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as commandVersion from '@dsh-cc/command-version'
 import { FALLBACK_VERSION, formatVersion, readOwnVersion } from '@dsh-cc/command-version/version'
 
@@ -18,7 +21,7 @@ const OWN_VERSION: string = JSON.parse(
 ).version
 
 async function makeAgent(ctx: Context): Promise<Agent> {
-  const session = ctx.sessions.create(SessionId(`command-version-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`command-version-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},
@@ -45,8 +48,9 @@ async function harness(overrides: Record<string, unknown> = {}): Promise<{
 }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const plugin = await ctx.plugin(commandVersion)
   const agent = await makeAgent(ctx)
@@ -101,11 +105,12 @@ describe('/version trailing help request', () => {
   it('answers `/version help` with the rendered usage text, not a model turn', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandVersion)
-  const session = ctx.sessions.create(SessionId(`version-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`version-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},

@@ -43,24 +43,27 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=0.2.0-rc.2",
-    "@deepseek-ai/dsh-api-session-controller": ">=0.2.2-rc.5",
-    "@deepseek-ai/dsh-client-ui-commands": ">=0.2.2-rc.5",
-    "@deepseek-ai/dsh-client-ui-input-trigger": ">=0.2.2-rc.5",
-    "@deepseek-ai/dsh-commands": ">=0.2.2-rc.5",
-    "@deepseek-ai/dsh-plan-mode": ">=0.2.2-rc.5"
+    "@deepseek-ai/dsh-api-session-controller": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-commands": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-input-trigger": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-commands": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-plan-mode": ">=0.3.0-rc.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "link:../../../../deepseek-harness/vendor/cordis",
     "@deepseek-ai/cordis-plugin-loader": "link:../../../../deepseek-harness/vendor/loader",
     "@deepseek-ai/dsh-agent": "link:../../../../deepseek-harness/packages/core/agent",
-    "@deepseek-ai/dsh-api-session-controller": "link:../../../../deepseek-harness/packages/api/session-controller",
     "@deepseek-ai/dsh-agent-loop": "link:../../../../deepseek-harness/packages/core/agent-loop",
+    "@deepseek-ai/dsh-agent-loop-testkit": "link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit",
+    "@deepseek-ai/dsh-api-session-controller": "link:../../../../deepseek-harness/packages/api/session-controller",
     "@deepseek-ai/dsh-client-ui-commands": "link:../../../../deepseek-harness/packages/client/ui-commands",
     "@deepseek-ai/dsh-client-ui-input-trigger": "link:../../../../deepseek-harness/packages/client/ui-input-trigger",
     "@deepseek-ai/dsh-commands": "link:../../../../deepseek-harness/packages/interaction/commands",
     "@deepseek-ai/dsh-plan-mode": "link:../../../../deepseek-harness/packages/plan/plan-mode",
     "@deepseek-ai/dsh-session": "link:../../../../deepseek-harness/packages/core/session",
+    "@deepseek-ai/dsh-session-data-persisted": "link:../../../../deepseek-harness/packages/session/session-data-persisted",
     "@deepseek-ai/dsh-session-projection": "link:../../../../deepseek-harness/packages/session/session-projection",
+    "@deepseek-ai/dsh-session-store": "link:../../../../deepseek-harness/packages/core/session-store",
     "@deepseek-ai/dsh-system-prompt": "link:../../../../deepseek-harness/packages/core/system-prompt",
     "@deepseek-ai/dsh-tools": "link:../../../../deepseek-harness/packages/core/tools",
     "tsdown": "0.22.2"

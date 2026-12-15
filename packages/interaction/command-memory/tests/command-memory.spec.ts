@@ -8,7 +8,10 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as commandMemory from '@dsh-cc/command-memory'
 import { firstLine, formatIndex, formatIndexLine, type MemoryIndexLine } from '@dsh-cc/command-memory/memory'
@@ -45,12 +48,13 @@ async function harness(): Promise<{
   await writeFile(join(tempDir, 'mem', 'team.md'), NOTE)
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(LocalFileSystem)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const plugin = await ctx.plugin(commandMemory, { memoryHome: join(tempDir, 'mem') })
-  const session = ctx.sessions.create(SessionId(`command-memory-${Math.random()}`))
+  const session = await createLiveSession(ctx, { id: SessionId(`command-memory-${Math.random()}`) })
   const agent: Agent = {
     id: session.id,
     options: {},

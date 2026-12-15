@@ -6,6 +6,8 @@
  * the REAL assembly path (`ctx.plugin(SystemPrompt)` then
  * `ctx.systemPrompt.assemble`) rather than poking private APIs.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { mkdirSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -59,6 +61,8 @@ afterEach(() => {
 /** Mount the real SystemPrompt seam + catalog, returning a scoped assembler. */
 async function mount(opts: { pluginAgents?: CcPluginAgentsLike } = {}) {
   const ctx = new Context()
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   if (opts.pluginAgents !== undefined) ctx.provide('ccPluginAgents', opts.pluginAgents)
   const registry = new AgentRegistry()
@@ -366,6 +370,8 @@ describe('AgentCatalog assemble waterfall', () => {
   /** Mount the catalog over a fake registry, as `mount` does. */
   async function mountWithRegistry(registry: AgentRegistry) {
     const ctx = new Context()
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     mountAgentCatalog(ctx, registry)
     const textOf = async (scope: unknown): Promise<string> => {
@@ -689,6 +695,8 @@ describe('cc-subagent-catalog settings', () => {
     const ws = freshDir('ws')
     for (let i = 0; i < 12; i++) writeAgent(ws, `agent-${String(i).padStart(2, '0')}`, 'd'.repeat(300))
     const ctx = new Context()
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     const registry = new AgentRegistry()
     let live: SubagentCatalogSettings = { truncate: true, maxBytes: 1024, minEntryBytes: 40 }

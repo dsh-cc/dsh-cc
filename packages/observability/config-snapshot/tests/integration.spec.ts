@@ -95,7 +95,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0]): Prom
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await ctx.plugin(JsonlSessionPersistence, { root: newRoot('transcript') })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   const adapter = new MockAdapter(script, reasoning)

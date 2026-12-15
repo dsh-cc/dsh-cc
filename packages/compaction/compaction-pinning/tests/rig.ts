@@ -102,7 +102,7 @@ export async function liveRig(
   const settings = rigSettings(overrides)
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('ok')]))
   // Subscribe BEFORE agent creation: session events dispatch to the session's
   // captured emit scope, so late subscribers see nothing.
@@ -222,7 +222,7 @@ export function derivedUserTexts(session: Session): string[] {
  */
 export async function runPreStep(
   rig: Rig,
-  options: { turn?: number; step?: number; decision?: PreStepDecision } = {},
+  options: { turn?: number; step?: number; decision?: PreStepDecision; modelSelection?: { provider: string; model: string } } = {},
 ): Promise<PreStepDecision> {
   const decision = options.decision ?? { kind: 'enter', messages: [] }
   return await rig.ctx.waterfall(
@@ -233,7 +233,7 @@ export async function runPreStep(
       turn: options.turn ?? 1,
       step: options.step ?? 1,
       signal: new AbortController().signal,
-      modelSelection: { provider: 'mock', model: 'mock' },
+      modelSelection: options.modelSelection ?? { provider: 'mock', model: 'mock' },
     },
     async () => decision,
   )

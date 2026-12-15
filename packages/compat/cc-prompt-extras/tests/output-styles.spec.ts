@@ -9,7 +9,9 @@ import type { Agent, AgentStatus } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SettingsProvider } from '@dsh-cc/settings'
 import type { SettingsNamespace } from '@dsh-cc/settings'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 // Harness 0.2.2: `AgentRegistry.inject` includes 'sessionProjections', so the
 // registry stays PENDING (and `ctx.agents` is undefined) without this service.
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -36,8 +38,10 @@ class MemorySettings extends SettingsProvider {
 }
 
 /** Build a live idle agent accepted by command dispatch and session append. */
-function stubAgent(ctx: Context, id: string): { agent: Agent; session: Session } {
-  const session = ctx.sessions.create(SessionId(id))
+async function stubAgent(ctx: Context, id: string): Promise<{ agent: Agent; session: Session }> {
+  // 0.3.0 removed `SessionStore.create`: a Session is now derived from
+  // session data, so the fixture asks the Store to prepare provider data.
+  const session = await createLiveSession(ctx, { id: SessionId(id) })
   // Plain-object fake: upstream no longer exports an `Inbox` constructor.
   const nextStep: unknown[] = []
   const inbox = {
@@ -78,14 +82,15 @@ async function harness(config: Record<string, unknown> = {}, withSettings = true
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(CommandRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SystemPrompt)
   if (withSettings) await ctx.plugin(MemorySettings)
   let count = 0
   ctx.on('system-prompt/change', () => { count += 1 })
   await ctx.plugin(ccOutputStyles, config)
-  const { agent } = stubAgent(ctx, `cc-output-styles-${Math.random()}`)
+  const { agent } = await stubAgent(ctx, `cc-output-styles-${Math.random()}`)
   await ctx.agents.register(agent)
   return { ctx, agent, changeCount: () => count }
 }

@@ -83,7 +83,7 @@ async function mountGlue(
     })
   }
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000 })
   await ctx.plugin({ name: 'cc-shell-glue', apply }, { pluginDirs: [], mcpConfigFiles: [] })

@@ -71,7 +71,7 @@ async function setup(mainScript: Script, options: { probabilities?: Record<strin
   const root = mkdtempSync(join(tmpdir(), 'dsh-moa-router-'))
   roots.push(root)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
 
   const core: MoaCore = {
     arming: new ArmingMachine(() => true),

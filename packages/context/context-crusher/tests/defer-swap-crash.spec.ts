@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId, createMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import type { Message } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, buildSessionHeader } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 // Type-only: the `compaction/prune` shadow-price SessionEventMap merge.
@@ -37,8 +39,15 @@ function meter(): TokenMeter {
   return new TokenMeter(ctx)
 }
 
-function fixture(id: string): { session: Session; seq: number } {
-  const s = Session.create(SessionId(id))
+/** Detached Session over fresh provider data — 0.3.0 replaced `Session.create`. */
+async function newSession(id: string): Promise<Session> {
+  const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
+  return Session.fromData(await ctx.sessionData.create(buildSessionHeader(SessionId(id)), {}), { mode: 'create' })
+}
+
+async function fixture(id: string): Promise<{ session: Session; seq: number }> {
+  const s = await newSession(id)
   const callId = ToolCallId('call-1')
   s.append('turn/start', { turn: 1 })
   s.append('step/start', { turn: 1, step: 1 })
@@ -99,9 +108,9 @@ function crashOnNthAppend(session: Session, n: number): () => void {
 }
 
 describe('F-4: crash between the swap prune and its replace', () => {
-  it('an orphan prune deducts nothing and leaves the surface byte-for-byte unswapped', () => {
+  it('an orphan prune deducts nothing and leaves the surface byte-for-byte unswapped', async () => {
     const tokenMeter = meter()
-    const { session } = fixture('swap-crash-1')
+    const { session } = await fixture('swap-crash-1')
     const before = tokenMeter.measure(session)
 
     crashOnNthAppend(session, 2)
@@ -117,21 +126,28 @@ describe('F-4: crash between the swap prune and its replace', () => {
     expect(after.nodes.map((n) => n.tokens)).toEqual(before.nodes.map((n) => n.tokens))
   })
 
-  it('resume re-attempts the swap and the debit lands exactly once (orphan prune stays inert)', () => {
+  it('resume re-attempts the swap and the debit lands exactly once (orphan prune stays inert)', async () => {
     const tokenMeter = meter()
     // Control: one clean swap on an identical session.
-    const control = fixture('swap-crash-control')
+    const control = await fixture('swap-crash-control')
     const untouched = tokenMeter.measure(control.session).surfaceTokens
     expect(swap(control.session).outcome).toBe('applied')
     const cleanTotal = tokenMeter.measure(control.session).surfaceTokens
     expect(cleanTotal).toBeLessThan(untouched)
 
     // Crash, serialize the durable events, then rebuild a fresh session and meter.
-    const { session } = fixture('swap-crash-2')
+    const { session } = await fixture('swap-crash-2')
     const restore = crashOnNthAppend(session, 2)
     expect(() => swap(session)).toThrow('simulated crash')
     restore()
-    const resumed = Session.create(SessionId('swap-crash-resumed'), JSON.parse(JSON.stringify(session.snapshotEvents())))
+    const resumeCtx = new Context()
+    await resumeCtx.plugin(PersistedSessionDataService)
+    const resumed = Session.fromData(
+      await resumeCtx.sessionData.create(buildSessionHeader(SessionId('swap-crash-resumed')), {
+        seed: JSON.parse(JSON.stringify(session.snapshotEvents())),
+      }),
+      { mode: 'create' },
+    )
     expect(swap(resumed).outcome).toBe('applied')
 
     // Exactly one deduction: same total as the clean run, never double-debited.
@@ -140,9 +156,9 @@ describe('F-4: crash between the swap prune and its replace', () => {
     expect(prunes).toHaveLength(2) // the orphan + the healing one
   })
 
-  it('a crash before the prune append changes nothing at all', () => {
+  it('a crash before the prune append changes nothing at all', async () => {
     const tokenMeter = meter()
-    const { session } = fixture('swap-crash-3')
+    const { session } = await fixture('swap-crash-3')
     const before = tokenMeter.measure(session).surfaceTokens
     const eventsBefore = session.snapshotEvents().length
     crashOnNthAppend(session, 1)
