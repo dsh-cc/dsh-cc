@@ -203,15 +203,15 @@ alpha bump cannot drag the stable release line with it.
 
 | Line | Branch | Harness pin today | npm dist-tag |
 | --- | --- | --- | --- |
-| latest | `main` | `9c2670d3bc` (0.2.2-rc.5) | `latest` |
+| latest | `main` | `3c8592f541` (0.3.0-rc.2) | `latest` |
 | next | `next` | `3c8592f541` (0.3.0-rc.2) | `next` |
 | alpha | `alpha` | `841f76d3c5` (0.2.3-alpha.3) | `alpha` (not wired yet) |
 
-The harness `next` channel moved to the 0.3.0 line (`dsh-v0.3.0-rc.2`), so
-`next` diverged from `main` and now pins that release. Note from the other
-side — harness 0.2.2 has not cut a stable tag, so the `latest` line is itself
-built on a release candidate today: the table's three clean channels are the
-target shape, not a description of the current pin values.
+The harness `next` channel moved to the 0.3.0 line (`dsh-v0.3.0-rc.2`), and
+`main` followed it onto the same release candidate — harness 0.2.2 never cut a
+stable tag, so pinning the 0.3.0 rc is how the `latest` line tracks the newest
+publishable harness today: the table's three clean channels remain the target
+shape, not a description of the current pin values.
 
 Rules:
 
