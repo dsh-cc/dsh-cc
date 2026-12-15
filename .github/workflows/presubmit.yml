@@ -95,7 +95,7 @@ env:
   # deepseek-harness pin: single source of truth for the checkout ref and
   # the harness-artifact cache key. publish.yml greps this file for exactly
   # one occurrence of this line — keep it workflow-level and unique.
-  DSH_HARNESS_REF: bb6cdc38265d7e445b9ae6e18ff025cc918a9b87 # 0.3.0-rc.1 release commit
+  DSH_HARNESS_REF: 3c8592f5417a5cb74e52832ac656260f3a3b58ee # 0.3.0-rc.2 release commit (dsh-v0.3.0-rc.2 tag tip)
 
 permissions:
   contents: read
