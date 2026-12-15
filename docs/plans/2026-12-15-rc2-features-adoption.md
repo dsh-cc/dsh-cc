@@ -1,7 +1,10 @@
 # Adopting deepseek-harness 0.3.0-rc.2 optional features into dsh-cc
 
 - **Date**: 2026-12-15
-- **Status**: REV 4 — folded round-2 delta findings from all three seats (critic GO-with-changes ×2 P1; codex NO-GO ×5 P1; grok seat dispatched). No open P0 since round 1; the open items are specification-accuracy defects.
+- **Status**: REV 5 — folded round-3 findings from critic (GO-with-changes: backup-API
+  contradiction, ENOENT-skip rule, sweep hoisting, degenerate-marketplace skips,
+  vendor citation) and codex (NO-GO: recovery ordering/scope, monotonic timestamp,
+  backup completeness, G4/G5 import-takeover). No open P0 since round 1.
 - **Deliverable**: implementation plan for the subset of upstream 0.3.0-rc.2 features
   that dsh-cc should proactively enable or adopt. No code is written by this document;
   it names every file, its exact change, the order, and the verification gates so an
@@ -55,7 +58,7 @@ All `file:line` references were read on `c05b02d7` unless prefixed `HARNESS:`
   non-`insert` patch row whose `id` does NOT exist in the entry map is warned
   (`patch: entry <id> not found`) and SKIPPED —
   `INSTALLED:~/.dsh/profiles/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js`
-  (`applyPatches`, ~line 527); same behavior `HARNESS:packages/vendor/include/src/patch.ts:143-164`.
+  (`applyPatches`, ~line 527); same behavior `HARNESS:vendor/include/src/patch.ts:143-164`.
   Therefore: **same-id overrides go at top level; NEW rows must go inside an
   `- insert:` block** — cc-shell adds new rows inside its existing insert list
   (`cordis.patch.yml:229-231`), and its own comments document the top-level-vs-insert
@@ -187,9 +190,11 @@ keep jsonl).
 the env var, the shared `.segments/sessions.sqlite` database plus its
 **cold-archive siblings** (`sessions.sqlite.cold*` — idle-session archiving
 moves events OUT of the main database, so a backup that copies only
-`sessions.sqlite` loses archived history; the documented procedure is:
-shut the host down, then copy the whole `<root>` tree — or use SQLite's
-backup API against a quiesced database), the legacy-import-on-open behavior,
+`sessions.sqlite` loses archived history), the **only** documented backup
+procedure — quiesce the host, then copy the ENTIRE `<root>` tree; a
+database-only copy, including one made through SQLite's backup API, is stated
+to be insufficient because it omits the `.cold*` archives and the routing
+metadata. Then: the legacy-import-on-open behavior,
 **the opt-out limitation** (turning the env var off returns to jsonl: an
 imported session reopens at its import-time snapshot — NOT its latest state,
 because sqlite writes never update the jsonl files — and sessions CREATED
@@ -202,7 +207,7 @@ out of scope here), and the reader-compatibility caveat in §3.5.
 no `profile-stack.spec.ts` in cc-shell/tests). The test must COMPOSE the patch
 stack, not parse the yml alone — the mechanism is `applyEntryPatches` exported
 by `@deepseek-ai/cordis-plugin-include` (already a cc-shell devDependency;
-`HARNESS:packages/vendor/include/src/index.ts:16`):
+`HARNESS:vendor/include/src/index.ts:16`):
 - load dsh-base's `cordis.patch.yml` by an explicit path — add a devDependency
   `"link:../../../../deepseek-harness/packages/bundle/base"` to cc-shell (the
   same link pattern as the jsonl link, line 76) and read
@@ -264,18 +269,23 @@ PR description.
   Exit code recorded in the PR.
 - **G3 (dev-resolution probe)**: G2's boot in the dev-repo-synced profile; if the
   plugin fails to resolve, apply the documented §3.3 fallback and re-run.
-- **G4 (import probe)**: with an existing jsonl session in the scratch profile,
-  boot with the env var and `/resume` — the legacy session must appear and open
-  (upstream import-on-open).
+- **G4 (import-takeover probe — round-3 codex finding: appearance alone is not
+  takeover)**: seed the scratch profile with a distinctive legacy jsonl session
+  (a marker string in one message). Boot with `DSH_CC_SESSION_STORE=sqlite`,
+  `/resume` that session, and **append a distinctive SQLite-only turn** (a
+  second marker). Restart under sqlite and reopen: BOTH markers must be present
+  — proving the legacy transcript was imported AND subsequent writes landed in
+  sqlite. (Without the appended turn, a `list`/`stat` that consults the legacy
+  backend would look identical to real takeover.)
 - **G5 (default-untouched AND opt-out behavior)**: same scratch profile without
   the env var — jsonl backend mounts exactly as on `c05b02d7`, and `smoke:acp`
   (`scripts/smoke-acp.mjs`, a jsonl reader per §2) still passes against the
-  profile. Additionally, after G2+G4 ran under sqlite: (i) the imported
-  session reopens from jsonl at its import-time snapshot (record that the
-  transcript is the older state — this is the documented limitation, not a
-  failure); (ii) the session CREATED under sqlite is absent from the jsonl
-  `/resume` list (same). Both behaviors are recorded in the PR as evidence the
-  opt-out contract of File 3 is what actually happens.
+  profile. Additionally, continuing from G4: boot WITHOUT the env var and
+  `/resume` the imported session — it must reopen at the ORIGINAL legacy
+  transcript only (first marker present, the sqlite-only second marker ABSENT),
+  which is the documented one-way-door behavior and is only observable because
+  G4 created a newer state to lose. Separately, a session CREATED under sqlite
+  must be absent from the jsonl `/resume` list. Both observations go in the PR.
 
 ### 3.5 Known blast radius (documented, not fixed here)
 
@@ -329,20 +339,54 @@ standalone and wired into sync. Contract:
    source-URL comparison, deliberately not attempted in v1). Entries failing
    the check are skipped with a printed notice. Fixtures must cover: exact
    root, nested directory under the repo, separate clone, and unrelated
-   marketplace.
-5. **Startup recovery (before ANY canonicalization or sweeping)** — round-2,
-   both seats: a process killed between the two publish renames leaves an
-   `installPath` absent with its old contents sitting in a `.trash-<name>-*`
-   sibling; the next run's `realpathSync(installPath)` would throw before
-   anything could repair it. So, FIRST: for each plugin key in
-   `installed_plugins.json`, if the recorded `installPath` does not exist but
-   a `.trash-<name>-*` sibling of it does, `rename` the NEWEST such trash dir
-   back to `installPath` and print `recovered <name>`. Only then proceed.
-6. For each remaining entry (from step 4's accepted set) whose plugin name
-   matches a repo plugin AND whose canonicalized `installPath` sits under
-   `<home>/plugins/cache` (canonicalize with `fs.realpathSync` — raw prefix
-   compares diverge on symlinks; safe now because step 5 restored any absent
-   installPath):
+   marketplace. **Degenerate inputs are skips, not errors** (round-3 critic
+   finding): a marketplace name absent from `known_marketplaces.json`
+   (tombstoned/removed) or whose `installLocation` does not exist ⇒ report
+   `skipped <name> (marketplace unavailable)` and continue; never throw, never
+   exit 1, because a stale entry must not block the rest of the run.
+5. **Installation selection, scoped recovery, then refresh — one executable
+   order** (round-3 codex finding: the earlier draft canonicalized before
+   recovery while claiming otherwise, and recovery touched every key including
+   paths outside the dsh cache). Execute these sub-steps in exactly this order,
+   per plugin key:
+   a. **Select** — compute `pickInstallPath` (greatest `lastUpdated`, then
+      later array index — `packages/compat/cc-plugin-loader/src/discovery.ts:279-292`)
+      over the key's entries and take ONLY the winning entry. Non-winning
+      entries are never refreshed and never mutated (they are reported
+      `skipped <name> (not the active installation)`), which is also what keeps
+      discovery selection stable (§6e).
+   b. **Parent containment, before touching the target** — compute
+      `parent = dirname(winning installPath)`, canonicalize `parent` with
+      `fs.realpathSync` (the parent always exists: the crash window only ever
+      removes the leaf), and require
+      `parentReal === cacheReal || parentReal.startsWith(cacheReal + sep)` where
+      `cacheReal = fs.realpathSync(<home>/plugins/cache)`. A key whose parent
+      is outside the dsh cache (a claude-owned or otherwise external install) is
+      skipped here and NEVER mutated — this gate runs BEFORE recovery so a
+      recorded external path can never trigger an external rename.
+   c. **Recovery (target-path only)** — now, still inside the contained parent:
+      if the winning `installPath` does not exist but a `.trash-<name>-*` sibling
+      exists, `rename` the NEWEST such trash dir back to `installPath` and print
+      `recovered <name>`. "Newest" means the greatest numeric `<ts>` component of
+      the directory name (not mtime — the name is authoritative and survives
+      copies). Recovery NEVER runs for a key that failed (a) or (b).
+   d. **Target canonicalization, with a defined ENOENT outcome** (round-3
+      critic finding: the earlier text claimed this was always safe, which is
+      false when the leaf is absent with NO trash sibling — a manually deleted
+      cache dir, or an entry never materialized): `fs.realpathSync(installPath)`;
+      on ENOENT, report `skipped <name> (cache directory missing)` and continue
+      to the next key. It must NOT throw: the script is wired into
+      `sync-local-profile.sh`, which runs under `set -euo pipefail`, so one
+      stale entry would otherwise block every other plugin's refresh.
+   e. **Unconditional sweep, once per run** (round-3 critic finding: the earlier
+      text swept only inside the stale branch, so a fully-fresh run never
+      reclaimed orphans) — after all keys are processed, sweep `.staging-*` dirs
+      whose owning pid is dead (liveness by `process.kill(pid, 0)`; the pid is
+      the `<pid>` component of the name) and `.trash-*` dirs whose `<ts>`
+      component is older than 1 hour, both best-effort and only inside parents
+      that passed (b).
+6. **Refresh the selected installation** (round-3 codex findings 2: the bump
+   must be monotonic):
    - compute the source fingerprint: SHA-256 over the sorted relative paths +
      contents of `packages/plugin/<name>`, excluding `node_modules`, `lib`,
      `.git`, and `*.log` (this rule is stated here as the contract — it is NOT
@@ -350,28 +394,28 @@ standalone and wired into sync. Contract:
      and excludes a smaller set; do not copy that walker);
    - read the cache stamp `<installPath>/.dsh-cc-plugin-fingerprint` (absent ⇒
      treated as stale);
-   - if equal: no-op; if different: **staged replace, serialized** (publications
-     happen one at a time; round-2, both seats — `materializeCacheDir` is an
-     overlay `cp` that never deletes, and two renames are not one atomic
-     replacement):
+   - if equal: report `unchanged <name>`, no mutation; if different:
+     **staged replace, serialized** (publications happen one at a time;
+     `materializeCacheDir` is an overlay `cp` that never deletes, and two
+     renames are not one atomic replacement):
      a. copy `packages/plugin/<name>` → `<installPath>/../.staging-<name>-<pid>-<ts>`
         (full copy, excluding the same file classes as the fingerprint);
      b. write the new stamp into the staging dir;
      c. publish: `rename(<installPath>, <installPath>/../.trash-<name>-<ts>)`
         then `rename(staging, <installPath>)`; on failure of the second rename,
-        rename the trash back (in-process rollback) and exit non-zero;
-     d. sweep: `.staging-*` dirs whose pid is dead and `.trash-*` dirs older
-        than 1 hour, both best-effort and only ever inside
-        `<cache>/<marketplace>/<plugin>/` siblings;
-     e. winner-preserving `lastUpdated` bump (round-2): BEFORE mutating state,
-        compute `pickInstallPath` (greatest `lastUpdated`, then later index —
-        `discovery.ts:279-292`) over the entry list for the key; bump
-        `lastUpdated` (same ISO now) ONLY on the entries whose canonicalized
-        `installPath` equals the refreshed path AND that path is the CURRENT
-        winner — a non-winning path must never gain a timestamp that could
-        overtake the winner. The version is deliberately NOT changed —
+        rename the trash back (in-process rollback) and exit non-zero. Sweeping
+        is NOT done here — see step 5e, which runs once per invocation;
+     d. **monotonic `lastUpdated` bump for the winner only**: let
+        `prev = Date.parse(winning entry's lastUpdated)` (NaN/absent ⇒ `-Infinity`)
+        and `next = Math.max(prev, Date.now())`; write `new Date(next).toISOString()`
+        on every entry of that key whose canonicalized `installPath` equals the
+        refreshed path. `Math.max` is load-bearing: a machine whose clock moved
+        backward, or an imported state with a future timestamp, must not let the
+        refreshed winner fall behind a non-winning entry — the winner can only
+        move forward or stay put, never lose precedence. Non-winning paths are
+        never bumped (5a). The version is deliberately NOT changed —
         same-version cache refresh is the exact capability `updatePlugin` lacks;
-     f. write `installed_plugins.json` atomically (write-temp-then-rename).
+     e. write `installed_plugins.json` atomically (write-temp-then-rename).
 7. Output: one line per plugin — `unchanged <name>`, `refreshed <name> (<n> files)`,
    `recovered <name>`, or `skipped <name> (<reason>)`; exit 0 even when nothing
    to do; exit 1 only on IO errors (with a clear message).
@@ -401,18 +445,37 @@ with `packages/plugin/x/.claude-plugin/plugin.json`, a fake home with
   outside the repo, e.g. under the fake home's `marketplaces/`) ⇒ skipped with
   notice; an unrelated marketplace ⇒ skipped;
 - (e) crash recovery: installPath absent + a `.trash-x-*` sibling with older
-  contents ⇒ next run restores it (rename back) BEFORE anything else, prints
-  `recovered x`, and the subsequent refresh proceeds from the restored dir;
+  contents ⇒ next run restores it (rename back), prints `recovered x`, and the
+  subsequent refresh proceeds from the restored dir;
 - (f) interrupted staging: pre-create a `.staging-` dir with a dead pid ⇒ next
   run sweeps it and succeeds;
-- (g) winner preservation: two entries for the same key with DIFFERENT
-  installPaths where path A is the current `pickInstallPath` winner and path B
-  is the repo-fingerprinted one being refreshed ⇒ only entries pointing at B
-  are bumped ONLY IF B was already the winner; if A is the winner and A is not
-  the refreshed path, no bump may let B overtake A (assert the winner is
-  unchanged after the run);
-- (h) multi-entry same installPath, all winners ⇒ both entries' `lastUpdated`
-  move to the same value.
+- (g) **boundary case (round-3)**: an entry whose winning `installPath` is
+  MISSING and whose parent sits OUTSIDE `<home>/plugins/cache`, with a matching
+  `.trash-*` sibling present ⇒ the run must NOT rename anything (no mutation
+  outside the cache) and must report `skipped`; assert the external tree is
+  byte-identical afterwards;
+- (h) **selection stability (round-3)**: two entries for one key with DIFFERENT
+  installPaths — a non-winning entry is never bumped nor refreshed; the winner
+  stays the winner. Sub-cases: (i) winner's `lastUpdated` is in the FUTURE
+  (e.g. 2030) while wall clock is 2026 ⇒ after refresh its timestamp must not
+  decrease and it must remain `pickInstallPath`'s result; (ii) both entries
+  share a timestamp and the later array index wins ⇒ after refreshing the
+  winner the result is unchanged; (iii) absent/invalid `lastUpdated` (maps to
+  `-Infinity`) ⇒ refresh still leaves the same winner. Each sub-case asserts
+  the actual computed winner, not just the written timestamps;
+- (i) multi-entry same installPath where that path is the winner ⇒ both
+  entries' `lastUpdated` move to the same monotonic value;
+- (j) **absent leaf without a trash sibling (round-3 critic P1)**: winning
+  `installPath` does not exist, no `.trash-*` sibling, parent inside the cache ⇒
+  the run reports `skipped x (cache directory missing)`, does NOT throw, exits 0,
+  and STILL refreshes a second stale plugin in the same run (proving one
+  deleted entry cannot block the rest);
+- (k) **unconditional sweep (round-3 critic P2)**: every plugin fresh (no
+  refresh at all) but a dead-pid `.staging-*` and a >1h `.trash-*` exist ⇒ both
+  are reclaimed in that run;
+- (l) **degenerate marketplace (round-3 critic P2)**: a key whose marketplace is
+  absent from `known_marketplaces.json`, and a second key whose `installLocation`
+  does not exist ⇒ both `skipped` with notice, exit 0, other plugins unaffected.
 
 **File 4 — `package.json`**: add `"sync:plugin-cache": "node scripts/sync-plugin-cache.mjs"`
 to scripts (next to the sync-related entries).
