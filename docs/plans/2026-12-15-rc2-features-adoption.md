@@ -1,7 +1,11 @@
 # Adopting deepseek-harness 0.3.0-rc.2 optional features into dsh-cc
 
 - **Date**: 2026-12-15
-- **Status**: REV 6 — folded round-4 findings from all three seats: critic
+- **Status**: REV 8 — round-5 fold: critic and codex independently caught the same
+  P1 (publish minted `.trash-<name>-<ts>` while recovery/sweep matched
+  `.trash-<name>-<leaf>-<pid>-<ts>`), fixed in REV 7 by unifying on the
+  leaf-bearing triple; REV 8 adds codex's required test (r) that interrupts the
+  REAL publish path rather than a hand-seeded fixture. REV 6 was — folded round-4 findings from all three seats: critic
   (GO-with-changes: degenerate-home contract, ENOENT-tolerant bump), codex
   (NO-GO: symlink-target containment, missing-parent ENOENT), grok
   (GO-with-changes: `/resume` cannot prove storage — G2 now queries the database
@@ -557,6 +561,13 @@ with `packages/plugin/x/.claude-plugin/plugin.json`, a fake home with
   missing entry does not consume it;
 - (q) **sweep exemption (round-4 grok risk)**: a >1h trash whose matching leaf is
   still missing ⇒ NOT swept;
+- (r) **real publish interruption (round-5 codex P1)**: drive the ACTUAL publish
+  path, inject a fault between its two renames (kill the child, or a test hook
+  that throws after the first rename completes), then run the script again and
+  assert it reports `recovered x` and that discovery resolves the restored path.
+  A hand-seeded `installPath`-absent fixture (case e) alone would pass even if
+  6c minted an unmatched trash name — this case is the one that catches that
+  class of contradiction;
 - (m) **degenerate home (round-4 critic P1)**: an empty home (no `plugins/` dir),
   a home with `plugins/` but no `installed_plugins.json`, and a home with the
   state files but a `rm -rf`'d `plugins/cache/` ⇒ each prints the no-op or skip
