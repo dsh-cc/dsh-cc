@@ -1,7 +1,9 @@
 # Adopting deepseek-harness 0.3.0-rc.2 optional features into dsh-cc
 
 - **Date**: 2026-12-15
-- **Status**: REV 8 — round-5 fold: critic and codex independently caught the same
+- **Status**: REV 9 — round-6 fold: critic P1 (sweep exemption must be a KNOWN
+  prefix set, never a parse of a hyphen-laden name) + staging-name unification +
+  a pinned deterministic fault-injection mechanism for test (r). REV 8 was — round-5 fold: critic and codex independently caught the same
   P1 (publish minted `.trash-<name>-<ts>` while recovery/sweep matched
   `.trash-<name>-<leaf>-<pid>-<ts>`), fixed in REV 7 by unifying on the
   leaf-bearing triple; REV 8 adds codex's required test (r) that interrupts the
@@ -441,9 +443,19 @@ standalone and wired into sync. Contract:
       of the name) and `.trash-*` dirs whose `<ts>` component is older than 1
       hour, both best-effort and only inside parents that passed (b).
       **Never sweep a trash dir whose matching leaf is still missing** (round-4
-      grok finding: that dir is the only recovery copy); a skipped/missing leaf
+      grok finding: that dir is the only recovery copy; a skipped/missing leaf
       therefore exempts its trash from this run and every later one until
-      recovery succeeds.
+      recovery succeeds). **Do not parse `<leaf>` out of the name** — plugin
+      names and versions both contain hyphens (`dsh-cc-agents`, `0.3.0-rc.2`),
+      so the name is not splittable by any delimiter rule (round-6 critic P1).
+      Instead build a PREFIX SET up front from `installed_plugins.json`: for
+      every key and every one of its entries, the expected trash prefix is
+      `.trash-<name>-<leaf>-` where `<name>`/`<leaf>` are the KNOWN values (the
+      key's name part and the entry's own `installPath` basename). A trash dir
+      is exempt iff its name starts with one of those prefixes AND that entry's
+      `installPath` is currently missing; everything else is swept by pid/ts.
+      Prefix matching is unambiguous because both components are known, never
+      inferred.
 6. **Refresh the selected installation** (round-3 codex findings 2: the bump
    must be monotonic):
    - compute the source fingerprint: SHA-256 over the sorted relative paths +
@@ -457,8 +469,13 @@ standalone and wired into sync. Contract:
      **staged replace, serialized** (publications happen one at a time;
      `materializeCacheDir` is an overlay `cp` that never deletes, and two
      renames are not one atomic replacement):
-     a. copy `packages/plugin/<name>` → `<installPath>/../.staging-<name>-<pid>-<ts>`
-        (full copy, excluding the same file classes as the fingerprint);
+     a. copy `packages/plugin/<name>` →
+        `<installPath>/../.staging-<name>-<leaf>-<pid>-<ts>` — the SAME
+        leaf-bearing triple as the trash name in 5c/6c (`<leaf>` = the winning
+        installPath's own directory name), so one naming rule covers staging,
+        trash, recovery and sweep (round-6 critic P2: the earlier draft had a
+        leaf-less staging name); full copy, excluding the same file classes as
+        the fingerprint;
      b. write the new stamp into the staging dir;
      c. publish, using the ONE trash-name format defined in 5c so that
         recovery and the sweep can recognize what a crash leaves behind:
@@ -559,15 +576,23 @@ with `packages/plugin/x/.claude-plugin/plugin.json`, a fake home with
   OLDER version's installPath missing while the crashed NEWER winner's trash
   sits beside both ⇒ recovery restores only the leaf the winner names; the older
   missing entry does not consume it;
-- (q) **sweep exemption (round-4 grok risk)**: a >1h trash whose matching leaf is
-  still missing ⇒ NOT swept;
-- (r) **real publish interruption (round-5 codex P1)**: drive the ACTUAL publish
-  path, inject a fault between its two renames (kill the child, or a test hook
-  that throws after the first rename completes), then run the script again and
-  assert it reports `recovered x` and that discovery resolves the restored path.
-  A hand-seeded `installPath`-absent fixture (case e) alone would pass even if
-  6c minted an unmatched trash name — this case is the one that catches that
-  class of contradiction;
+- (q) **sweep exemption (round-4 grok risk, hardened round 6)**: a >1h trash
+  whose matching leaf is still missing ⇒ NOT swept; the fixture MUST use a
+  hyphenated plugin name AND a hyphenated prerelease version (e.g.
+  `dsh-cc-agents` at `0.3.0-rc.2`) so a name-splitting implementation fails
+  here rather than in production;
+- (r) **real publish interruption (round-5 codex P1, mechanism pinned round 6)**:
+  drive the ACTUAL publish path with ONE deterministic mechanism — an
+  env-var-gated fault hook in the script, `DSH_CC_PLUGIN_CACHE_FAULT=after-first-rename`,
+  which throws immediately after the publish's first rename returns and before
+  the second (a kill-the-child variant is rejected: it can fire before the first
+  rename completes and then pass vacuously). The test asserts the INTERMEDIATE
+  state first (installPath absent AND a leaf-bearing `.trash-<name>-<leaf>-<pid>-<ts>`
+  exists), then runs the script again and asserts `recovered x` plus discovery
+  resolving the restored path. A hand-seeded `installPath`-absent fixture
+  (case e) alone would pass even if 6c minted an unmatched trash name — this is
+  the case that catches that class of contradiction. The hook exists only to
+  make this failure reachable; it must be inert unless the env var is set;
 - (m) **degenerate home (round-4 critic P1)**: an empty home (no `plugins/` dir),
   a home with `plugins/` but no `installed_plugins.json`, and a home with the
   state files but a `rm -rf`'d `plugins/cache/` ⇒ each prints the no-op or skip
