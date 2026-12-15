@@ -1,7 +1,10 @@
 # Adopting deepseek-harness 0.3.0-rc.2 optional features into dsh-cc
 
 - **Date**: 2026-12-15
-- **Status**: REV 10 — round-6 codex fold: staging-name unification (6a), the two
+- **Status**: REV 11 — critic round-7 verdict **GO** (no open P0/P1); REV 11 folds
+  its single residual P2: fixture (q)'s missing leaf must belong to a non-winning
+  entry, else 5c recovery consumes the trash and the exemption passes vacuously.
+  Codex round-7 confirmation pending. REV 10 was — round-6 codex fold: staging-name unification (6a), the two
   dangling references (`§6e` → §4.2 step 6d; the PR-body template is now written
   out), and the fault hook must bypass in-process rollback to reproduce a kill.
   REV 9 was — round-6 fold: critic P1 (sweep exemption must be a KNOWN
@@ -579,11 +582,15 @@ with `packages/plugin/x/.claude-plugin/plugin.json`, a fake home with
   OLDER version's installPath missing while the crashed NEWER winner's trash
   sits beside both ⇒ recovery restores only the leaf the winner names; the older
   missing entry does not consume it;
-- (q) **sweep exemption (round-4 grok risk, hardened round 6)**: a >1h trash
-  whose matching leaf is still missing ⇒ NOT swept; the fixture MUST use a
-  hyphenated plugin name AND a hyphenated prerelease version (e.g.
-  `dsh-cc-agents` at `0.3.0-rc.2`) so a name-splitting implementation fails
-  here rather than in production;
+- (q) **sweep exemption (round-4 grok risk, hardened rounds 6-7)**: a >1h trash
+  whose matching leaf is still missing ⇒ NOT swept. Construction constraints,
+  both load-bearing: (i) the fixture MUST use a hyphenated plugin name AND a
+  hyphenated prerelease version (e.g. `dsh-cc-agents` at `0.3.0-rc.2`) so a
+  name-splitting implementation fails here rather than in production; (ii) the
+  missing leaf MUST belong to a NON-WINNING entry placed beside an intact
+  winner — if the winner's own leaf were missing, step 5c recovery would rename
+  the trash back before the sweep ever runs and the exemption would pass
+  vacuously with nothing left to sweep;
 - (r) **real publish interruption (round-5 codex P1, mechanism pinned round 6)**:
   drive the ACTUAL publish path with ONE deterministic mechanism — an
   env-var-gated fault hook in the script, `DSH_CC_PLUGIN_CACHE_FAULT=after-first-rename`,
