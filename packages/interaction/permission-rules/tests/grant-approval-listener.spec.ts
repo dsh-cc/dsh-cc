@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { createSandboxApprovalListener, type GrantEscalationFace } from '../src/approval-listener.ts'
@@ -10,7 +11,7 @@ import type { PermissionMode } from '../src/types.ts'
 const REASON = 'escalate sandbox to workspace-write: ci needs the workspace'
 
 function agentWithCwd(cwd: string | undefined): Agent {
-  const session = Session.create(SessionId(`sbx-${Math.random()}`))
+  const session = detachedSession(SessionId(`sbx-${Math.random()}`))
   return { id: 'agent-1', session, ...(cwd === undefined ? {} : { cwd }) } as unknown as Agent
 }
 

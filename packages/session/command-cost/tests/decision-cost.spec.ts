@@ -1,3 +1,4 @@
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -7,7 +8,8 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as commandCost from '@dsh-cc/command-cost'
 import {
@@ -20,6 +22,13 @@ import { formatCostReport } from '@dsh-cc/command-cost/cost'
 import type { ModelPrice } from '@dsh-cc/command-cost/cost'
 import { appendDecisionRow, decisionUsageDir, usageFilePath } from '@dsh-cc/decision-usage'
 import { projectKeyOf } from '@dsh-cc/sidecar-io'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<import('@deepseek-ai/dsh-session').Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 /** Two priced models: input $1/MTok, output $2/MTok; model-b is 10x model-a. */
 const TABLE: readonly ModelPrice[] = [
@@ -296,11 +305,12 @@ describe('/cost command with a decision ledger', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     await ctx.plugin(CommandRuntime)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     ctx.provide('dshHomePath', (...segments: string[]) => join(home, ...segments))
     const plugin = await ctx.plugin(commandCost, { modelTable: TABLE })
-    const session = ctx.sessions.create(SessionId(`decision-cost-${Math.random()}`), { meta: { cwd } })
+    const session = await liveSession(ctx, SessionId(`decision-cost-${Math.random()}`), { cwd })
     const agent: Agent = {
       id: session.id,
       options: {},
@@ -327,6 +337,8 @@ describe('/cost command with a decision ledger', () => {
 
     const execution = await ctx.commands.execute(agent, '/cost', [], new AbortController().signal)
     const text = (execution?.result as { text: string }).text
+    
+    
     expect(text).toContain('SystemOne decisions')
     expect(text).toContain('deepseek/model-a')
     expect(text).toContain('Attempts: 1')

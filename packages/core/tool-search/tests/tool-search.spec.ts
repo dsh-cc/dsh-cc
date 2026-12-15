@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import type { Scope } from '@deepseek-ai/dsh-scope'
@@ -26,7 +27,8 @@ const signal = new AbortController().signal
 /** A host plane with the tool registry, system prompt, and the ToolSearch service. */
 async function host(options: { toolSearch?: boolean } = {}) {
   const ctx = new Context()
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime, {})
   // Upstream split execution into pluggable executors: a composition that

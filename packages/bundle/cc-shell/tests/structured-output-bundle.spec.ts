@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@dsh-cc/tools'
@@ -18,7 +19,8 @@ const BUGS_SCHEMA = {
 /** Mount the vendored ToolRuntime swap + the structured-output bundle row. */
 async function mountTool(config?: Record<string, unknown>): Promise<{ ctx: Context; dispose: () => Promise<void> }> {
   const ctx = new Context()
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

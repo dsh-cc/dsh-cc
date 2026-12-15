@@ -6,6 +6,7 @@
  * does not pollute other suites.
  */
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -54,7 +55,8 @@ import * as CcToolExecutor from '@dsh-cc/tools/executor'
 
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that

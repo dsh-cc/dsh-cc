@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ToolCallId, createMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, Message, StreamChunk } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 // Type-only: the `compaction/prune` shadow-price SessionEventMap merge.
 import type {} from '@deepseek-ai/dsh-compaction'
 import { DEFAULTS, overlaySettings, resolveConfig, CrusherStore, shortHash } from '../src/index.ts'
@@ -306,7 +307,7 @@ describe('rebuildResidents (resume by surface fingerprint)', () => {
     const goneText = 'compacted away body '.repeat(50)
     const liveHash = await store.put(projectKey, liveText)
     const goneHash = await store.put(projectKey, goneText)
-    const session = Session.create(SessionId('resume-1'))
+    const session = detachedSession(SessionId('resume-1'))
     appendToolStep(session, 1, 'call-live', liveText)
 
     const rows: DeferLedgerRow[] = [
@@ -326,7 +327,7 @@ describe('rebuildResidents (resume by surface fingerprint)', () => {
     const store = new CrusherStore(join(home, 'ccr'))
     const projectKey = shortHash('/project')
     const hash = await store.put(projectKey, 'original body '.repeat(50))
-    const session = Session.create(SessionId('resume-2'))
+    const session = detachedSession(SessionId('resume-2'))
     appendToolStep(session, 1, 'call-1', 'mutated body '.repeat(50))
     const rebuilt = await rebuildResidents({
       rows: [{ ts: 't', type: 'resident', hash, callId: 'call-1', tokensSaved: 10, createdAt: 1 }],
@@ -355,7 +356,7 @@ describe('attemptSwap (paired prune + replace, microcompact shape)', () => {
   }
 
   it('appends prune then replace adjacently, preserves non-content fields, debits the meter', () => {
-    const session = Session.create(SessionId('swap-1'))
+    const session = detachedSession(SessionId('swap-1'))
     const seq = appendToolStep(session, 1, 'call-1', FULL)
     appendAssistantText(session, 2, 'short tail')
     const result = attemptSwap(swapInput(session))
@@ -394,7 +395,7 @@ describe('attemptSwap (paired prune + replace, microcompact shape)', () => {
   })
 
   it('drops as stale when the surface body no longer byte-equals the stored text', () => {
-    const session = Session.create(SessionId('swap-2'))
+    const session = detachedSession(SessionId('swap-2'))
     appendToolStep(session, 1, 'call-1', 'mutated body '.repeat(40))
     const result = attemptSwap(swapInput(session))
     expect(result.outcome).toBe('stale')
@@ -402,13 +403,13 @@ describe('attemptSwap (paired prune + replace, microcompact shape)', () => {
   })
 
   it('drops as stale when the callId is absent from the surface', () => {
-    const session = Session.create(SessionId('swap-3'))
+    const session = detachedSession(SessionId('swap-3'))
     appendToolStep(session, 1, 'call-other', FULL)
     expect(attemptSwap(swapInput(session)).outcome).toBe('stale')
   })
 
   it('keeps the surface untouched when the gate fails and reports the facts', () => {
-    const session = Session.create(SessionId('swap-4'))
+    const session = detachedSession(SessionId('swap-4'))
     appendToolStep(session, 1, 'call-1', FULL)
     appendAssistantText(session, 2, 'x'.repeat(10_000))
     const result = attemptSwap(swapInput(session, { margin: 1e9 }))
@@ -421,7 +422,7 @@ describe('attemptSwap (paired prune + replace, microcompact shape)', () => {
   })
 
   it('dry-run (apply:false) evaluates but appends nothing', () => {
-    const session = Session.create(SessionId('swap-5'))
+    const session = detachedSession(SessionId('swap-5'))
     appendToolStep(session, 1, 'call-1', FULL)
     const result = attemptSwap(swapInput(session, { apply: false }))
     expect(result.outcome).toBe('dry-run')
@@ -430,7 +431,7 @@ describe('attemptSwap (paired prune + replace, microcompact shape)', () => {
   })
 
   it('measures the suffix at swap time (only surface nodes AFTER the entry)', () => {
-    const session = Session.create(SessionId('swap-6'))
+    const session = detachedSession(SessionId('swap-6'))
     appendAssistantText(session, 1, 'y'.repeat(500))
     const seq = appendToolStep(session, 2, 'call-1', FULL)
     appendAssistantText(session, 3, 'z'.repeat(100))

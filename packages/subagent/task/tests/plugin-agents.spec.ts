@@ -184,7 +184,7 @@ describe('Task dispatch of the real dsh-cc-agents plugin (mounted from the repo)
     const providers = new Map<string, unknown>()
     providers.set('spawn', {
       name: 'spawn',
-      prepareContinuable: async () => ({}),
+      continuable: true,
       start: async () => ({ result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: 'REASONED OUTPUT' }] }) }),
     })
     const continuable: Array<Record<string, unknown>> = []

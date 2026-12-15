@@ -3,13 +3,22 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LlmRuntime, { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { SessionTitleProviderId } from '@deepseek-ai/dsh-session-title'
 import type { SessionTitleProvider, SessionTitleProviderRequest } from '@deepseek-ai/dsh-session-title'
 import { titleSidecarPath } from '@dsh-cc/memory'
 import * as provider from '@dsh-cc/session-title-provider'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 /**
  * `defaultDshHome()` reads `os.homedir()` and has no env override, so the
@@ -51,8 +60,8 @@ class RecordingAdapter extends LlmAdapter {
 
 let nextSession = 0
 
-function request(ctx: Context, signal = new AbortController().signal): SessionTitleProviderRequest {
-  const session = ctx.sessions.create(SessionId(`title-call-${++nextSession}`))
+async function request(ctx: Context, signal = new AbortController().signal): SessionTitleProviderRequest {
+  const session = await liveSession(ctx, SessionId(`title-call-${++nextSession}`))
   session.append('turn/start', { turn: 1 })
   const first = session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'first prompt' }],
@@ -111,7 +120,7 @@ describe('@dsh-cc/session-title-provider', () => {
       },
     })
     ctx.llm.registerAdapter(['haiku-p'], adapter)
-    const result = await registrations[0]!.generate(request(ctx))
+    const result = await registrations[0]!.generate(await request(ctx))
     expect(adapter.requests[0]).toMatchObject({
       provider: 'haiku-p',
       model: 'haiku-m',
@@ -131,7 +140,7 @@ describe('@dsh-cc/session-title-provider', () => {
       },
     })
     ctx.llm.registerAdapter(['haiku-p'], adapter)
-    const result = await registrations[0]!.generate(request(ctx))
+    const result = await registrations[0]!.generate(await request(ctx))
     expect(adapter.requests[0]).toMatchObject({ provider: 'haiku-p', model: 'haiku-m' })
     expect(result.model).toEqual({ provider: 'haiku-p', model: 'haiku-m' })
     expect(register).not.toHaveBeenCalled()
@@ -144,7 +153,7 @@ describe('@dsh-cc/session-title-provider', () => {
       },
     })
     ctx.llm.registerAdapter(['current-route'], adapter)
-    const result = await registrations[0]!.generate(request(ctx))
+    const result = await registrations[0]!.generate(await request(ctx))
     expect(adapter.requests[0]).toMatchObject({
       provider: 'current-route',
       model: 'haiku-m',
@@ -156,7 +165,7 @@ describe('@dsh-cc/session-title-provider', () => {
   it('inherits the logged main route when no cheap lane is configured', async () => {
     const { ctx, adapter, registrations } = await harness()
     ctx.llm.registerAdapter(['current-route'], adapter)
-    const result = await registrations[0]!.generate(request(ctx))
+    const result = await registrations[0]!.generate(await request(ctx))
     expect(adapter.requests[0]).toMatchObject({
       provider: 'current-route',
       model: 'current-model',
@@ -173,7 +182,7 @@ describe('@dsh-cc/session-title-provider', () => {
       config: { ...CONFIG, provider: 'explicit-route', model: 'explicit-model' },
     })
     ctx.llm.registerAdapter(['explicit-route'], adapter)
-    const result = await registrations[0]!.generate(request(ctx))
+    const result = await registrations[0]!.generate(await request(ctx))
     expect(adapter.requests[0]).toMatchObject({
       provider: 'explicit-route',
       model: 'explicit-model',
@@ -198,7 +207,7 @@ describe('@dsh-cc/session-title-provider', () => {
       })
       ctx.llm.registerAdapter(['haiku-p'], adapter)
       const cwd = join(sidecarHome.root, 'workspace')
-      const session = ctx.sessions.create(SessionId('sidecar-title-call'), { meta: { cwd } })
+      const session = await liveSession(ctx, SessionId('sidecar-title-call'), { cwd })
       session.append('turn/start', { turn: 1 })
       const first = session.append('user/message', createUserMessage({
         content: [{ type: 'text', text: 'first prompt' }],

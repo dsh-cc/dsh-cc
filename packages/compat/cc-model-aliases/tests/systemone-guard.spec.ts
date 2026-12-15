@@ -105,7 +105,7 @@ async function mountGuarded(aliases: Record<string, unknown> = BLESSED, withSuba
     const root = mkdtempSync(join(tmpdir(), 'dsh-systemone-guard-'))
     roots.push(root)
     await ctx.plugin(JsonlSessionPersistence, { root })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await ctx.plugin(SubagentRuntime)
     await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   }

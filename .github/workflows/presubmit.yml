@@ -95,7 +95,7 @@ env:
   # deepseek-harness pin: single source of truth for the checkout ref and
   # the harness-artifact cache key. publish.yml greps this file for exactly
   # one occurrence of this line — keep it workflow-level and unique.
-  DSH_HARNESS_REF: 841f76d3c51966375ebed9b25512ebce4ac02079 # 0.2.3-alpha.3 release commit
+  DSH_HARNESS_REF: 741a7ae1a55f760398cf93ae3fd9dbd97cb07e90 # 0.3.0-alpha.1 release commit
 
 permissions:
   contents: read
@@ -208,6 +208,16 @@ jobs:
       - name: Agent prose hygiene self-test
         working-directory: dsh-cc
         run: node scripts/check-agent-prose.test.mjs
+
+      # Harness-pin twin-copy guard: DSH_HARNESS_REF must be identical in
+      # presubmit.yml and formal-design.yml (drifted silently twice before).
+      - name: Harness pin sync (check:harness-pin-sync)
+        working-directory: dsh-cc
+        run: node scripts/check-harness-pin-sync.mjs
+
+      - name: Harness pin sync self-test
+        working-directory: dsh-cc
+        run: node scripts/check-harness-pin-sync.test.mjs
 
       # Ratchet mode: the baseline freezes existing over-budget files
       # (shrink-only); once the baseline is empty the gate becomes a hard

@@ -38,6 +38,7 @@ if [ ! -e node_modules ]; then pnpm install --frozen-lockfile; fi
 # Static gates, same order as presubmit (plain node, no build needed).
 node scripts/check-spec-deps.mjs
 node scripts/check-project-identity.mjs
+node scripts/check-harness-pin-sync.mjs
 node scripts/check-publish-manifests.mjs
 node scripts/check-readme.mjs
 node scripts/marketplace.test.mjs

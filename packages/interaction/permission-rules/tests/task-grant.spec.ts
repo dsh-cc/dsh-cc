@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,7 +19,7 @@ import {
 } from '../src/task-grant.ts'
 
 function session(id = `grant-${Math.random()}`): Session {
-  return Session.create(SessionId(id))
+  return detachedSession(SessionId(id))
 }
 
 /** A validated capability face with overridable fields. */
@@ -153,7 +154,7 @@ describe('task grant storage + lifecycle (§3.2/§3.3)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'grant-resume-'))
     try {
       const canonical = realpathSync(dir)
-      const sess = Session.create(SessionId('grant-resume'), undefined, {
+      const sess = detachedSession(SessionId('grant-resume'), undefined, {
         version: 4, isSeeded: false, id: SessionId('grant-resume'), cwd: dir, createdAt: Date.now(),
       })
       const persisted = grant({ root: canonical })

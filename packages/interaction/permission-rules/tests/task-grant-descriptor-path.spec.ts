@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import { TaskGrants } from '../src/task-grant-service.ts'
 
 const temporaryRoots: string[] = []
@@ -36,7 +37,7 @@ function setup(root: string): {
   state: { workspace: string; goalId: string | null }
 } {
   const id = SessionId(randomUUID())
-  const session = Session.create(id, undefined, {
+  const session = detachedSession(id, undefined, {
     version: 4, isSeeded: false, id, createdAt: Date.now(), cwd: root,
   })
   session.append('turn/start', { turn: 1 })

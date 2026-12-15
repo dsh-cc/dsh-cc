@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { readResumeTarget, writeResumeTarget } from '@dsh-cc/tui/resume-target.ts'
 import {
@@ -18,7 +19,7 @@ import type { PersistenceLike } from '@dsh-cc/tui/src/harness/session-service-li
  * header cwd (same duck-typed idiom as packages/workspace/session-cwd/tests/api.spec.ts:12-23).
  */
 function agent(headerCwd?: string): Agent {
-  const session = Session.create(SessionId(`guard-${Math.random()}`))
+  const session = detachedSession(SessionId(`guard-${Math.random()}`))
   const fake = {
     session: {
       id: session.id,

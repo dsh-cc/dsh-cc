@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import {
   EscalationRegistry,
   GrantEscalations,
@@ -19,7 +20,7 @@ import {
 } from '../src/task-grant.ts'
 
 function session(id = `esc-${Math.random()}`): Session {
-  return Session.create(SessionId(id))
+  return detachedSession(SessionId(id))
 }
 
 function grant(overrides: { branch?: string | null; modeCeiling?: 'workspace-write' | 'danger-full-access'; contentScope?: 'tracked-md-only' | 'any'; rules?: string[] } = {}): TaskGrant {

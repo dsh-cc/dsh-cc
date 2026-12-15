@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolExecution } from '@dsh-cc/tools'
 import { TaskGrants } from '../src/task-grant-service.ts'
@@ -16,7 +17,7 @@ describe('task grant actual Git admission', () => {
     try {
       git('init', '-b', 'task'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.test')
       writeFileSync(join(root, 'a.md'), 'a'); writeFileSync(join(root, 'code.ts'), 'a'); git('add', '.'); git('commit', '-m', 'initial')
-      const session = Session.create(SessionId('admission'), undefined, { version: 4, isSeeded: false, id: SessionId('admission'), cwd: root, createdAt: Date.now() })
+      const session = detachedSession(SessionId('admission'), undefined, { version: 4, isSeeded: false, id: SessionId('admission'), cwd: root, createdAt: Date.now() })
       const agent = { id: 'agent', session } as unknown as Agent
       const grants = new TaskGrants({ bashToolName: 'Bash', fileEditTools: new Set(), workspaceOf: () => root, activeGoalIdOfSession: () => null })
       const path = join(root, 'descriptor.json'); writeFileSync(path, JSON.stringify({ rules: ['Bash(git commit)'], tools: [], writePaths: [], sandboxEscalation: false, contentScope: 'tracked-md-only' }))

@@ -15,6 +15,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntimeCC from '@dsh-cc/tools'
 // The harness validator this package's local shape replication must agree with
@@ -313,7 +314,8 @@ describe('apply wiring (index.ts)', () => {
 
   it('registers the prompt section carrying the next-session /<name> clause', async () => {
     const ctx = new Context()
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntimeCC)
     // Upstream split execution into pluggable executors: a composition that
@@ -328,7 +330,8 @@ describe('apply wiring (index.ts)', () => {
 
   it('apply with no commands seam still mounts the tool (skip, no throw)', async () => {
     const ctx = new Context()
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntimeCC)
     // Upstream split execution into pluggable executors: a composition that

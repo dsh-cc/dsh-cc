@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { realpathSync } from 'node:fs'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { getSessionCwd, resolveSessionCwd } from '../src/api.ts'
 import { WORKTREE_ENTERED_EVENT } from '../src/events.ts'
@@ -8,7 +9,7 @@ import { serviceRig, tempDir } from './rig.ts'
 
 /** Fake agent over a real Session, with an explicit header cwd. */
 function fakeAgent(headerCwd?: string): Agent {
-  const session = Session.create(SessionId(`api-${Math.random()}`))
+  const session = detachedSession(SessionId(`api-${Math.random()}`))
   const face = {
     session: {
       id: session.id,
@@ -95,7 +96,7 @@ describe('service-backed resolution (real rig)', () => {
   it('reports the header cwd for a fresh session', async () => {
     const rig = await serviceRig()
     const ws = tempDir()
-    const session = rig.session(ws)
+    const session = await rig.session(ws)
     const agent = rig.agent(session)
     expect(resolveSessionCwd(agent)).toBe(ws)
     expect(getSessionCwd(agent)).toBe(ws)
@@ -105,8 +106,8 @@ describe('service-backed resolution (real rig)', () => {
   it('reports the canonical path after a committed set and logs the native event', async () => {
     const rig = await serviceRig()
     const ws = tempDir('session-cwd-ws-')
-    const target = tempDir('session-cwd-moved-')
-    const session = rig.session(ws)
+    const target = realpathSync(tempDir('session-cwd-moved-'))
+    const session = await rig.session(ws)
     const agent = rig.agent(session)
     const committed = await rig.service.set(agent, target)
     const canonical = realpathSync(target)
@@ -119,7 +120,7 @@ describe('service-backed resolution (real rig)', () => {
 
   it('treats a registered null state as authoritative over a legacy fold', async () => {
     const rig = await serviceRig()
-    const session = rig.session()
+    const session = await rig.session()
     appendEntered(rig.agent(session), '/tmp/legacy-worktree')
     expect(resolveSessionCwd(rig.agent(session))).toBeUndefined()
   })

@@ -5,7 +5,10 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import ApprovalService, { type ApprovalOutcome, type ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { executeToolInvocation } from './executor-fixture.ts'
 import { ToolExecutionPipeline } from '../src/pipeline.ts'
@@ -16,7 +19,8 @@ const testToolSignal = new AbortController().signal
 
 async function setup() {
   const ctx = new Context()
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   ctx.tools.setExecutor(new CcToolExecutor(ctx, { mode: 'native' }))
@@ -769,7 +773,7 @@ describe('ToolRuntime', () => {
      * precondition.
      */
     function fakeAgent(): Agent {
-      const session = Session.create(SessionId('approval-fake-agent'))
+      const session = detachedSession(SessionId('approval-fake-agent'))
       session.append('turn/start', { turn: 1 })
       return { session } as unknown as Agent
     }
@@ -780,7 +784,8 @@ describe('ToolRuntime', () => {
       await ctx.plugin(SessionStore)
       // ApprovalService injects `sessionProjections`; without it the plugin does
       // not activate and every ask degrades to the no-seam deny.
-      if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+            if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+            if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
       ctx.tools.setExecutor(new CcToolExecutor(ctx, { mode: 'native' }))
@@ -2098,8 +2103,14 @@ describe('ToolRuntime', () => {
       if (!threw) { threw = true; throw new Error('boom change listener') }
     })
 
-    // The throwing emit must roll the entry back, not leak it.
-    expect(() => ctx.tools.register(echoTool)).toThrow('boom change listener')
+    // The throwing emit must roll the entry back, not leak it. Harness 0.3.0:
+    // cordis wraps listener failures in an AggregateError whose errors carry
+    // the original message.
+    let thrown: unknown
+    try { ctx.tools.register(echoTool) } catch (error) { thrown = error }
+    expect(thrown).toBeInstanceOf(AggregateError)
+    expect((thrown as AggregateError).errors[0]).toBeInstanceOf(Error)
+    expect(String((thrown as AggregateError).errors[0])).toContain('boom change listener')
     expect(ctx.tools.get('echo')).toBeUndefined() // rolled back, not leaked
     expect(ctx.tools.schemas()).toHaveLength(0)
 

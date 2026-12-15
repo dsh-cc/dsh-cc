@@ -118,7 +118,7 @@ async function boot(
   await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions') })
   // sendMessage's cold-resume delivery resolves sessions through session-query.
   await ctx.plugin(SessionQuery)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(ControlTools)

@@ -40,7 +40,7 @@ async function compose(script: ConstructorParameters<typeof MockAdapter>[0] = []
   const root = mkdtempSync(join(tmpdir(), 'cc-shell-resume-pins-'))
   roots.push(root)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   // list_agents/send_message/interrupt_agent all come from the control plugin

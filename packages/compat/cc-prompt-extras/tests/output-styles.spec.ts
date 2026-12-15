@@ -9,13 +9,22 @@ import type { Agent, AgentStatus } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SettingsProvider } from '@dsh-cc/settings'
 import type { SettingsNamespace } from '@dsh-cc/settings'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 // Harness 0.2.2: `AgentRegistry.inject` includes 'sessionProjections', so the
 // registry stays PENDING (and `ctx.agents` is undefined) without this service.
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as ccOutputStyles from '../src/output-styles.ts'
 import { styleSectionText } from '../src/styles.ts'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 /** In-memory settings provider exercising the real write/commit path. */
 class MemorySettings extends SettingsProvider {
@@ -36,8 +45,8 @@ class MemorySettings extends SettingsProvider {
 }
 
 /** Build a live idle agent accepted by command dispatch and session append. */
-function stubAgent(ctx: Context, id: string): { agent: Agent; session: Session } {
-  const session = ctx.sessions.create(SessionId(id))
+async function stubAgent(ctx: Context, id: string): { agent: Agent; session: Session } {
+  const session = await liveSession(ctx, SessionId(id))
   // Plain-object fake: upstream no longer exports an `Inbox` constructor.
   const nextStep: unknown[] = []
   const inbox = {
@@ -78,15 +87,17 @@ async function harness(config: Record<string, unknown> = {}, withSettings = true
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(CommandRuntime)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   if (withSettings) await ctx.plugin(MemorySettings)
   let count = 0
   ctx.on('system-prompt/change', () => { count += 1 })
   await ctx.plugin(ccOutputStyles, config)
-  const { agent } = stubAgent(ctx, `cc-output-styles-${Math.random()}`)
+  const { agent } = await stubAgent(ctx, `cc-output-styles-${Math.random()}`)
   await ctx.agents.register(agent)
   return { ctx, agent, changeCount: () => count }
 }

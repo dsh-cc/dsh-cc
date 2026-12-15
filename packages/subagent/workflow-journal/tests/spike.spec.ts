@@ -18,7 +18,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { SessionId, default as SessionStore } from '@deepseek-ai/dsh-session'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import type { ResolvedSubagentStartRequest, SubagentCapabilities, SubagentProvider, SubagentResult, SubagentRun } from '@deepseek-ai/dsh-subagent'
@@ -98,14 +100,16 @@ async function setup() {
   // mounted BEFORE it — a fabricated session leaves the projection cursor
   // NaN and SandboxPolicy throws `SessionSeq must be a non-negative safe
   // integer` (the upstream workflow-ptc tests/setup.ts fakeParent idiom).
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SessionStore)
   // rc.5: SubagentRuntime injects `workingDirectory` (which itself injects
   // fs/sessionProjections/systemPrompt — all must activate first), and
   // startActivation requires the parent to be the exact LIVE agent in the
   // agents registry — both mounted/registered below.
   await ctx.plugin(FileSystem)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(AgentRegistryService)
   await ctx.plugin(WorkingDirectory)
@@ -132,7 +136,7 @@ async function setup() {
   // Real parent session + agent through the store, REGISTERED in the agents
   // registry (rc.5 exact-live-parent requirement; the upstream
   // externalTestParent idiom, with an inlined in-memory inbox stub).
-  const session = ctx.sessions.create(undefined, { meta: { cwd: scratch } })
+  const session = await createLiveSession(ctx, { id: SessionId(`spike-${Math.random()}`), meta: { cwd: scratch } })
   const inbox = {
     nextTurn: [] as unknown[],
     nextStep: [] as unknown[],

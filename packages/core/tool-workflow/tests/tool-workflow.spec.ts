@@ -22,6 +22,7 @@ import type {
   WorkflowAgentEndInfo, WorkflowAgentInfo, WorkflowResult, WorkflowRun,
   WorkflowRunId as WorkflowRunIdType, WorkflowStartRequest,
 } from '@deepseek-ai/dsh-workflow'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ToolRuntimeCC from '@dsh-cc/tools'
 import * as toolWorkflow from '../src/index.ts'
 import { extractInlineMeta } from '../src/meta-extract.ts'
@@ -90,7 +91,8 @@ function fakeAgent(append: ReturnType<typeof vi.fn>, options: { status?: 'idle' 
 
 async function setup(cwd?: string) {
   const ctx = new Context()
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntimeCC)
   // Upstream split execution into pluggable executors: a composition that

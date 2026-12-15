@@ -30,6 +30,6 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-home-paths": ">=0.2.3-alpha.3"
+    "@deepseek-ai/dsh-home-paths": ">=0.3.0-alpha.1"
   }
 }

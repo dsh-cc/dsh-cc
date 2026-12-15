@@ -190,3 +190,7 @@ specs/**/conformance-evidence.json
 # regenerated per run under tests/.runtime/<pid>-<rand>/)
 /packages/plugin/cc-codex-bridge/tests/.runtime/
 /packages/plugin/cc-grok-bridge/tests/.runtime/
+
+# Rotated mcp-client stdio-stderr fixture logs (shim/pty tests drop these at
+# the repo root when run with the repo as cwd; pid+timestamp churn per run)
+/srv.log*

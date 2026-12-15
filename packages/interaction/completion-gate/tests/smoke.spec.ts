@@ -51,7 +51,7 @@ async function boot(options: {
   // Real JsonlSessionPersistence with the DEFAULT (zstd) compression — §5.8
   // forbids a 'none' stand-in.
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const mock = new MockAdapter(options.responses ?? [
     textResponse('tests pass'),
     textResponse('you are right; running the suite now'),

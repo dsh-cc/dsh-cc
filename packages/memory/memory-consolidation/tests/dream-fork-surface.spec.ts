@@ -54,7 +54,7 @@ async function setup(): Promise<{
   const root = mkdtempSync(join(tmpdir(), 'dsh-dream-surface-'))
   roots.push(root)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentFork, { providerName: 'fork' })
   // Global surface: read/grep/glob/read_image — deliberately NO global

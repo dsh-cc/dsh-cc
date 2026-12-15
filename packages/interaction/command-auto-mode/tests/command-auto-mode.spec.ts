@@ -3,7 +3,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import { apply, renderConfig, renderDefaults, sanitize } from '../src/index.ts'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 
 type Registered = CommandDefinition & { name: string }
 
@@ -282,7 +283,7 @@ describe('/auto-mode dispatch', () => {
 
 describe('/auto-mode review (S5)', () => {
   function sessionWith(events: Array<{ type: string; data: Record<string, unknown> }>): unknown {
-    const session = Session.create(SessionId('review'), undefined, { version: 4, isSeeded: false, id: SessionId('review'), createdAt: Date.now(), cwd: '/work' })
+    const session = detachedSession(SessionId('review'), undefined, { version: 4, isSeeded: false, id: SessionId('review'), createdAt: Date.now(), cwd: '/work' })
     for (const { type, data } of events) session.append(type, data as never)
     return { session, id: 'review' }
   }

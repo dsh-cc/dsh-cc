@@ -2,9 +2,11 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as commandAgents from '@dsh-cc/command-agents'
 import {
   isReleased,
@@ -13,6 +15,13 @@ import {
   resetReleasedMarkers,
   type ReleaseDisposalsLike,
 } from '@dsh-cc/command-agents/release'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<import('@deepseek-ai/dsh-session').Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 import {
   buildAgentsSnapshot,
   denyCodeOf,
@@ -237,8 +246,8 @@ describe('denyCodeOf', () => {
 
 // --- plugin wiring ----------------------------------------------------------
 
-function makeFakeAgent(ctx: Context, sessionId: string, status: 'idle' | 'running' = 'idle'): Agent {
-  const session = ctx.sessions.create(SessionId(sessionId))
+async function makeFakeAgent(ctx: Context, sessionId: string, status: 'idle' | 'running' = 'idle'): Agent {
+  const session = await liveSession(ctx, SessionId(sessionId))
   return {
     id: sessionId,
     options: {},
@@ -260,7 +269,8 @@ function makeFakeAgent(ctx: Context, sessionId: string, status: 'idle' | 'runnin
 async function backbone(ctx: Context): Promise<void> {
   await ctx.plugin(SessionStore)
   await ctx.plugin(CommandRuntime)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
 }
 
@@ -272,7 +282,7 @@ describe('/agents human command', () => {
     ctx.provide('resumePinStore', { read: services.readPin, pathFor: services.pinPath })
     ctx.provide('ccContinuableDisposals', makeIdleDisposals())
     await ctx.plugin(commandAgents)
-    const agent = makeFakeAgent(ctx, `agents-${Math.random()}`)
+    const agent = await makeFakeAgent(ctx, `agents-${Math.random()}`)
     await ctx.agents.register(agent)
     return { ctx, agent, services }
   }
@@ -293,7 +303,7 @@ describe('/agents human command', () => {
       { 'pinned-deny': { status: 'running' } },
     ))
     // Live child in the agents registry: makes the residency derive 'running'.
-    await ctx.agents.register(makeFakeAgent(ctx, 'pinned-deny', 'running'))
+    await ctx.agents.register(await makeFakeAgent(ctx, 'pinned-deny', 'running'))
     const listText = await (ctx.commands.execute(agent, '/agents', [], new AbortController().signal) as Promise<{ result?: { text?: string } }>)
       .then(r => r.result?.text ?? '')
     expect(listText).toContain('[gate: WORKSPACE_CHANGED]')
@@ -321,7 +331,7 @@ describe('/agents human command', () => {
     ctx.provide('resumePinStore', { read: () => undefined, pathFor: (id: string) => `/p/${id}.json` })
     ctx.provide('ccContinuableDisposals', makeIdleDisposals())
     await ctx.plugin(commandAgents)
-    const agent = makeFakeAgent(ctx, `agents-degraded-${Math.random()}`)
+    const agent = await makeFakeAgent(ctx, `agents-degraded-${Math.random()}`)
     await ctx.agents.register(agent)
     const text = await (ctx.commands.execute(agent, '/agents', [], new AbortController().signal) as Promise<{ result?: { text?: string } }>)
       .then(r => r.result?.text ?? '')
@@ -338,7 +348,7 @@ describe('/agents help interception', () => {
     ctx.provide('resumePinStore', { read: services.readPin, pathFor: services.pinPath })
     ctx.provide('ccContinuableDisposals', makeIdleDisposals())
     await ctx.plugin(commandAgents)
-    const agent = makeFakeAgent(ctx, `agents-help-${Math.random()}`)
+    const agent = await makeFakeAgent(ctx, `agents-help-${Math.random()}`)
     await ctx.agents.register(agent)
     return { ctx, agent }
   }
@@ -416,7 +426,7 @@ describe('/agents release <id> (T20–T22)', () => {
       ctx.provide('ccContinuableDisposals', disposals)
       await ctx.plugin(commandAgents)
     }
-    const agent = makeFakeAgent(ctx, `rel-${Math.random()}`)
+    const agent = await makeFakeAgent(ctx, `rel-${Math.random()}`)
     await ctx.agents.register(agent)
     const execute = (input: string, signal?: AbortSignal) =>
       (ctx.commands.execute(agent, input, [], signal ?? new AbortController().signal) as Promise<{ result?: { text?: string } }>)
@@ -433,7 +443,7 @@ describe('/agents release <id> (T20–T22)', () => {
     const fake = {
       id,
       options: {},
-      session: ctx.sessions.create(SessionId(id)),
+      session: await liveSession(ctx, SessionId(id)),
       inbox: null as never,
       ctx: new Context(),
       get status(): 'idle' | 'running' { return status },
@@ -527,14 +537,14 @@ describe('/agents release <id> (T20–T22)', () => {
       },
     } satisfies ReleaseDisposalsLike)
     await ctx.plugin(commandAgents)
-    const caller = makeFakeAgent(ctx, `rel-x-${Math.random()}`)
+    const caller = await makeFakeAgent(ctx, `rel-x-${Math.random()}`)
     await ctx.agents.register(caller)
     // A live agent whose status getter throws: the guarded registry read
     // degrades to unobservable end to end.
     const broken = {
       id: 'c5',
       options: {},
-      session: ctx.sessions.create(SessionId('c5')),
+      session: await liveSession(ctx, SessionId('c5')),
       inbox: null as never,
       ctx: new Context(),
       get status(): 'idle' | 'running' { throw new Error('registry face exploded') },
@@ -626,7 +636,7 @@ describe('/agents release <id> (T20–T22)', () => {
     ctx.provide('resumePinStore', { read: () => undefined, pathFor: (id: string) => `/p/${id}.json` })
     ctx.provide('ccContinuableDisposals', makeIdleDisposals())
     await ctx.plugin(commandAgents)
-    const caller = makeFakeAgent(ctx, `tag-${Math.random()}`)
+    const caller = await makeFakeAgent(ctx, `tag-${Math.random()}`)
     await ctx.agents.register(caller)
     await registerLive(ctx, 'live', 'running')
     const list = await (ctx.commands.execute(caller, '/agents', [], new AbortController().signal) as Promise<{ result?: { text?: string } }>)

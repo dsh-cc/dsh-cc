@@ -120,7 +120,7 @@ async function integrationRig(options: { contextWindow?: number } = {}): Promise
   await mountAgentLoopTestDependencies(ctx)
   // REAL durability: one plain-text JSONL generation per session under `root`.
   await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   new TokenMeter(ctx)
   const adapter = new ScriptedAdapter(options.contextWindow ?? 1_000)
   ctx.llm.registerAdapter(['mock'], adapter)
