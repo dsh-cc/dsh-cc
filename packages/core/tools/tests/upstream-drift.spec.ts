@@ -20,9 +20,7 @@
 //
 // A missing sibling checkout is a HARD FAIL: drift must never read as "no
 // drift". CI always has the checkout side-by-side with this repository.
-import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -151,7 +149,7 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
     ],
   },
   'src/contracts.ts': {
-    why: "D2.1 — the `tools/code-dispatch-log` waterfall payload type (CodeDispatchLog), plus the MCP permission-class executor metadata (`mcp`/`annotations` on ToolDefinition)",
+    why: "D2.1 — the `tools/code-dispatch-log` waterfall payload type (CodeDispatchLog), plus the MCP permission-class executor metadata (`mcp`/`annotations` on ToolDefinition). exec-host port (#468): ToolCompositionError moved here from registry.ts (byte-equal), the ToolGuidance/host/origin/resolveHost fields, ToolCallParent, and the host error classes are carried",
     forkOnly: [
       "import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'",
       "import type { ScopeKey } from '@deepseek-ai/dsh-scope'",
@@ -215,7 +213,7 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
     ],
   },
   'src/index.ts': {
-    why: "D2.1 — reserve()/isAdmitted()/restrictableNames(), the execution-identity listener, the flat-spec registration tripwire, and the fork barrel exports",
+    why: "D2.1 — reserve()/isAdmitted()/restrictableNames(), the execution-identity listener, the flat-spec registration tripwire, and the fork barrel exports. exec-host port (#468): setHosts/selectBaseRoot/selectRoot carried; the lookup arms stay host-aware through the fork's rootFor local fallback, and the when-gates are origin-aware",
     forkOnly: [
       "import { Context, Service } from '@deepseek-ai/cordis'",
       "import { ToolExecutorUnavailableError } from './executor.ts'",
@@ -224,10 +222,8 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "import { instrumentToolExecution } from './current-execution.ts'",
       "import type { ToolSchema } from '@deepseek-ai/dsh-llm'",
       "import { assertSupportedJsonSchema } from './json-schema.ts'",
-      "import { RUN_CODE_NAME, ToolActivationError } from './contracts.ts'",
       "import {",
       "findIncluded, inclusionCycle, mergeCandidate, resolveCandidate, resolveToolList,",
-      "ToolCompositionError, ToolRegistryUnavailableError,",
       "} from './registry.ts'",
       "import type { ToolRegistry, ToolSource } from './registry.ts'",
       "import type {",
@@ -261,7 +257,6 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "private readonly layers = new ScopedLayers(scope => new ToolLayer(scope), () => { this.ctx.emit('tools/change') })",
       "private readonly scoped = new WeakMap<ScopeKey, Registration>()",
       "private root: Registration | undefined",
-      "private readonly unscopedRootKey = {}",
       "get: (name, scope) => this.view(scope).visible.get(name),",
       "getAll: scope => [...this.view(scope).visible.values()],",
       "ctx.on('tools/execute', (exec, next) => instrumentToolExecution(exec, next))",
@@ -357,15 +352,12 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "get(name: string, scope?: ScopeKey, toolSet?: ResolvedToolSet): ToolDefinition | undefined {",
       "if (toolSet !== undefined) return toolSet.view(scope).get(name)",
       "const root = this.rootFor(scope)",
-      "return root === undefined ? this.view(scope).visible.get(name) : this.callRoot(() => root.get(name, scope))",
       "executable(name: string, scope?: ScopeKey, toolSet?: ResolvedToolSet): ToolDefinition | undefined {",
       "const view = this.view(scope)",
       "if (root === undefined) {",
       "return view.registrations.get(name)?.when === undefined ? view.visible.get(name) : undefined",
-      "const definition = this.callRoot(() => root.get(name, scope))",
       "if (definition === undefined) return undefined",
       "const registration = view.registrations.get(name)",
-      "return registration !== undefined && registration.definition === definition && registration.when !== undefined",
       "? undefined",
       ": definition",
       "async resolve(context: ToolActivationContext): Promise<ResolvedToolSet> {",
@@ -375,7 +367,6 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "const source = this.currentSource(agent)",
       "const admitted = new Map<string, ToolDefinition>()",
       "for (const [name, definition] of source) {",
-      "const when = registration !== undefined && registration.definition === definition ? registration.when : undefined",
       "let enabled: boolean",
       "enabled = when === undefined || await when(context)",
       "} catch (cause: unknown) {",
@@ -391,18 +382,13 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "if (current.get(name) === definition) visible.set(name, definition)",
       "definitions(scope?: ScopeKey, toolSet?: ResolvedToolSet): readonly ToolDefinition[] {",
       "if (toolSet !== undefined) return [...toolSet.view(scope).values()]",
-      "return root === undefined ? [...this.view(scope).visible.values()] : this.callRoot(() => [...root.getAll(scope)])",
       "schemas(scope?: ScopeKey, toolSet?: ResolvedToolSet): ToolSchema[] {",
       "return this.definitions(scope, toolSet).map(definition => projectToolSchema(definition, true))",
       "private currentSource(scope?: ScopeKey): ReadonlyMap<string, ToolDefinition> {",
       "if (root === undefined) return this.view(scope).visible",
-      "return new Map(this.callRoot(() => resolveToolList(root.getAll(scope))).map(definition => [definition.name, definition]))",
-      "return root === undefined ? [...this.view(scope).visible.values()] : this.callRoot(() => resolveToolList(root.getAll(scope)))",
       "include(registry: ToolSource): () => void {",
       "resolveCandidate(name, findIncluded(name, layer?.tools.get(name)?.definition, sources, undefined))",
-      "const key: object = scope ?? this.unscopedRootKey",
       "private rootFor(scope?: ScopeKey): ToolRegistry | undefined {",
-      "const keys: object[] = [...scopeChainOf(scope), this.unscopedRootKey]",
       "const record = keys.map(key => this.roots.get(key)).find(found => found !== undefined)",
       "if (record === undefined) return undefined",
       "if (record.registry === undefined) throw new ToolRegistryUnavailableError()",
@@ -447,6 +433,15 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "type ToolNameTranslationPolicy,",
       "} from './cc-names.ts'",
       "export type { JsonValue } from '@deepseek-ai/dsh-util-values'",
+      "ToolRegistryUnavailableError,",
+      "return root === undefined ? this.view(scope).visible.get(name) : this.callRoot(() => this.selectRoot(scope).get(name, scope))",
+      "const definition = this.callRoot(() => this.selectRoot(scope).get(name, scope))",
+      "return registration !== undefined && registration.definition === (definition.origin ?? definition) && registration.when !== undefined",
+      "const when = registration !== undefined && registration.definition === (definition.origin ?? definition) ? registration.when : undefined",
+      "return root === undefined ? [...this.view(scope).visible.values()] : this.callRoot(() => [...this.selectRoot(scope).getAll(scope)])",
+      "return new Map(this.callRoot(() => resolveToolList(this.selectRoot(scope).getAll(scope))).map(definition => [definition.name, definition]))",
+      "return root === undefined ? [...this.view(scope).visible.values()] : this.callRoot(() => resolveToolList(this.selectRoot(scope).getAll(scope)))",
+      "const keys: object[] = [...scopeChainOf(scope), this.unscoped]",
     ],
     upstreamOnly: [
       "import { Service } from '@deepseek-ai/cordis'",
@@ -549,11 +544,7 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "return this.callRoot(() => this.selectRoot(scope).get(name, scope))",
       "return this.callRoot(() => resolveToolList(this.selectRoot(scope).getAll(scope)))",
       "const key = scope ?? this.unscoped",
-      "private selectRoot(scope?: ScopeKey): ToolRegistry {",
       "const record = [...scopeChainOf(scope), this.unscoped].map(key => this.roots.get(key)).find(found => found !== undefined)",
-      "const registry = record?.registry",
-      "if (registry === undefined) throw new ToolRegistryUnavailableError()",
-      "return registry",
       "const root = this.selectRoot(input.agent)",
       "const pipeline = new ToolExecutionPipeline(this.ctx, {",
       "get: (name, scope, toolStep) => {",
@@ -593,12 +584,10 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
     ],
   },
   'src/pipeline.ts': {
-    why: "D2.1 — the fork rewrites the model-facing approval-seam denial copy (ask-reason hygiene + guidance tails), a documented divergence carried across every harness bump; the rc.5 ApprovalError structured identity IS folded — every fork denial is wrapped in upstream's approvalDenial, only the reason copy diverges; D1 (executor reliability) moves the denial-copy helpers and the ASK_*_GUIDANCE constants into fork-only ask-guidance.ts (re-imported below, one prefix per import line) and adds the delegated-session structured deny to serviceAsk",
+    why: "D2.1 — the fork rewrites the model-facing approval-seam denial copy (ask-reason hygiene + guidance tails), a documented divergence carried across every harness bump; the rc.5 ApprovalError structured identity IS folded — every fork denial is wrapped in upstream's approvalDenial, only the reason copy diverges; D1 (executor reliability) moves the denial-copy helpers and the ASK_*_GUIDANCE constants into fork-only ask-guidance.ts (re-imported below, one prefix per import line) and adds the delegated-session structured deny to serviceAsk. exec-host port (#468): upstream's errorMessage/lookup/capturedDefinition/args-union/cancellation semantics carried; the lookup wrappers adapt to the fork's (name, nested) reject signature and toolSet-shaped get",
     forkOnly: [
       "import { askRaisedClause, ASK_CHANNEL_GUIDANCE, ASK_DENIAL_GUIDANCE, sanitizeAskReason } from './ask-guidance.ts'",
       "import { approvalPolicyIsNever, isDelegatedSession, subagentAskGuidance } from './ask-guidance.ts'",
-      "import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolNotFoundError, ToolOutputError } from './contracts.ts'",
-      "import type { ResolvedToolSet, ToolDefinition, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'",
       "get?(name: string, scope?: ScopeKey, toolSet?: ResolvedToolSet): ToolDefinition | undefined",
       "reject?(name: string, nested: boolean): Error | undefined",
       "constructor(private readonly ctx: Context, private readonly source: ToolExecutionSource = {}) {",
@@ -613,23 +602,8 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "return tool !== undefined && this.source.reject?.(name, nested) === undefined ? tool : undefined",
       "const tool = this.resolveExecution(exec.name, exec.agent, exec.parent !== undefined, exec.toolSet)",
       "const agent = exec.agent",
-      "const visible = this.get(name, agent, exec.toolSet)",
-      "const rejection = visible === undefined ? undefined : this.source.reject?.(name, parent !== undefined)",
-      "const rejected = rejection !== undefined",
       "...exec.toolSet !== undefined ? { toolSet: exec.toolSet } : {},",
-      "const finalizerFor = (): ToolDefinition['finalizeContent'] | undefined =>",
-      "rejected && !signal.aborted ? undefined : capturedFinalizer",
-      "this.contentFinalizers.set(execution, finalizerFor())",
-      "if (!rejected) this.contentProjectors.set(execution, capturedProjector)",
-      "if (rejected) {",
-      "if (signal.aborted) {",
-      "return { kind: 'final-result', exec: execution, result: toolAbortedBeforeDispatchResult() }",
       "return {",
-      "kind: 'final-result',",
-      "exec: execution,",
-      "result: toolErrorResult(rejection),",
-      "if (!tool) throw new ToolNotFoundError(exec.name)",
-      "return { kind: 'final-result', result: toolErrorResult(error) }",
       "exec: ToolExecution,",
       "ask: Extract<PreToolDecision, { kind: 'ask' }>,",
       "if (isDelegatedSession(exec.agent)) {",
@@ -647,15 +621,14 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "return approvalPolicyIsNever(agent.session.snapshotEvents())",
       "? subagentAskGuidance(exec.name, ask.reason)",
       ": undefined",
-      "if (tool === undefined) throw new ToolNotFoundError(exec.name)",
-      "const replaced = this.createSuccessResult(exec, tool, decision.value)",
-      "const normalized = this.createSuccessResult(exec, tool, result.value)",
       "export { executeToolBatch } from './batch.ts'",
+      "import type { ResolvedToolSet } from './contracts.ts'",
+      "if (this.lookup(exec, () => this.resolveExecution(exec.name, exec.agent, exec.parent !== undefined, exec.toolSet)) !== definition) throw new ToolNotFoundError(exec.name)",
+      "visible = this.lookup(call, () => this.get(name, agent, exec.toolSet))",
+      "const rejection = visible === undefined ? undefined : this.lookup(call, () => this.source.reject?.(name, parent !== undefined))",
     ],
     upstreamOnly: [
-      "import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolCompositionError, ToolNotFoundError, ToolOutputError } from './contracts.ts'",
       "import type { ToolStep } from './step.ts'",
-      "import type { ToolDefinition, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'",
       "get(name: string, scope: ScopeKey | undefined, toolStep: ToolStep | undefined): ToolDefinition | undefined",
       "reject?(exec: ToolExecutionInput): Error | undefined",
       "constructor(private readonly ctx: Context, private readonly source: ToolExecutionSource) {",
@@ -698,7 +671,6 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "return { kind: 'final-result', result: this.wrapperFailureResult(exec, error) }",
       "private wrapperFailureResult(exec: ToolRunContext, error: unknown): ToolExecutionResult {",
       "if (!isAborted(state.callerSignal) || !isUnclassifiedCancellation(error, state.callerSignal)) return toolErrorResult(error)",
-      "return toolErrorResult(error, { name: 'AbortError', code: state.bodyInvoked ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH })",
       "decision: approvalDenial(ask.reason ?? `tool \"${exec.name}\" requires approval (not yet supported)`, APPROVAL_UNAVAILABLE),",
       "decision: approvalDenial(`tool \"${exec.name}\" requires approval, but the call has no agent to route it through`, APPROVAL_UNAVAILABLE),",
       "decision: approvalDenial(`the user rejected tool \"${exec.name}\"`, APPROVAL_REJECTED),",
@@ -713,15 +685,11 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
     ],
   },
   'src/registry.ts': {
-    why: "harness 0.2.3-alpha.3 (scoped tool registries): the fork adopts the registry composition contract (root selection, inclusions, cycle guards) while keeping its externally-owned executor",
+    why: "harness 0.2.3-alpha.3 (scoped tool registries): the fork adopts the registry composition contract (root selection, inclusions, cycle guards) while keeping its externally-owned executor. exec-host port (#468): ToolCompositionError moved to contracts.ts and imported back",
     forkOnly: [
       "import type { ToolDefinition } from './contracts.ts'",
       "export type ToolSource = Pick<ToolRegistry, 'get' | 'getAll'>",
       "type Candidate = ToolDefinition | ToolDefinition[]",
-      "export class ToolCompositionError extends HarnessError {",
-      "constructor(message: string) {",
-      "super(message, 'INVALID_TOOL_COMPOSITION')",
-      "this.name = 'ToolCompositionError'",
       "export function inclusionCycle(): ToolCompositionError {",
       "return new ToolCompositionError('tool registry inclusion cycle reaches ctx.tools')",
       "function summaryLine(description: string): string {",
@@ -749,6 +717,7 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "const byName = new Map<string, Candidate>()",
       "for (const definition of definitions) byName.set(definition.name, mergeCandidate(byName.get(definition.name), definition))",
       "return [...byName].map(([name, candidate]) => resolveCandidate(name, candidate)!)",
+      "import { ToolCompositionError } from './contracts.ts'",
     ],
     upstreamOnly: [
       "import type { ToolCallBlock, ToolCallId } from '@deepseek-ai/dsh-llm'",
@@ -779,102 +748,13 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
     ],
   },
   'src/schema.ts': {
-    why: "follows the batch-type move (registry.ts upstream, executor.ts in the fork)",
-    forkOnly: [
-      "import type { ToolDefinition, ToolExecution, ToolExecutionResult, ToolRunContext, ToolResult } from './contracts.ts'",
-    ],
+    why: "follows the batch-type move (registry.ts upstream, executor.ts in the fork). exec-host port (#468): the host/guidance fields and the upstream-equal type import are carried",
+    forkOnly: [],
     upstreamOnly: [
-      "import type { ToolDefinition, ToolExecution, ToolExecutionResult, ToolGuidance, ToolRunContext, ToolResult } from './contracts.ts'",
       "readonly guidance?: ToolGuidance",
       "...(options.guidance !== undefined ? { guidance: options.guidance } : {}),",
     ],
   },
-}
-
-/**
- * UPSTREAM_LAG — upstream capabilities deliberately NOT ported into the fork
- * yet, declared per file with the upstream commits that introduced them and an
- * exact digest of the upstream-only code lines they account for.
- *
- * This is a SHRINK-ONLY ratchet, the same idiom as `check:size`'s baseline: the
- * gate still fails on ANY change to the residual delta (a new upstream line, or
- * a line swapped for another), so a further harness bump cannot slip through
- * unreviewed. Folding part of the lag requires re-reviewing the upstream delta
- * and re-baselining the digest downward; the assertion message prints the exact
- * residual lines to make that review cheap.
- *
- * Every `introducedBy` commit must exist in the harness checkout, so the
- * declaration is bound to real upstream history rather than to prose.
- *
- * Why the lag exists (0.3.0-alpha.1): upstream turned tool execution into a
- * remote-execution-host feature — `ToolHostId` / `ToolHostMode` /
- * `ToolHostTarget`, an exec-host registry per scope with host-switch selection
- * (`ToolsService.setHosts`, `selectBaseRoot`), `HostUnsupportedError` /
- * `HostUnavailableError`, and a restructured pipeline call path that carries the
- * resolved host through `ToolExecutionInput.parent` and the `args` value/error
- * union. Porting it means adopting the exec-host subsystem (its registry
- * service, `list_host`, and the bound/explicit/independent execution modes),
- * which is a feature port in its own right — tracked as a follow-up, not folded
- * into a pin-adaptation change.
- */
-const UPSTREAM_LAG: Record<
-  string,
-  { why: string, introducedBy: readonly string[], lines: number, sha: string, forkLines?: number, forkSha?: string }
-> = {
-  'src/contracts.ts': {
-    why: 'tool execution hosts: ToolHostId/ToolHostMode/ToolHostTarget, HostUnsupportedError/HostUnavailableError, and the host-carrying ToolCallParent/ToolExecutionInput',
-    introducedBy: ['f4a6cb3993', '22c8b4a843', 'c753c36ca1'],
-    lines: 23,
-    sha: 'ed2ae8eac07a9452',
-    forkLines: 2,
-    forkSha: '8b040553fd0f5cb9',
-  },
-  'src/error-codes.ts': {
-    why: 'the HOST_UNSUPPORTED / HOST_UNAVAILABLE codes of the execution-host errors',
-    introducedBy: ['f4a6cb3993', 'c753c36ca1'],
-    lines: 2,
-    sha: '0153aaac657aa83d',
-  },
-  'src/index.ts': {
-    why: 'the per-scope exec-host registry (setHosts, selectBaseRoot) and the host-aware root selection in lookups and includes',
-    introducedBy: ['f4a6cb3993', 'c753c36ca1'],
-    lines: 21,
-    sha: 'c45e9bf1443a2eb1',
-  },
-  'src/pipeline.ts': {
-    why: 'host resolution and enforcement in the call path (resolveCallHost, HostUnsupportedError on a non-bound tool), the upstream errorMessage helper, and the args value/error union the host path threads',
-    introducedBy: ['f4a6cb3993', '22c8b4a843', 'aad1caba46'],
-    lines: 41,
-    sha: '62adc28e363ad5bb',
-    forkLines: 14,
-    forkSha: 'e2a4b4746c0d5a68',
-  },
-  'src/schema.ts': {
-    why: "the declarable `host` mode on ToolDefinition/ToolSpec (beside the `guidance` field the fork already carries)",
-    introducedBy: ['a6ed4eae37', '22c8b4a843'],
-    lines: 3,
-    sha: '81ad4f76bb5a334c',
-  },
-}
-
-/** Digest of an empty line multiset (the value of a declaration with no fork-side residual). */
-const EMPTY_SHA = 'e3b0c44298fc1c14'
-
-
-/**
- * Assert each named upstream commit exists in the harness checkout. CI checks
- * the sibling repository out at depth 1, so history is legitimately absent
- * there: the check is skipped on a shallow clone (the digest ratchet above does
- * not depend on it) and enforced wherever the history is present — which is
- * where the diff review happens.
- */
-function assertCommitsPresent(key: string, refs: readonly string[]): void {
-  const shallow = spawnSync('git', ['-C', HARNESS, 'rev-parse', '--is-shallow-repository'], { encoding: 'utf8' })
-  if (shallow.status !== 0 || shallow.stdout.trim() === 'true') return
-  for (const ref of refs) {
-    const probe = spawnSync('git', ['-C', HARNESS, 'cat-file', '-e', `${ref}^{commit}`], { encoding: 'utf8' })
-    expect(probe.status, `UPSTREAM_LAG ${key} names ${ref}, which is not a commit in ${HARNESS}`).toBe(0)
-  }
 }
 
 /** Vendored file → fork-only module(s) whose code lines cover its upstream-only lines (an extraction). */
@@ -883,6 +763,7 @@ const EXTRACTED_FILES: Record<string, string[]> = {
   // and re-exports it, so every inline upstream line must exist there verbatim.
   'src/json-schema.ts': ['json-schema-value.ts'],
 }
+
 
 describe('tools fork drift (harness 0.2.2-rc.1)', () => {
   it('vendors exactly the documented file set', () => {
@@ -907,29 +788,7 @@ describe('tools fork drift (harness 0.2.2-rc.1)', () => {
     }
     const forkOnly = uncovered(forkMultiset, upstreamMultiset, allowance.forkOnly)
     const upstreamOnly = uncovered(upstreamMultiset, forkMultiset, allowance.upstreamOnly, extracted)
-    // Both sides are exact; the declared lag is a shrinking baseline, not a budget.
-    const lag = UPSTREAM_LAG[key]
-    if (lag === undefined) {
-      expect({ why: allowance.why, forkOnly }).toEqual({ why: allowance.why, forkOnly: [] })
-      expect({ why: allowance.why, upstreamOnly }).toEqual({ why: allowance.why, upstreamOnly: [] })
-      return
-    }
-    // A declaration that stopped describing reality must be lowered, never widened.
-    const forkSha = createHash('sha256').update([...forkOnly].sort().join('\n')).digest('hex').slice(0, 16)
-    expect(
-      { lines: forkOnly.length, sha: forkSha },
-      `${key}: the fork-side residual changed. ${lag.why} declared ${lag.forkLines ?? 0} line(s) `
-        + `(sha ${lag.forkSha ?? EMPTY_SHA}); the fork now develops ${forkOnly.length} (sha ${forkSha}). `
-        + `Residual fork-only lines:\n${forkOnly.map(line => `  ${line}`).join('\n')}`,
-    ).toEqual({ lines: lag.forkLines ?? 0, sha: lag.forkSha ?? EMPTY_SHA })
-    const sha = createHash('sha256').update([...upstreamOnly].sort().join('\n')).digest('hex').slice(0, 16)
-    expect(
-      { lines: upstreamOnly.length, sha },
-      `${key}: the upstream delta changed. ${lag.why} declared ${lag.lines} line(s) of lag `
-        + `(sha ${lag.sha}); the checkout now develops ${upstreamOnly.length} (sha ${sha}). `
-        + 'Re-review the upstream delta, fold what is mechanical, then lower the declaration (shrink-only). '
-        + `Residual upstream-only lines:\n${upstreamOnly.map(line => `  ${line}`).join('\n')}`,
-    ).toEqual({ lines: lag.lines, sha: lag.sha })
-    assertCommitsPresent(key, lag.introducedBy)
+    expect({ why: allowance.why, forkOnly }).toEqual({ why: allowance.why, forkOnly: [] })
+    expect({ why: allowance.why, upstreamOnly }).toEqual({ why: allowance.why, upstreamOnly: [] })
   })
 })

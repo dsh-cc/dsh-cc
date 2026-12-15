@@ -23,6 +23,8 @@
 10. **MCP 执行器元数据**——`ToolDefinition` 携带 MCP bridge 打标的登记身份（`mcp: { server, rawName }`）与服务端 `tools/list` 注解（`annotations.readOnlyHint`），与 `timeoutMs` 同属执行器元数据：永不对模型可见（`projectToolSchema` 只放行 name/description/parameters），并被权限引擎的确定性 MCP 工具分类消费（服务端身份绝不通过解析公开工具名回推）。
 11. **委托会话 ask 拒绝指引**——`ask-guidance` 模块为「可证明无法被应答」的 ask（折叠后审批策略为 `never` 的委托会话，或完全未组装审批通道的委托会话）构造结构化、面向 agent 的拒绝理由：基于会话 `approval/policy` 事件的 last-wins 折叠、fail-closed 的委托血统判定，以及封闭的触发词类表；`pipeline` 中 `serviceAsk` 的三个 ask 拒绝分支经它路由。差异 9 的拒绝文案辅助件（`sanitizeAskReason`、`askRaisedClause`、`ASK_*_GUIDANCE` 各句）随之一并移入该模块并被重新导入。ASK 决定本身与可应答面（人类或 TUI 弹窗在 policy `ask` 下的拒绝、主会话）及其 CC 对齐文案保持逐字节一致——只有无法应答的拒绝文案被特化。
 
+12. **执行主机（0.3.0-alpha.1 已移植）**——上游 exec-host 契约已带入：`ToolDefinition.host`（`bound` / `explicit` / `independent`）、`resolveHost` / `origin`、`ToolCallParent`（token + host）、`createExecution` 的 `args` 值/错误联合、上游的 `errorMessage` / `lookup` / `capturedDefinition` / 取消语义，以及注册表的 `setHosts` / `selectBaseRoot` / `selectRoot`。fork 侧适配：host 感知查找保留 `rootFor` 的无 root 本地回退（上游对无 root 作用域直接抛错）；`when` 准入门做 `origin` 感知，条件工具的主机副本仍保持条件性；`ToolGuidance` 与 `definition.guidance` 仅为导入对齐而带入、在 fork 中不生效（fork 的 `register()` 不渲染 guidance 小节）；`resolveCallHost` 的输入携带 fork 的 `toolSet` 字段（上游为 `toolStep`）。dsh-cc 尚无 bundle 调用 `setHosts`——本移植带入的是契约本身；`HostUnsupportedError` 的强制执行已在调用路径上生效，但仅当主机注册表的 `resolveHost` 返回目标时触发。
+
 不再重新施加（已被上游吸收）：嵌套 `presentationMeta` 支持，以及分阶段调度垫片（调度由执行器自己负责）。
 
 

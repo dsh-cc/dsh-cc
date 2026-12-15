@@ -13,6 +13,7 @@
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import type { ToolDefinition } from './contracts.ts'
+import { ToolCompositionError } from './contracts.ts'
 
 /**
  * A set of directly callable entries. A native root offers its entries as
@@ -56,18 +57,6 @@ export type ToolSource = Pick<ToolRegistry, 'get' | 'getAll'>
 
 /** The candidate under one name: one definition, or every conflicting definition. */
 type Candidate = ToolDefinition | ToolDefinition[]
-
-/**
- * A tool name resolves to more than one definition in the place that decides
- * it, or a registry inclusion reaches the registry being queried.
- */
-export class ToolCompositionError extends HarnessError {
-  /** @param message - names the ambiguous tool or the inclusion cycle. */
-  constructor(message: string) {
-    super(message, 'INVALID_TOOL_COMPOSITION')
-    this.name = 'ToolCompositionError'
-  }
-}
 
 /** The selected root registry is missing or unloaded; another registry must not take its calls. */
 export class ToolRegistryUnavailableError extends HarnessError {

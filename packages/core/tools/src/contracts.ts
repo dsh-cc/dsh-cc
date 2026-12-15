@@ -1,7 +1,9 @@
 /** Tool definitions and invocation data shared by registries and executors. @module */
 import { HarnessError } from '@deepseek-ai/dsh-llm'
-import { TOOL_CONTEXT_UNAVAILABLE } from './error-codes.ts'
+import { HOST_UNAVAILABLE, HOST_UNSUPPORTED, TOOL_CONTEXT_UNAVAILABLE } from './error-codes.ts'
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId, ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
+import type { PromptSectionOrderName } from '@deepseek-ai/dsh-system-prompt'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
@@ -21,6 +23,37 @@ export interface ToolOutputDefinition {
   render(args: unknown, value: JsonValue): ContentBlock[]
   /** Pure replayable presentation projection for native and nested calls. */
   presentationMeta?(args: unknown, value: JsonValue): JsonValue
+}
+
+/**
+ * Literal system prompt section that `ctx.tools.register()` registers with a
+ * tool and renders only while the viewing scope's registrations resolve the
+ * tool's definition. Under the shipped Native and PTC roots that is while the
+ * scope can call the tool directly or in programs, so a restriction or a
+ * nearer same-name definition hides it. It keeps the prompt text that existing
+ * tools had; adding guidance is discouraged, and a new tool puts what the
+ * model needs into its description and parameter descriptions.
+ *
+ * FORK DRIFT: carried from upstream for import-line parity, but the fork's
+ * executor-shaped `register()` does not render guidance sections — a tool
+ * declaring `guidance` gets no prompt section.
+ */
+export interface ToolGuidance {
+  /**
+   * Section name, `tool:<name>` by default. Tools naming the same section
+   * share one section and must declare the same guidance; otherwise the
+   * latest registration in the nearest registering scope decides it.
+   */
+  readonly section?: string
+  /** Named section placement. */
+  readonly order: PromptSectionOrderName
+  /**
+   * Section text, or a provider called with the names of the section's tools
+   * whose definitions the viewing scope's registrations resolve, in name order.
+   */
+  readonly text: string | ((available: readonly string[]) => string)
+  /** Notice for Sessions that saw the section once no registration of it remains. */
+  readonly retirement?: string
 }
 
 /** A registered tool: its schema plus the execution function. */
@@ -69,6 +102,48 @@ export interface ToolDefinition extends ToolSchema {
    */
   timeoutMs?: number
   /**
+   * Existing system prompt guidance that `ctx.tools.register()` shows only
+   * while the viewing scope's registrations resolve this definition; not for
+   * new tools, which describe themselves in their schema. Registries other
+   * than `ctx.tools` ignore it.
+   *
+   * FORK DRIFT: carried for parity; inert in the fork (see ToolGuidance).
+   */
+  readonly guidance?: ToolGuidance
+  /**
+   * How `execute` relates to the machine a call runs on. Omitted: the tool
+   * runs only on the local host, and a call that targets another
+   * host fails as `HOST_UNSUPPORTED` before policy. `'bound'`:
+   * the tool runs on the host each call targets and reads it from
+   * `exec.host`. `'explicit'`: the tool takes hosts in its own
+   * arguments. `'independent'`: a call takes no target machine, because the
+   * tool's effect does not depend on one, such as a planning, question or web
+   * tool, or because the tool finds the machine it reads on its own. Calls to
+   * `'explicit'` and `'independent'` tools never target a host, so
+   * they run under any host selection and their `resolveHost`
+   * is not called. The declaration describes `execute`, so a copy that
+   * replaces `execute` declares the mode of its own body.
+   */
+  readonly host?: ToolHostMode
+  /**
+   * The definition a host registry derived this entry from, such as
+   * a copy it offers on an execution host. A consumer that recognizes
+   * its own entry, such as a PTC root's prompt sections, follows this chain.
+   */
+  readonly origin?: ToolDefinition
+  /**
+   * Return the execution target of one call: its host and working
+   * directory there. Set by the host registry that offers the entry,
+   * not by the tool. Preparation calls it once for a root call, after the
+   * arguments are snapshotted, and binds the returned target to the execution
+   * before `tools/pre-execute`; a program call inherits its parent's target
+   * instead. A throw refuses the call before policy.
+   * @param args - snapshotted call arguments.
+   * @param exec - the call's identity, Agent, and model step.
+   * @returns the target, or undefined for the local host.
+   */
+  resolveHost?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolHostTarget | undefined
+  /**
    * Registration-time MCP identity stamped by the MCP bridge: the configured
    * server name and the server-local raw tool name this public tool stands for.
    * Executor metadata like {@link timeoutMs} — NEVER sent to the model
@@ -116,6 +191,23 @@ export interface ToolDefinition extends ToolSchema {
    */
   presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined
 }
+
+/**
+ * A tool name resolves to more than one candidate in the scope that decides it,
+ * or a registry inclusion reaches the registry that is being queried.
+ */
+export class ToolCompositionError extends HarnessError {
+  /**
+   * @param message - names the ambiguous tool or the inclusion cycle.
+   */
+  constructor(message: string) {
+    super(message, 'INVALID_TOOL_COMPOSITION')
+    this.name = 'ToolCompositionError'
+  }
+}
+
+/** How a tool relates to the machine a call runs on; see {@link ToolDefinition.host}. */
+export type ToolHostMode = 'bound' | 'explicit' | 'independent'
 
 /** Inputs for a tool's step-time activation condition. */
 export interface ToolActivationContext {
@@ -183,6 +275,40 @@ export interface ToolResult {
 export type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
 
 /**
+ * Non-local execution host of a tool call, as named by the registry
+ * that offers tools on it. The local host has no id.
+ */
+export type ToolHostId = Branded<'ToolHostId'>
+
+/** Where one tool call runs: a non-local host and the directory there that relative paths resolve against. */
+export interface ToolHostTarget {
+  readonly id: ToolHostId
+  /** Absolute directory on the host; undefined uses the host's default directory. */
+  readonly cwd?: string
+}
+
+/** A call targets a non-local host that its tool does not support. */
+export class HostUnsupportedError extends HarnessError {
+  /**
+   * @param toolName - called tool.
+   * @param host - host the call targets.
+   */
+  constructor(readonly toolName: string, readonly host: ToolHostId) {
+    super(`tool "${toolName}" runs only on the local host, but this call targets host "${host}"; switch back to the local host or use a tool that supports execution hosts`, HOST_UNSUPPORTED)
+    this.name = 'HostUnsupportedError'
+  }
+}
+
+/** A call targets a non-local host, but no execution host registry is loaded to run it. */
+export class HostUnavailableError extends HarnessError {
+  /** @param host - host the call targets. */
+  constructor(readonly host: ToolHostId) {
+    super(`host "${host}" is unavailable: no execution host registry is loaded`, HOST_UNAVAILABLE)
+    this.name = 'HostUnavailableError'
+  }
+}
+
+/**
  * Parsed input to the shared invocation pipeline. The pipeline
  * adds its own token to form a {@link ToolExecution};
  * callers do not choose that token.
@@ -212,9 +338,23 @@ export interface ToolExecutionInput {
    * execute a native tool name — a model-direct call (no parent) is denied as
    * `UNKNOWN_TOOL` before the policy pipeline.
    */
-  readonly parent?: ToolExecutionToken
+  readonly parent?: ToolCallParent
   /** Required caller-owned cancellation for this invocation. */
   readonly signal: AbortSignal
+}
+
+/**
+ * The program execution a nested call runs under, carried by its
+ * {@link ToolExecutionInput.parent}: the token that identifies the enclosing
+ * execution, and the target that execution was prepared with, which the nested
+ * call inherits. Undefined `host` means the enclosing call runs on this
+ * machine, so the nested call stays here.
+ */
+export interface ToolCallParent {
+  /** Opaque identity of the enclosing execution, for correlation only. */
+  readonly token: ToolExecutionToken
+  /** Target the enclosing execution was prepared with; undefined for the local host. */
+  readonly host: ToolHostTarget | undefined
 }
 
 /**
@@ -261,6 +401,19 @@ export interface ToolExecution extends ToolExecutionInput {
   readonly rootCallId: ToolCallId
   /** Executor-assigned identity shared with nested calls only as their opaque `parent` token. */
   readonly token: ToolExecutionToken
+  /**
+   * The definition the registry resolved for this call, captured before policy
+   * runs. Absent when no visible definition has the name; that call fails as
+   * `UNKNOWN_TOOL`. Dispatch runs exactly this definition: when the registry
+   * no longer offers it as dispatch starts, the call fails as `UNKNOWN_TOOL`.
+   */
+  readonly definition?: ToolDefinition
+  /**
+   * Target this call runs on; undefined for the local host. Fixed
+   * before `tools/pre-execute`, so policy, approval, the tool body, and result
+   * observers read the same value.
+   */
+  readonly host?: ToolHostTarget
 }
 
 /**

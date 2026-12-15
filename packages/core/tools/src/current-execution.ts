@@ -50,6 +50,7 @@ export function rememberToolExecution(exec: ToolDispatchExecution | ToolExecutio
     signal: exec.signal,
     ...exec.agent !== undefined ? { agent: exec.agent } : {},
     ...exec.parent !== undefined ? { parent: exec.parent } : {},
+    ...exec.host !== undefined ? { host: exec.host } : {},
   })
 }
 

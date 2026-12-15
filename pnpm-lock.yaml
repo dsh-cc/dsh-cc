@@ -1253,6 +1253,12 @@ importers:
       '@deepseek-ai/dsh-agent-loop-testkit':
         specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
         version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+      '@deepseek-ai/dsh-brand':
+        specifier: link:../../../../deepseek-harness/packages/util/brand
+        version: link:../../../../deepseek-harness/packages/util/brand
+      '@deepseek-ai/dsh-error':
+        specifier: link:../../../../deepseek-harness/packages/util/error
+        version: link:../../../../deepseek-harness/packages/util/error
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm

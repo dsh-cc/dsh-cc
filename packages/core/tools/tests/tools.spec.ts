@@ -537,7 +537,7 @@ describe('ToolRuntime', () => {
     expect(result.error?.message).toBe('tools/post-execute cannot replace the value of a failed result')
   })
 
-  it('fails value replacement when the owning tool disappears before post-policy resolves', async () => {
+  it('validates a value replacement through the dispatched definition after the owning tool disappears', async () => {
     const ctx = await setup()
     const dispose = ctx.tools.register(echoTool)
     ctx.on('tools/post-execute', async () => {
@@ -546,10 +546,7 @@ describe('ToolRuntime', () => {
     })
 
     const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('post-disposed'), name: 'echo', arguments: {} })
-    expect(result.error).toEqual({
-      message: 'unknown tool "echo"',
-      info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' },
-    })
+    expect(result).toMatchObject({ isError: false, value: 'replacement', content: [{ type: 'text', text: 'replacement' }] })
   })
 
   it('normalizes wrapper-authored failure metadata and contexts', async () => {
@@ -580,7 +577,7 @@ describe('ToolRuntime', () => {
     })
   })
 
-  it('fails wrapper-authored success normalization when the owning tool disappears', async () => {
+  it('normalizes wrapper-authored success through the dispatched definition after the owning tool disappears', async () => {
     const ctx = await setup()
     const dispose = ctx.tools.register(echoTool)
     ctx.on('tools/execute', async () => {
@@ -589,10 +586,7 @@ describe('ToolRuntime', () => {
     })
 
     const result = await executeToolInvocation(ctx, { signal: testToolSignal, callId: ToolCallId('wrapper-disposed'), name: 'echo', arguments: {} })
-    expect(result.error).toEqual({
-      message: 'unknown tool "echo"',
-      info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' },
-    })
+    expect(result).toMatchObject({ isError: false, value: 'replacement', content: [{ type: 'text', text: 'replacement' }] })
   })
 
   it('projects presentation metadata for direct and nested composite dispatches', async () => {
@@ -608,7 +602,7 @@ describe('ToolRuntime', () => {
       callId: ToolCallId('nested'),
       name: 'meta-suppression',
       arguments: {},
-      parent: Symbol('outer') as ToolExecutionToken,
+      parent: { token: Symbol('outer') as ToolExecutionToken, host: undefined },
     })
     expect(direct.meta).toEqual({ card: true })
     expect(nested.meta).toEqual({ card: true })
@@ -636,7 +630,7 @@ describe('ToolRuntime', () => {
       async execute(_args, exec) {
         call += 1
         const nested = await executeToolInvocation(ctx, {
-          signal: exec.signal, callId: ToolCallId(`nested-${call}`), name: 'terminal-nested', arguments: {}, parent: exec.token,
+          signal: exec.signal, callId: ToolCallId(`nested-${call}`), name: 'terminal-nested', arguments: {}, parent: { token: exec.token, host: exec.host },
         })
         if (nested.concludesTurn) exec.concludeTurn()
         return nested.isError ? 'nested failed, composite recovered' : 'nested succeeded'
@@ -2545,7 +2539,8 @@ describe('schema DSL optional and nested contracts', () => {
     const firstContent = result.content[0]!
     expect(firstContent.type).toBe('text')
     if (firstContent.type === 'text') {
-      expect(firstContent.text).toBe('Error: [object Object]')
+      // upstream's shared errorMessage JSON-renders messageless thrown objects
+      expect(firstContent.text).toBe('Error: {"code":500}')
     }
   })
 })

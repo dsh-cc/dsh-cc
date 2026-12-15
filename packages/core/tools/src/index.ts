@@ -13,10 +13,10 @@ import { instrumentToolExecution } from './current-execution.ts'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import { projectToolSchema } from './schema.ts'
 import { assertSupportedJsonSchema } from './json-schema.ts'
-import { RUN_CODE_NAME, ToolActivationError } from './contracts.ts'
+import { RUN_CODE_NAME, ToolActivationError, ToolCompositionError } from './contracts.ts'
 import {
   findIncluded, inclusionCycle, mergeCandidate, resolveCandidate, resolveToolList,
-  ToolCompositionError, ToolRegistryUnavailableError,
+  ToolRegistryUnavailableError,
 } from './registry.ts'
 import type { ToolRegistry, ToolSource } from './registry.ts'
 import type {
@@ -140,7 +140,9 @@ export class ToolsService extends Service {
   /** The root each scope selects; an unloaded root stays selected as unavailable. */
   private readonly roots = new WeakMap<object, RootSelection>()
   /** The `roots` key of the unscoped selection, which serves every scope without its own. */
-  private readonly unscopedRootKey = {}
+  private readonly unscoped = {}
+  /** Host registries by scope key, keyed like `roots`. */
+  private readonly hosts = new WeakMap<object, ToolRegistry>()
   /** Roots that already include the registrations, which serve every scope that selects them. */
   private readonly includedRoots = new WeakSet<ToolRegistry>()
   /** Whether a layer read is walking inclusions (re-entry through one is a cycle). */
@@ -415,7 +417,7 @@ export class ToolsService extends Service {
   get(name: string, scope?: ScopeKey, toolSet?: ResolvedToolSet): ToolDefinition | undefined {
     if (toolSet !== undefined) return toolSet.view(scope).get(name)
     const root = this.rootFor(scope)
-    return root === undefined ? this.view(scope).visible.get(name) : this.callRoot(() => root.get(name, scope))
+    return root === undefined ? this.view(scope).visible.get(name) : this.callRoot(() => this.selectRoot(scope).get(name, scope))
   }
 
   /**
@@ -433,12 +435,12 @@ export class ToolsService extends Service {
     if (root === undefined) {
       return view.registrations.get(name)?.when === undefined ? view.visible.get(name) : undefined
     }
-    const definition = this.callRoot(() => root.get(name, scope))
+    const definition = this.callRoot(() => this.selectRoot(scope).get(name, scope))
     if (definition === undefined) return undefined
     const registration = view.registrations.get(name)
     // A conditional registration stays unavailable outside a resolved set even
     // when a root lists it; the identity match decides, measured at admission.
-    return registration !== undefined && registration.definition === definition && registration.when !== undefined
+    return registration !== undefined && registration.definition === (definition.origin ?? definition) && registration.when !== undefined
       ? undefined
       : definition
   }
@@ -458,7 +460,7 @@ export class ToolsService extends Service {
     const admitted = new Map<string, ToolDefinition>()
     for (const [name, definition] of source) {
       const registration = view.registrations.get(name)
-      const when = registration !== undefined && registration.definition === definition ? registration.when : undefined
+      const when = registration !== undefined && registration.definition === (definition.origin ?? definition) ? registration.when : undefined
       let enabled: boolean
       try {
         enabled = when === undefined || await when(context)
@@ -493,7 +495,7 @@ export class ToolsService extends Service {
   definitions(scope?: ScopeKey, toolSet?: ResolvedToolSet): readonly ToolDefinition[] {
     if (toolSet !== undefined) return [...toolSet.view(scope).values()]
     const root = this.rootFor(scope)
-    return root === undefined ? [...this.view(scope).visible.values()] : this.callRoot(() => [...root.getAll(scope)])
+    return root === undefined ? [...this.view(scope).visible.values()] : this.callRoot(() => [...this.selectRoot(scope).getAll(scope)])
   }
 
   /**
@@ -510,7 +512,7 @@ export class ToolsService extends Service {
   private currentSource(scope?: ScopeKey): ReadonlyMap<string, ToolDefinition> {
     const root = this.rootFor(scope)
     if (root === undefined) return this.view(scope).visible
-    return new Map(this.callRoot(() => resolveToolList(root.getAll(scope))).map(definition => [definition.name, definition]))
+    return new Map(this.callRoot(() => resolveToolList(this.selectRoot(scope).getAll(scope))).map(definition => [definition.name, definition]))
   }
 
   /**
@@ -521,7 +523,7 @@ export class ToolsService extends Service {
    */
   getAll(scope?: ScopeKey): readonly ToolDefinition[] {
     const root = this.rootFor(scope)
-    return root === undefined ? [...this.view(scope).visible.values()] : this.callRoot(() => resolveToolList(root.getAll(scope)))
+    return root === undefined ? [...this.view(scope).visible.values()] : this.callRoot(() => resolveToolList(this.selectRoot(scope).getAll(scope)))
   }
 
   /**
@@ -555,7 +557,7 @@ export class ToolsService extends Service {
    */
   setRoot(registry: ToolRegistry): () => void {
     const scope = scopeOf(this.ctx)
-    const key: object = scope ?? this.unscopedRootKey
+    const key = scope ?? this.unscoped
     const existing = this.roots.get(key)
     if (existing?.registry !== undefined) throw new Error('Only one root tool registry may be installed in each scope')
     const record: RootSelection = { registry }
@@ -629,11 +631,71 @@ export class ToolsService extends Service {
    * @throws ToolRegistryUnavailableError when a selection exists but was unloaded.
    */
   private rootFor(scope?: ScopeKey): ToolRegistry | undefined {
-    const keys: object[] = [...scopeChainOf(scope), this.unscopedRootKey]
+    const keys: object[] = [...scopeChainOf(scope), this.unscoped]
     const record = keys.map(key => this.roots.get(key)).find(found => found !== undefined)
     if (record === undefined) return undefined
     if (record.registry === undefined) throw new ToolRegistryUnavailableError()
     return record.registry
+  }
+
+  /**
+   * Resolve the nearest root selected along the scope chain, ending with the unscoped selection.
+   * @param scope - Agent or preset scope; omitted reads only the unscoped selection.
+   * @returns the selected root; throws when it is missing or unloaded.
+   */
+  private selectBaseRoot(scope?: ScopeKey): ToolRegistry {
+    const record = [...scopeChainOf(scope), this.unscoped].map(key => this.roots.get(key)).find(found => found !== undefined)
+    if (record?.registry === undefined) throw new ToolRegistryUnavailableError()
+    return record.registry
+  }
+
+  /**
+   * The registry that answers a scope's lookups: the nearest host
+   * registry, which reads the scope's root, else the root itself.
+   * @param scope - Agent or preset scope; omitted reads only the unscoped selections.
+   * @throws ToolRegistryUnavailableError when the scope's root is missing or unloaded.
+   */
+  private selectRoot(scope?: ScopeKey): ToolSource {
+    const root = this.selectBaseRoot(scope)
+    return [...scopeChainOf(scope), this.unscoped].map(key => this.hosts.get(key)).find(found => found !== undefined) ?? root
+  }
+
+  /**
+   * Select the execution host registry for the calling scope and the scopes
+   * below it without their own. `ctx.tools` includes the root each viewing
+   * scope selects in it, resolved at every query, so it stays above any root
+   * the scope selects, including one that loads later or reloads; lookups,
+   * declarations, and calls then go through it. It offers the root's entries
+   * on execution hosts, such as copies with `resolveHost` whose
+   * `origin` names the root's definition, and must not read `ctx.tools`.
+   * Selecting or removing it emits `tools/change`.
+   * @param registry - the execution host registry; its `include()` receives, once, a view of the root each scope selects.
+   * @returns the effect disposer that removes the registry and its inclusion.
+   * @throws Error when the calling scope already has a host registry.
+   * @throws ToolCompositionError when the registry reads `ctx.tools` or offers conflicting entries for the calling scope's root.
+   */
+  setHosts(registry: ToolRegistry): () => void {
+    const scope = scopeOf(this.ctx)
+    const key = scope ?? this.unscoped
+    if (this.hosts.has(key)) throw new Error('Only one tool host registry may be set in each scope')
+    // oxlint-disable-next-line typescript/no-misused_promises -- synchronous cleanup; preserve the Cordis disposer identity
+    return this.ctx.effect(function* (this: ToolsService) {
+      // Each lookup resolves the requesting scope's current root, so a root that loads later or reloads is seen.
+      const removeInclusion = this.callRoot(() => registry.include({
+        get: (name, viewer) => this.selectBaseRoot(viewer).get(name, viewer),
+        getAll: viewer => this.selectBaseRoot(viewer).getAll(viewer),
+      }))
+      this.hosts.set(key, registry)
+      yield () => {
+        this.hosts.delete(key)
+        removeInclusion()
+        this.notifyChange()
+      }
+      const record = [...scopeChainOf(scope), this.unscoped].map(found => this.roots.get(found)).find(found => found !== undefined)
+      // A registry that cannot offer the root's entries fails here instead of at the first model step.
+      if (record?.registry !== undefined) this.callRoot(() => resolveToolList(registry.getAll(scope)))
+      this.notifyChange()
+    }.bind(this), 'tools.setHosts()')
   }
 
   /**
