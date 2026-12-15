@@ -39,7 +39,7 @@ npm install -g @dsh-cc/cli@latest
 dsh-cc
 ```
 
-正式版（`vX.Y.Z`）发布到 npm 的 `latest` dist-tag；候选版（`vX.Y.Z-rc.N`）发布到 `next`，不会占用 `latest`。要试用候选版，请运行 `npm install -g @dsh-cc/cli@next`。
+正式版（`vX.Y.Z`）发布到 npm 的 `latest` dist-tag；候选版（`vX.Y.Z-rc.N`）发布到 `next`，alpha 版（`vX.Y.Z-alpha.N`）发布到 `alpha`，两者都不会占用 `latest`。要试用候选版，请运行 `npm install -g @dsh-cc/cli@next`；alpha 通道用 `npm install -g @dsh-cc/cli@alpha`。
 
 升级后，启动器会在下次启动时更新 profile 中的 bundles，并将版本记录在 `~/.dsh/profiles/tui/.dsh-cc-bootstrap.json`。
 

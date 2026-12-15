@@ -1,17 +1,19 @@
 # =============================================================================
 # Publish (npm) — dsh-cc
 #
-# Triggered by pushing a v* tag: runs the full presubmit-equivalent check
-# chain (plus release-only gates), then publishes every non-private package
-# to npmjs. presubmit doesn't listen to tags, so this workflow carries the
-# complete gate set itself.
+# Runs on a v* tag push (and on workflow_dispatch, which is how every release
+# since v0.9.5-rc.1 has actually been published — release-tag.yml dispatches
+# it). Carries the full presubmit-equivalent check chain plus release-only
+# gates, because presubmit does not listen to tags.
 #
 # Version model (lockstep): scripts/release.mjs locally rewrites every
 # publishable package's version, commits, and tags; this workflow verifies
 # tag/manifest consistency before publishing. Reruns are idempotent:
 # `pnpm -r publish` skips versions already on the registry (resume after a
-# partial publish), and --tag reattaches the dist-tag for versions already
-# published.
+# partial publish). Note --tag does NOT reattach the dist-tag for versions
+# already on the registry: scripts/publish-packages.mjs skips those without
+# calling pnpm publish, so extra publish args never reach npm. Re-pointing a
+# wrong dist-tag needs `npm dist-tag add`; the version itself is immutable.
 #
 # Two-phase auth: during bootstrap a repo secret NPM_TOKEN (granular)
 # authenticates via token; when upgrading to npm Trusted Publishing (OIDC),
@@ -67,11 +69,19 @@ jobs:
 
       # Cheap gates first: a failure here never waits on dependency
       # installation or the harness build
-      - name: Tag gates (ancestor of main; versions match tag)
+      #
+      # The ancestry branch comes from the tag's channel, never from a single
+      # hard-coded branch: stable and rc releases are cut on main (the daily
+      # ladder runs release.mjs there and release-tag.yml tags the merge
+      # commit), while an -alpha.N runs on alpha. Everything else about the
+      # gate is unchanged — it still proves the tagged commit is reachable
+      # from the branch that cut it.
+      - name: Tag gates (ancestor of the channel branch; versions match tag)
         working-directory: dsh-cc
         run: |
-          git fetch origin main --quiet
-          git merge-base --is-ancestor "${TAG}^{commit}" origin/main || { echo "::error::tag $TAG is not on origin/main — push main first: git push origin main $TAG (or re-tag an already-pushed main commit)"; exit 1; }
+          BRANCH="$(node scripts/release-channel.mjs "$TAG" --field branch)"
+          git fetch origin "$BRANCH" --quiet
+          git merge-base --is-ancestor "${TAG}^{commit}" "origin/$BRANCH" || { echo "::error::tag $TAG is not an ancestor of origin/$BRANCH"; echo "Do not push the branch and the tag together: both main and alpha are PR-only. Land the release commit through a pull request, then tag the merge commit and push ONLY the tag. See docs/release.md."; exit 1; }
           node scripts/check-release-version.mjs "$TAG"
 
       # Single source of truth is presubmit.yml: anchor the one SHA line in
@@ -197,12 +207,13 @@ jobs:
         working-directory: dsh-cc
         run: pnpm check:subagent-paste
 
-      - name: Resolve dist-tag (prerelease → next; stable → latest)
+      # The checkout lives at ./dsh-cc, and a bare shell assignment does not
+      # survive into later steps — both are required here.
+      - name: Resolve dist-tag (stable → latest; rc → next; alpha → alpha)
+        working-directory: dsh-cc
         run: |
-          case "${TAG#v}" in
-            *-*) echo "DIST_TAG=next" >> "$GITHUB_ENV" ;;
-            *)   echo "DIST_TAG=latest" >> "$GITHUB_ENV" ;;
-          esac
+          DIST_TAG="$(node scripts/release-channel.mjs "$TAG" --field dist-tag)"
+          echo "DIST_TAG=$DIST_TAG" >> "$GITHUB_ENV"
 
       # Either/or auth: NPM_TOKEN present → token auth (bootstrap); absent →
       # no static credential is configured and pnpm 11.7 automatically falls
@@ -254,5 +265,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          extra=(); [ "$DIST_TAG" = "next" ] && extra+=(--prerelease)
-          gh release create "$TAG" "${extra[@]}" --generate-notes --verify-tag
+          # The prerelease flag is independent of the npm dist-tag (an alpha
+          # release publishes to `alpha` yet is a prerelease), and it must not
+          # be derived inside a test: bash ignores `-e` for a failing command
+          # substitution in `[ "$(cmd)" = ... ]`, which would silently drop the
+          # flag and let gh claim GitHub's Latest for a prerelease version.
+          # A plain assignment IS errexit-checked; the case makes an empty or
+          # unknown value loud. This fragment is the head of this step, not a
+          # step of its own: when PRERELEASE=false the last line's status is 1,
+          # which is harmless because gh release create follows it.
+          PRERELEASE="$(node scripts/release-channel.mjs "$TAG" --field prerelease)"
+          case "$PRERELEASE" in
+            true|false) ;;
+            *) echo "::error::could not resolve the prerelease flag for $TAG (got '$PRERELEASE')"; exit 1 ;;
+          esac
+          extra=()
+          if [ "$PRERELEASE" = "true" ]; then extra+=(--prerelease); fi
+          gh release create "$TAG" ${extra[0]+"${extra[@]}"} --generate-notes --verify-tag

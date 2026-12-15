@@ -159,5 +159,5 @@ jobs:
             echo "tag $TAG already published (GitHub Release exists); no dispatch" >> "$GITHUB_STEP_SUMMARY"
           else
             gh workflow run publish.yml -f tag="$TAG"
-            echo "dispatched publish.yml for $TAG (after the gate chain it waits on the npm-publish environment for a human approval)" >> "$GITHUB_STEP_SUMMARY"
+            echo "dispatched publish.yml for $TAG (note: the npm-publish environment has no protection rules, so there is no human approval step — the gate chain leads straight into publishing)" >> "$GITHUB_STEP_SUMMARY"
           fi

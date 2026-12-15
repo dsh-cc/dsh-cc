@@ -39,7 +39,7 @@ npm install -g @dsh-cc/cli@latest
 dsh-cc
 ```
 
-Stable releases (`vX.Y.Z`) publish to the npm `latest` dist-tag. Release candidates (`vX.Y.Z-rc.N`) publish to `next` and never take `latest`. To try a release candidate, use `npm install -g @dsh-cc/cli@next`.
+Stable releases (`vX.Y.Z`) publish to the npm `latest` dist-tag. Release candidates (`vX.Y.Z-rc.N`) publish to `next`, and alpha releases (`vX.Y.Z-alpha.N`) publish to `alpha`; neither takes `latest`. To try a release candidate, use `npm install -g @dsh-cc/cli@next`; for the alpha channel, `npm install -g @dsh-cc/cli@alpha`.
 
 After an upgrade, the launcher updates the profile bundles at the next start. It records the version in `~/.dsh/profiles/tui/.dsh-cc-bootstrap.json`.
 

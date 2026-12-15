@@ -237,8 +237,119 @@ check("release notes: rerun at the same version plans nothing", () => {
   assert.equal(release.newestReleaseNotesVersion(plan.src), "9.9.9-rc.1");
 });
 
+/* --------------------------------------------------------------------------
+ * release.mjs branch/ancestry enforcement.
+ *
+ * release.mjs reads ROOT as join(__dirname, "..") — the PARENT of scripts/ —
+ * so each fixture must place the copied, import-free script at
+ * <temp>/scripts/release.mjs and run git inside <temp>. Every assertion below
+ * is a FAIL-FAST case: it aborts at the branch/origin checks (before the
+ * manifest walk and the version-info read), so the fixture needs no package
+ * tree. A future POSITIVE-path test would, and should say so here.
+ * ------------------------------------------------------------------------ */
+const RELEASE_CHANNEL_SRC = join(dirname(fileURLToPath(import.meta.url)), "release-channel.mjs");
+
+function gitIn(cwd, ...args) {
+  const out = spawnSync("git", args, { cwd, encoding: "utf8" });
+  assert.equal(out.status, 0, `git ${args.join(" ")} failed in ${cwd}: ${out.stderr}`);
+  return out.stdout.trim();
+}
+
+/** A temp repo with the release scripts and one published commit on `branch`. */
+function releaseFixture(branch) {
+  const repo = mkdtempSync(join(tmpdir(), "dsh-release-channel-"));
+  mkdirSync(join(repo, "scripts"), { recursive: true });
+  writeFileSync(join(repo, "scripts", "release.mjs"), readFileSync(join(dirname(fileURLToPath(import.meta.url)), "release.mjs"), "utf8"));
+  writeFileSync(join(repo, "scripts", "release-channel.mjs"), readFileSync(RELEASE_CHANNEL_SRC, "utf8"));
+  writeFileSync(join(repo, "package.json"), JSON.stringify({ name: "fixture", version: "0.0.1" }, null, 2) + "\n");
+  gitIn(repo, "init", "-q", "-b", branch);
+  gitIn(repo, "config", "user.email", "fixture@example.com");
+  gitIn(repo, "config", "user.name", "fixture");
+  gitIn(repo, "add", ".");
+  gitIn(repo, "commit", "-q", "-m", "chore: fixture");
+  // A bare "origin" whose branch ref points at HEAD, so the origin check passes
+  // and the case can reach the assertion under test.
+  const remote = `${repo}.git`;
+  spawnSync("git", ["init", "-q", "--bare", remote]);
+  gitIn(repo, "remote", "add", "origin", remote);
+  gitIn(repo, "push", "-q", "origin", `HEAD:refs/heads/${branch}`);
+  gitIn(repo, "fetch", "-q", "origin");
+  return repo;
+}
+
+/** Run release.mjs in a fixture; returns { status, output }. */
+function runRelease(repo, version) {
+  const out = spawnSync(process.execPath, ["scripts/release.mjs", version, "--dry-run"], { cwd: repo, encoding: "utf8" });
+  return { status: out.status, output: `${out.stdout}${out.stderr}` };
+}
+
+// The ACCEPT cases assert on the channel line rather than the exit status: the
+// channel/origin gates run early, but a full --dry-run success would also need
+// the FALLBACK_VERSION source, the bundled CHANGELOG section and a reachable
+// tag (release.mjs:225-262). Asserting "the branch gate accepted it" is the
+// claim under test; reproducing the whole tree would test the fixture instead.
+check("release.mjs accepts an alpha version on the alpha branch and names its channel", () => {
+  const repo = releaseFixture("alpha");
+  try {
+    const { output } = runRelease(repo, "0.9.8-alpha.1");
+    assert.match(output, /channel: alpha \(npm alpha, ancestry alpha\)/, output);
+    assert.doesNotMatch(output, /must run on/, output);
+  } finally {
+    rmSync(`${repo}.git`, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+check("release.mjs rejects an alpha version on main", () => {
+  const repo = releaseFixture("main");
+  try {
+    const { status, output } = runRelease(repo, "0.9.8-alpha.1");
+    assert.equal(status, 1, output);
+    assert.match(output, /a alpha release \(0\.9\.8-alpha\.1\) must run on 'alpha'/);
+  } finally {
+    rmSync(`${repo}.git`, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+check("release.mjs rejects a stable version on alpha", () => {
+  const repo = releaseFixture("alpha");
+  try {
+    const { status, output } = runRelease(repo, "0.9.8");
+    assert.equal(status, 1, output);
+    assert.match(output, /a stable release \(0\.9\.8\) must run on 'main'/);
+  } finally {
+    rmSync(`${repo}.git`, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+check("release.mjs accepts an rc version on main (the daily ladder's shape)", () => {
+  const repo = releaseFixture("main");
+  try {
+    const { output } = runRelease(repo, "0.9.8-rc.1");
+    assert.match(output, /channel: next \(npm next, ancestry main\)/, output);
+    assert.doesNotMatch(output, /must run on/, output);
+  } finally {
+    rmSync(`${repo}.git`, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+check("release.mjs fails closed on an unknown prerelease identifier before any write", () => {
+  const repo = releaseFixture("main");
+  try {
+    const { status, output } = runRelease(repo, "0.9.8-beta.1");
+    assert.equal(status, 1, output);
+    assert.match(output, /maps to no channel/);
+  } finally {
+    rmSync(`${repo}.git`, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 if (failures > 0) {
   console.error(`\n${failures} case(s) failed.`);
   process.exit(1);
 }
-console.log("release planner + version-gate tests passed.");
+console.log("release planner + version-gate + channel tests passed.");

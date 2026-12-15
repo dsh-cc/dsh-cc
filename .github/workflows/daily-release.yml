@@ -205,7 +205,8 @@ jobs:
 
           - After merge, [release-tag.yml](.github/workflows/release-tag.yml) tags the merge commit and dispatches publish.yml.
           - publish.yml runs the full gate chain, then waits on the `npm-publish` environment for a human approval before publishing to npmjs and creating the GitHub Release.
-          - dist-tag: `-rc.N` → `next`; stable → `latest`.
+          - dist-tag: `-rc.N` → `next`; `-alpha.N` → `alpha`; stable → `latest`
+            (the mapping lives in `scripts/release-channel.mjs`; ancestry for rc is `main`).
           - If publish fails: `gh workflow run publish.yml -f tag=<tag>`.
           EOF
           )")

@@ -204,8 +204,13 @@ alpha bump cannot drag the stable release line with it.
 | Line | Branch | Harness pin today | npm dist-tag |
 | --- | --- | --- | --- |
 | latest | `main` | `9c2670d3bc` (0.2.2-rc.5) | `latest` |
-| next | `next` | `9c2670d3bc` (0.2.2-rc.5) | `next` |
-| alpha | `alpha` | `841f76d3c5` (0.2.3-alpha.3) | `alpha` (not wired yet) |
+| next | `next` | `bb6cdc3826` (0.3.0-rc.1) | `next` |
+| alpha | `alpha` | `741a7ae1a5` (0.3.0-alpha.1) | `alpha` |
+
+The dist-tag column is the **publishing** target, not a claim that the branch
+and the dist-tag share a name: `rc` releases publish to `next` but are cut on
+`main` (the daily ladder runs there). `scripts/release-channel.mjs` owns the
+mapping and `check:release-channel` gates it.
 
 `next` currently sits at parity with `main`: the harness `next` channel is
 still on the 0.2.2 line, so the branch is a tracking pointer that diverges
@@ -249,13 +254,22 @@ Rules:
   0.2.3-alpha.3`. The shared sibling clone stays on the `main` line so
   ordinary worktrees keep building against it.
 
-Publishing from a channel is deliberately not wired yet. `publish.yml`
-derives the dist-tag from the tag name alone (`*-*` -> `next`, otherwise
-`latest`), so an `-alpha.N` tag would land on `next`, and `release-tag.yml`
-gates ancestry against `origin/main`. Wiring a third channel means teaching
-both the channel name, plus keeping the `daily-release` ladder off channel
-branches — do that in the PR that first needs to publish an alpha, not
-speculatively.
+Publishing from a channel **is** wired (2026-12-15): `publish.yml` derives the
+npm dist-tag, the ancestry branch and the GitHub prerelease flag from
+`scripts/release-channel.mjs`, so an `-alpha.N` tag publishes to `alpha` and is
+gated against `origin/alpha`. Unknown prerelease identifiers fail the run
+instead of falling through to `next`.
+
+The ancestry gate lives in `publish.yml` (not `release-tag.yml`, which simply
+tags the main merge commit and is left main-only). The `daily-release` ladder
+stays main-only: it emits only `X.Y.Z` and `X.Y.Z-rc.N`, and its tag listing is
+`--merged=origin/main`, so an alpha tag never enters it.
+
+`main`, `next` and `alpha` are all PR-only (repository ruleset
+`required_linear_history` + `non_fast_forward` + `pull_request`), so a release
+commit reaches a channel branch through a release PR and the tag is applied to
+the merge commit afterwards. See [the release process](release.md) for the
+alpha runbook.
 
 ## Cache hit-rate benchmark (`cache-trajectory`)
 
