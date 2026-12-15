@@ -28,10 +28,13 @@ store 安装上将无法解析(v0.5.0–v0.7.0 曾因此全线无法启动)。
    secret **`NPM_TOKEN`**,值填该 token。发布 workflow 的发布时间(bootstrap)
    完全由它供电。
 
-2. **建议创建 GitHub Environment `npm-publish`** 并配 required reviewers
-   (为什么:publish.yml 的 `environment: npm-publish` 引用它,给发布加一道
-   人工确认;若不存在,GitHub 会在首次运行时**隐式自动创建**,不影响 workflow
-   运行 —— 创建它只是获得 reviewers 门控)。
+2. **`npm-publish` environment 目前没有保护规则。** 2026-12-15 实测
+   `protection_rules: []`、`deployment_branch_policy: null`，因此
+   publish.yml 的 `environment: npm-publish` **不提供任何人工确认**：门禁一过
+   就直接发布（`v0.9.7-rc.2` 的运行在创建后 4 秒即开始）。
+   要真正获得 reviewers 门控，需要在仓库 Settings → Environments →
+   `npm-publish` 里配置 required reviewers。在配置之前，**确认必须发生在推
+   tag 之前**——推出去就发了，没有回旋余地，且版本号不可重用。
 
 ## 发布 SOP
 
@@ -73,17 +76,29 @@ workflow 校验 `vX.Y.Z` 必须落在 `origin/main` 上的提交。推完去 Act
 
 ## dist-tag 约定
 
-- 正式版(`v1.2.3`)→ `latest`;预发布(`v1.2.3-rc.1`)→ `next`。
+- 正式版(`v1.2.3`)→ `latest`;`rc` 预发布(`v1.2.3-rc.1`)→ `next`;
+  alpha 预发布(`v1.2.3-alpha.1`)→ `alpha`。
 - 与 deepseek-harness 一致:**prerelease 永不占 `latest`**,装稳定版不受
-  rc 干扰。
+  rc / alpha 干扰。
+- 未知预发布标识符直接失败,不再一律进 `next`（见下文「dist-tag 与通道」）。
 
 ## 重跑语义
 
 - `pnpm -r publish` 自动跳过 registry 上已存在的版本 → 中断后续跑是
   **断点续发**,不是重新发布。
-- `--tag` 会对已发布版本**重挂 dist-tag**(校正 tag 用)。
-- 同一 tag 可用 **workflow_dispatch**(GitHub → Actions → Publish (npm) →
-  Run workflow,填 tag)手动重跑,无需重新推 tag。
+- `--tag` **不会**对已发布版本重挂 dist-tag:`publish-packages.mjs` 对
+  registry 上已存在的版本直接跳过,根本不调用 `pnpm publish`,附带的
+  `--tag` 到不了 npm。挂错 dist-tag 要用 `npm dist-tag add` 重新指向;
+  版本本身不可变,也无法重发。
+- 同一 tag 可用 **workflow_dispatch** 手动重跑,无需重新推 tag。**必须带
+  `--ref`**,否则 GitHub 读的是默认分支(即 main)上的 workflow 文件:
+
+  ```sh
+  gh workflow run publish.yml --ref <tag> -f tag=<tag>
+  ```
+
+  `--ref` 让运行用被打 tag 那个提交里的 publish.yml,这正是该版本的通道
+  映射。省略它就可能在错误的通道上发布剩余包。
 
 ## 升级到 Trusted Publishing(OIDC,可选加固)
 
@@ -140,11 +155,43 @@ patch；`workflow_dispatch` 可显式选 `patch` / `minor`。
 3. **不要**在 daily-release 里手动补 tag；缺 Release 时用
    `gh workflow run publish.yml -f tag=vX.Y.Z`。
 
-### dist-tag
+### dist-tag 与通道
 
-- 预发布（`vX.Y.Z-rc.N`）→ npm dist-tag **`next`**
-- 正式版（`vX.Y.Z`）→ npm dist-tag **`latest`**
-- prerelease **永不**占 `latest`（与上文「dist-tag 约定」一致）
+一条 tag 决定三个**相互独立**的事实，不要从一个推出另一个
+（`scripts/release-channel.mjs` 是唯一来源，`check:release-channel` 守住它）：
+
+| tag 形态 | npm dist-tag | 祖先分支 | GitHub prerelease |
+| --- | --- | --- | --- |
+| `vX.Y.Z` | `latest` | `main` | 否 |
+| `vX.Y.Z-rc.N` | `next` | **`main`** | 是 |
+| `vX.Y.Z-alpha.N` | `alpha` | `alpha` | 是 |
+| 其他标识符 | 失败退出 | — | — |
+
+`rc` 是关键反例：它发到 npm `next`，但由 daily-release 在 `main` 上切、
+由 release-tag.yml 给 `main` 的合并提交打 tag，所以祖先分支是 `main`，
+不是 `next`。未知标识符（`beta`、`canary`、拼错）一律失败退出，不再沿用
+旧的「所有预发布都进 `next`」。
+
+prerelease **永不**占 `latest`（与上文「dist-tag 约定」一致）。
+
+### alpha 通道发布
+
+`main`、`next`、`alpha` 三线都受分支规则集保护（PR-only、
+`required_linear_history`、禁止非快进），所以**不能**直接推分支。顺序：
+
+1. `git checkout -B alpha origin/alpha`；确认 `HEAD === origin/alpha`、工作区干净。
+2. `node scripts/release.mjs 0.9.8-alpha.1 --dry-run` 过一遍，再正式跑。
+3. 把提交推到 release 分支并开 PR → `alpha`，合并（squash 或 rebase，
+   **合并提交会被 `required_linear_history` 拒绝**）。
+4. **确认点**：把「给合并提交打 tag 并推这一个 ref」这一步向操作员复述并取得明确同意。
+5. `git fetch origin alpha`，确认合并提交在 `origin/alpha` 上，然后
+   `git tag v0.9.8-alpha.1 <merge-sha> && git push origin v0.9.8-alpha.1`。
+6. 验证：`npm view @dsh-cc/cli dist-tags` 出现 `alpha: 0.9.8-alpha.1`，
+   `latest` / `next` 不变。
+
+**永远不要**在一条命令里同时推分支和 tag：分支会因规则集被拒、tag 会成功，
+于是用了一个不在分支上的提交去发布；祖先门必然失败，而该 tag 名字再也用不了
+（`release.mjs` 拒绝重建已存在的 tag）。
 
 ### 9/15 故障根因（已修）
 

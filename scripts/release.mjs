@@ -25,6 +25,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { channelOf } from "./release-channel.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, "..");
@@ -177,19 +178,24 @@ if (!argVersion || !isValidVersionShape(argVersion)) {
   fail(`invalid version '${argVersion ?? ""}'. Expected a semver shape like 0.1.0 or 0.1.0-rc.1`);
 }
 
+// The release channel decides the branch this must run on: stable and rc
+// releases are cut on main (the daily ladder runs here), alpha releases on
+// alpha. `release-channel.mjs` is the single source of truth for that mapping.
+const channel = channelOf(argVersion);
 const branch = git("branch", "--show-current");
 console.log(`  [${label}] branch: ${branch}`);
-if (branch !== "main") fail(`must run on 'main' (currently on '${branch}')`);
+console.log(`  [${label}] channel: ${channel.channel} (npm ${channel.distTag}, ancestry ${channel.branch})`);
+if (branch !== channel.branch) fail(`a ${channel.channel} release (${argVersion}) must run on '${channel.branch}' (currently on '${branch}')`);
 
 const status = git("status", "--porcelain");
 console.log(`  [${label}] working tree clean: ${status === ""}`);
 if (status !== "") fail("working tree is not clean; commit or stash first");
 
-git("fetch", "origin", "main", "--quiet");
+git("fetch", "origin", channel.branch, "--quiet");
 const head = git("rev-parse", "HEAD");
-const originMain = git("rev-parse", "origin/main");
-console.log(`  [${label}] HEAD === origin/main: ${head === originMain}`);
-if (head !== originMain) fail("local HEAD is behind origin/main; sync first");
+const originBranch = git("rev-parse", `origin/${channel.branch}`);
+console.log(`  [${label}] HEAD === origin/${channel.branch}: ${head === originBranch}`);
+if (head !== originBranch) fail(`local HEAD differs from origin/${channel.branch}; sync first`);
 
 const tag = `v${argVersion}`;
 let tagExistsLocal = false;
@@ -296,8 +302,21 @@ git("add", "-A");
 git("commit", "-m", `chore(release): ${tag}`);
 git("tag", tag);
 
+// Both main and alpha are PR-only (branch ruleset: pull_request,
+// non_fast_forward, required_linear_history), so a combined branch+tag push
+// would reject the branch half and accept the tag half — publishing a commit
+// that is not on the branch, then burning the tag name because the ancestry
+// gate fails and this script refuses to recreate an existing tag. The hint is
+// therefore the two-phase sequence daily-release.yml already uses: push the
+// commit to a release branch, merge it through a PR, then tag the merge commit.
 console.log(
-  `\n下一步(需手动执行): git push origin main ${tag} —— 推送后 tag 触发 publish.yml 自动发布`,
+  `\n下一步（需手动执行，分两步）:\n`
+  + `  1) git tag -d ${tag}   # the local tag above is advisory; release-tag.yml tags the merge commit\n`
+  + `     git push origin HEAD:refs/heads/release/${tag}\n`
+  + `     gh pr create --base ${channel.branch} --head release/${tag}   # then merge (squash or rebase; required_linear_history rejects a merge commit)\n`
+  + `  2) git fetch origin ${channel.branch} && git tag ${tag} <merge-sha> && git push origin ${tag}\n`
+  + `推送 tag 后 publish.yml 自动发布（dist-tag: ${channel.distTag}）。注意 npm-publish environment 没有\n`
+  + `保护规则：门禁通过即发布，没有人工审批环节——确认要在推 tag 之前完成。`,
 );
 }
 

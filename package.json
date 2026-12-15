@@ -45,7 +45,8 @@
     "test": "vitest run",
     "test:capabilities": "node scripts/check-capability-evidence.test.mjs && node scripts/generate-parity-matrix.test.mjs",
     "test:e2e": "python3 packages/ui/tui/scripts/e2e/run_core.py",
-    "typecheck": "tsc -b tsconfig.packages.json"
+    "typecheck": "tsc -b tsconfig.packages.json",
+    "check:release-channel": "node scripts/release-channel.test.mjs"
   },
   "devDependencies": {
     "husky": "^9.1.7",
