@@ -1,8 +1,10 @@
 # DIVERGENCE.md — @dsh-cc/acp vs upstream @deepseek-ai/dsh-acp
 
 Vendored from `packages/acp/acp` (deepseek-harness, source ref
-`bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`, `release(dsh): 0.3.0-rc.1`,
-@deepseek-ai/dsh-acp 0.3.0-rc.1), re-vendored for the harness-0.3.0-rc.1
+`3c8592f5417a5cb74e52832ac656260f3a3b58ee`, the `dsh-v0.3.0-rc.2` tag tip,
+@deepseek-ai/dsh-acp 0.3.0-rc.2; upstream `packages/acp/acp` changed only in
+README and package.json between rc.1 and rc.2, so no source re-vendor was
+needed), re-vendored for the harness-0.3.0-rc.2
 migration (the next channel line; the alpha-line W12C record this inherits
 remains in the drift map below): every source and
 test file is the upstream file with the deltas below re-applied, and the drift
