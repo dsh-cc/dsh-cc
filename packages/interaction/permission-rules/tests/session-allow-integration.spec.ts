@@ -2,9 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import { MemorySessionDataService, createDetachedSession, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -13,6 +12,7 @@ import PermissionRules, { SESSION_ALLOW_EVENT, type Config } from '@dsh-cc/permi
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const testToolSignal = new AbortController().signal
 
@@ -24,8 +24,8 @@ const testToolSignal = new AbortController().signal
 async function mount(config: Config = {}): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
-  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -33,7 +33,8 @@ async function mount(config: Config = {}): Promise<Context> {
   await ctx.plugin(CcToolExecutor)
   // ApprovalService injects `sessionProjections`; without it the plugin does not
   // activate and every ask degrades to the no-seam deny.
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(ApprovalService, { policy: 'ask' })
   await ctx.plugin(PermissionRules, {
     fileEditTools: ['edit'],
@@ -71,10 +72,14 @@ function text(result: ToolExecutionResult): string {
   return first?.type === 'text' ? first.text : JSON.stringify(result.content)
 }
 
-async function agentWithCwd(id: string, cwd: string): Promise<Agent> {
-  const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  const session = await createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd } })
+function agentWithCwd(id: string, cwd: string): Agent {
+  const session = detachedSession(SessionId(id), undefined, {
+    version: 4,
+    isSeeded: false,
+    id: SessionId(id),
+    createdAt: Date.now(),
+    cwd,
+  })
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }
@@ -82,7 +87,7 @@ async function agentWithCwd(id: string, cwd: string): Promise<Agent> {
 describe('session allowlist × decide() integration', () => {
   it('a session grant lets a MEDIUM (out-of-scope) write run without asking', async () => {
     const ctx = await mount()
-    const agent = await agentWithCwd('session-allow-1', '/work')
+    const agent = agentWithCwd('session-allow-1', '/work')
     const asked: unknown[] = []
     ctx.on('approval/request', async req => { asked.push(req); return 'allowed-once' })
 
@@ -103,7 +108,7 @@ describe('session allowlist × decide() integration', () => {
 
   it('the session grant is audited and never persisted to global settings', async () => {
     const ctx = await mount()
-    const agent = await agentWithCwd('session-allow-2', '/work')
+    const agent = agentWithCwd('session-allow-2', '/work')
     ctx.on('approval/request', async () => 'allowed-once')
     ctx.permissionRules.addSessionAllow(agent, 'Bash(npm )')
 
@@ -123,7 +128,7 @@ describe('session allowlist × decide() integration', () => {
 
   it('HIGH (protected file) stays denied even with a session grant', async () => {
     const ctx = await mount()
-    const agent = await agentWithCwd('session-allow-3', '/work')
+    const agent = agentWithCwd('session-allow-3', '/work')
     ctx.on('approval/request', async () => 'allowed-once')
     ctx.permissionRules.addSessionAllow(agent, 'edit')
     const result = await executeModelToolFixture(ctx, exec('edit', { file_path: '/work/.bashrc' }, agent))
@@ -133,7 +138,7 @@ describe('session allowlist × decide() integration', () => {
 
   it('clearing the session allowlist restores the ask', async () => {
     const ctx = await mount()
-    const agent = await agentWithCwd('session-allow-4', '/work')
+    const agent = agentWithCwd('session-allow-4', '/work')
     const asked: unknown[] = []
     ctx.on('approval/request', async req => { asked.push(req); return 'allowed-once' })
     ctx.permissionRules.addSessionAllow(agent, 'edit')
@@ -146,7 +151,7 @@ describe('session allowlist × decide() integration', () => {
 
   it('grant-on-rule-ask (D2b): a session grant lets a LOW rule-ask run without prompting', async () => {
     const ctx = await mount({ rules: { ask: ['Bash(ls)'] } })
-    const agent = await agentWithCwd('session-allow-rule-ask', '/work')
+    const agent = agentWithCwd('session-allow-rule-ask', '/work')
     const asked: unknown[] = []
     ctx.on('approval/request', async req => { asked.push(req); return 'allowed-once' })
 
@@ -166,8 +171,8 @@ describe('session allowlist × decide() integration', () => {
 
   it('another session gains nothing from a grant made elsewhere', async () => {
     const ctx = await mount()
-    const granted = await agentWithCwd('session-allow-5', '/work')
-    const other = await agentWithCwd('session-allow-6', '/work')
+    const granted = agentWithCwd('session-allow-5', '/work')
+    const other = agentWithCwd('session-allow-6', '/work')
 
     const asked: unknown[] = []
     const ctxListener = vi.fn(async (req: unknown) => { asked.push(req); return 'allowed-once' })
@@ -182,7 +187,7 @@ describe('session allowlist × decide() integration', () => {
 describe('WS3 sandbox escalation auto-approval integration', () => {
   it('auto-approves a sandbox escalation in auto mode within the workspace', async () => {
     const ctx = await mount()
-    const agent = await agentWithCwd('sbx-auto-1', '/work')
+    const agent = agentWithCwd('sbx-auto-1', '/work')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const reachedFallback = vi.fn(async () => 'allowed-once' as const)
@@ -210,7 +215,7 @@ describe('WS3 sandbox escalation auto-approval integration', () => {
 
   it('asks (falls through to the UI provider) in default mode', async () => {
     const ctx = await mount()
-    const agent = await agentWithCwd('sbx-auto-2', '/work')
+    const agent = agentWithCwd('sbx-auto-2', '/work')
     const reachedFallback = vi.fn(async () => 'allowed-once' as const)
     ctx.on('approval/request', reachedFallback)
     ctx.on('tools/pre-execute', async () => ({
@@ -225,7 +230,7 @@ describe('WS3 sandbox escalation auto-approval integration', () => {
 
   it('falls through when the session has no workspace root', async () => {
     const ctx = await mount()
-    const session = await createDetachedSession(ctx, { id: SessionId('sbx-auto-3') })
+    const session = detachedSession(SessionId('sbx-auto-3'))
     session.append('turn/start', { turn: 1 })
     const agent = { id: 'sbx-auto-3', session, inject: () => {} } as unknown as Agent
     ctx.permissionRules.setMode(agent, 'auto')

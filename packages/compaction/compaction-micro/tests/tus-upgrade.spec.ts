@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { mkdtemp, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId, createMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { tusFramedSummary, isCrusherStub } from '@dsh-cc/tool-use-summary'
@@ -37,10 +36,8 @@ function micro(ctx: Context): Microcompactor {
   return new Microcompactor(ctx, { retainResults: 1 })
 }
 
-async function sessionWithResults(calls: Array<[string, string]>): Promise<Session> {
-  const sctx = new Context()
-  await sctx.plugin(MemorySessionDataService)
-  const s = await createUnpublishedSession(sctx, { id: SessionId('tus-micro') })
+function sessionWithResults(calls: Array<[string, string]>): Session {
+  const s = detachedSession(SessionId('tus-micro'))
   let turn = 0
   for (const [call, text] of calls) {
     turn += 1
@@ -79,7 +76,7 @@ describe('micro × TUS placeholder upgrade (Consumer A)', () => {
     ;(ctx as unknown as { dshHomePath: (...s: string[]) => string }).dshHomePath =
       (...segments: string[]) => join(home, ...segments)
     const m = micro(ctx)
-    const s = await sessionWithResults([
+    const s = sessionWithResults([
       ['call-1', 'x'.repeat(5000)],
       ['call-2', 'fresh'],
     ])
@@ -97,8 +94,8 @@ describe('micro × TUS placeholder upgrade (Consumer A)', () => {
     const ctx = new Context()
     const m = micro(ctx)
     const text = 'x'.repeat(300)
-    const s1 = await sessionWithResults([['call-1', text], ['call-2', 'fresh']])
-    const s2 = await sessionWithResults([['call-1', text], ['call-2', 'fresh']])
+    const s1 = sessionWithResults([['call-1', text], ['call-2', 'fresh']])
+    const s2 = sessionWithResults([['call-1', text], ['call-2', 'fresh']])
     const withTus = m.microcompactSession(s2, new Map())
     const without = m.microcompactSession(s1)
     expect(withTus.replaced).toHaveLength(without.replaced.length)
@@ -112,7 +109,7 @@ describe('micro × TUS placeholder upgrade (Consumer A)', () => {
   it('crushed-stub node → skipped (pinned crusher marker)', async () => {
     const ctx = new Context()
     const m = micro(ctx)
-    const s = await sessionWithResults([
+    const s = sessionWithResults([
       ['call-1', `old output\n${CRUSHER_MARKER}`],
       ['call-2', 'fresh'],
     ])

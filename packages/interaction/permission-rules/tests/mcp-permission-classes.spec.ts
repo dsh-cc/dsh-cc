@@ -3,9 +3,8 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecution, type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -15,6 +14,7 @@ import PermissionRules, { PERMISSION_SETTINGS_NAMESPACE, PLAN_READONLY_REASON, t
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { decideCallVerbose, type DecideDeps, type McpToolClass, type McpToolClassSource } from '../src/decide.ts'
 import { createMcpToolClassOf } from '../src/pre-execute.ts'
 import { parseRule } from '../src/parser.ts'
@@ -264,12 +264,13 @@ const UNCLASSIFIED = 'mcp__other__do'
 async function mount(config: Config = {}): Promise<{ ctx: Context; llm: FakeLlm }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
-  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(CcToolExecutor)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(ApprovalService, { policy: 'ask' })
   await ctx.plugin(MemorySettings)
   await ctx.plugin(FakeRoutes)
@@ -307,10 +308,8 @@ function classifierCalls(llm: FakeLlm): GenerateOptions[] {
   return llm.calls.filter(call => call.maxTokens === 1024)
 }
 
-async function agentOf(id: string): Promise<Agent> {
-  const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  const session = await createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd: '/work' } })
+function agentOf(id: string): Agent {
+  const session = detachedSession(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd: '/work' })
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }
@@ -331,7 +330,7 @@ describe('MCP classification mechanism (auto mode, armed classifier)', () => {
     await arm(ctx)
     const asked: unknown[] = []
     ctx.on('approval/request', async (req) => { asked.push(req); return 'allowed-once' })
-    const agent = await agentOf('mcp-curated')
+    const agent = agentOf('mcp-curated')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec(FIND_SYMBOL, { relative_path: 'src/a.ts' }, agent))
@@ -344,7 +343,7 @@ describe('MCP classification mechanism (auto mode, armed classifier)', () => {
   it('settings readOnly (REPLACES the curated row) ⇒ allow; a curated tool becomes unclassified', async () => {
     const { ctx, llm } = await mount()
     await arm(ctx, { mcpToolClasses: { serena: { readOnlyTools: ['find_symbol'] } } })
-    const agent = await agentOf('mcp-settings-readonly')
+    const agent = agentOf('mcp-settings-readonly')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec(FIND_SYMBOL, { relative_path: 'src/a.ts' }, agent))
@@ -360,7 +359,7 @@ describe('MCP classification mechanism (auto mode, armed classifier)', () => {
   it('annotation readOnly with trustMcpAnnotations ⇒ allow with the gauge skipped; absent ⇒ gauge consulted', async () => {
     const untrusted = await mount()
     await arm(untrusted.ctx)
-    const untrustedAgent = await agentOf('mcp-annotation-untrusted')
+    const untrustedAgent = agentOf('mcp-annotation-untrusted')
     untrusted.ctx.permissionRules.setMode(untrustedAgent, 'auto')
     await executeModelToolFixture(untrusted.ctx, exec(ANNOTATED, {}, untrustedAgent))
     expect(classifierCalls(untrusted.llm).length).toBe(1)
@@ -369,7 +368,7 @@ describe('MCP classification mechanism (auto mode, armed classifier)', () => {
     await arm(trusted.ctx, { trustMcpAnnotations: true })
     const asked: unknown[] = []
     trusted.ctx.on('approval/request', async (req) => { asked.push(req); return 'allowed-once' })
-    const trustedAgent = await agentOf('mcp-annotation-trusted')
+    const trustedAgent = agentOf('mcp-annotation-trusted')
     trusted.ctx.permissionRules.setMode(trustedAgent, 'auto')
     const result = await executeModelToolFixture(trusted.ctx, exec(ANNOTATED, {}, trustedAgent))
     expect(result.isError).toBe(false)
@@ -382,7 +381,7 @@ describe('MCP classification mechanism (auto mode, armed classifier)', () => {
     await arm(ctx, { mcpToolClasses: { serena: { workspaceWriteTools: ['replace_content'] } } })
     const asked: unknown[] = []
     ctx.on('approval/request', async (req) => { asked.push(req); return 'allowed-once' })
-    const agent = await agentOf('mcp-workspace-write')
+    const agent = agentOf('mcp-workspace-write')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec(REPLACE_CONTENT, { relative_path: 'src/a.ts' }, agent))
@@ -394,7 +393,7 @@ describe('MCP classification mechanism (auto mode, armed classifier)', () => {
   it('a deny rule still wins over a classified call', async () => {
     const { ctx, llm } = await mount()
     await arm(ctx, { deny: [`${FIND_SYMBOL}`] })
-    const agent = await agentOf('mcp-deny-wins')
+    const agent = agentOf('mcp-deny-wins')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec(FIND_SYMBOL, { relative_path: 'src/a.ts' }, agent))
@@ -410,7 +409,7 @@ describe('MCP classification mechanism (auto mode, armed classifier)', () => {
       reasons.push(String((req as { reason?: string }).reason ?? ''))
       return 'allowed-once'
     })
-    const agent = await agentOf('mcp-protected-ask')
+    const agent = agentOf('mcp-protected-ask')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec(REPLACE_CONTENT, { relative_path: '.mcp.json' }, agent))
@@ -426,7 +425,7 @@ describe('MCP classification mechanism (auto mode, armed classifier)', () => {
     await arm(ctx, { deny: [REPLACE_CONTENT], mcpToolClasses: { serena: { workspaceWriteTools: ['replace_content'] } } })
     const asked: unknown[] = []
     ctx.on('approval/request', async (req) => { asked.push(req); return 'allowed-once' })
-    const agent = await agentOf('mcp-protected-deny')
+    const agent = agentOf('mcp-protected-deny')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec(REPLACE_CONTENT, { relative_path: '.mcp.json' }, agent))
@@ -438,7 +437,7 @@ describe('MCP classification mechanism (auto mode, armed classifier)', () => {
   it('an unclassified MCP server keeps the gauge path unchanged', async () => {
     const { ctx, llm } = await mount()
     await arm(ctx)
-    const agent = await agentOf('mcp-unclassified')
+    const agent = agentOf('mcp-unclassified')
     ctx.permissionRules.setMode(agent, 'auto')
 
     await executeModelToolFixture(ctx, exec(UNCLASSIFIED, {}, agent))

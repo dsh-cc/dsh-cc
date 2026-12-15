@@ -2,9 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { createLiveSession, MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionInput, type ToolExecutionResult } from '@dsh-cc/tools'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -15,6 +14,14 @@ import PermissionRules, { PERMISSION_SETTINGS_NAMESPACE, type Config } from '@ds
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+
+/** Harness 0.3.0: live Session fixture (the store's direct create is gone). */
+async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string }): Promise<Session> {
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+  return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
+}
+
 
 const testToolSignal = new AbortController().signal
 
@@ -36,8 +43,8 @@ class MemorySettings extends SettingsProvider {
 async function mount(config: Config = {}): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
-  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -45,7 +52,8 @@ async function mount(config: Config = {}): Promise<Context> {
   await ctx.plugin(CcToolExecutor)
   // ApprovalService injects `sessionProjections`; without it the plugin does not
   // activate and every ask degrades to the no-seam deny.
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(ApprovalService, { policy: 'ask' })
   ctx.on('approval/request', async () => 'allowed-once')
   await ctx.plugin(PermissionRules, {
@@ -93,19 +101,21 @@ function text(result: ToolExecutionResult): string {
   return first?.type === 'text' ? first.text : JSON.stringify(result.content)
 }
 
-async function openTurnAgent(id: string): Promise<Agent> {
-  const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  const session = await createUnpublishedSession(ctx, { id: SessionId(id) })
+function openTurnAgent(id: string): Agent {
+  const session = detachedSession(SessionId(id))
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }
 
 /** An agent whose session carries a working directory (enables the escape check). */
-async function openAgentWithCwd(id: string, cwd: string): Promise<Agent> {
-  const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  const session = await createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd } })
+function openAgentWithCwd(id: string, cwd: string): Agent {
+  const session = detachedSession(SessionId(id), undefined, {
+    version: 4,
+    isSeeded: false,
+    id: SessionId(id),
+    createdAt: Date.now(),
+    cwd,
+  })
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }
@@ -136,7 +146,7 @@ describe('plugin pre-execute decisions', () => {
 
   it('routes a whole-tool ask through approval and runs on allowed-once', async () => {
     const ctx = await mount({ rules: { ask: ['Bash'] } })
-    const agent = await openTurnAgent('ask-agent')
+    const agent = openTurnAgent('ask-agent')
     const result = await executeModelToolFixture(ctx, exec('Bash', { command: 'ls' }, agent))
     expect(result.isError).toBe(false)
     expect(text(result)).toBe('ran:ls')
@@ -153,7 +163,7 @@ describe('plugin pre-execute decisions', () => {
 describe('bypass-immune guards', () => {
   it('denies a bypass-immune match even under bypassPermissions mode', async () => {
     const ctx = await mount({ rules: { bypassImmune: ['edit(.git*)'] } })
-    const agent = await openTurnAgent('imm')
+    const agent = openTurnAgent('imm')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     const result = await executeModelToolFixture(ctx, exec('edit', { file_path: '.git/config' }, agent))
     expect(result.isError).toBe(true)
@@ -162,7 +172,7 @@ describe('bypass-immune guards', () => {
 
   it('allows a non-matching subject under bypassPermissions mode', async () => {
     const ctx = await mount({ rules: { bypassImmune: ['edit(.git*)'] } })
-    const agent = await openTurnAgent('ok')
+    const agent = openTurnAgent('ok')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     const result = await executeModelToolFixture(ctx, exec('edit', { file_path: 'src/main.ts' }, agent))
     expect(result.isError).toBe(false)
@@ -203,7 +213,7 @@ describe('bypass-immune guards', () => {
 describe('modes via the plugin', () => {
   it('acceptEdits auto-allows a file-edit call with no rule', async () => {
     const ctx = await mount()
-    const agent = await openTurnAgent('ae')
+    const agent = openTurnAgent('ae')
     ctx.permissionRules.setMode(agent, 'acceptEdits')
     const result = await executeModelToolFixture(ctx, exec('edit', { file_path: 'a.ts' }, agent))
     expect(result.isError).toBe(false)
@@ -211,7 +221,7 @@ describe('modes via the plugin', () => {
 
   it('plan mode auto-allows a read-only call (no rule)', async () => {
     const ctx = await mount()
-    const agent = await openTurnAgent('plan')
+    const agent = openTurnAgent('plan')
     agent.session.append('plan/mode', { active: true })
     const result = await executeModelToolFixture(ctx, exec('read', { file_path: 'a.ts' }, agent))
     expect(result.isError).toBe(false)
@@ -219,7 +229,7 @@ describe('modes via the plugin', () => {
 
   it('bypassPermissions allows a denied tool', async () => {
     const ctx = await mount({ rules: { deny: ['Bash(rm -rf)'] } })
-    const agent = await openTurnAgent('bypass')
+    const agent = openTurnAgent('bypass')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     const result = await executeModelToolFixture(ctx, exec('Bash', { command: 'rm -rf /tmp/x' }, agent))
     expect(result.isError).toBe(false)
@@ -230,8 +240,8 @@ describe('settings config and hot reload', () => {
   it('merges settings rules with config rules by source priority', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -260,8 +270,8 @@ describe('settings config and hot reload', () => {
   it('hot-reloads on settings change (old listener re-reads merged state)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -289,8 +299,8 @@ describe('settings config and hot reload', () => {
   it('fails loud when settings carry a malformed rule', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -307,8 +317,8 @@ describe('settings config and hot reload', () => {
 describe('session mode overrides (durable)', () => {
   it('applies the latest setMode and leaves other sessions at the deployment default', async () => {
     const ctx = await mount({ rules: { deny: ['edit(/tmp/private*)'] } })
-    const agent = await openTurnAgent('one')
-    const other = await openTurnAgent('two')
+    const agent = openTurnAgent('one')
+    const other = openTurnAgent('two')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     // bypassPermissions overrides the content-deny for the first session…
     const allowed = await executeModelToolFixture(ctx, exec('edit', { file_path: '/tmp/private/x' }, agent))
@@ -320,8 +330,8 @@ describe('session mode overrides (durable)', () => {
 
   it('isolation: one session in bypass while another is denied', async () => {
     const ctx = await mount({ rules: { deny: ['edit(/tmp/private*)'] } })
-    const agent = await openTurnAgent('iso-one')
-    const other = await openTurnAgent('iso-two')
+    const agent = openTurnAgent('iso-one')
+    const other = openTurnAgent('iso-two')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     const allowed = await executeModelToolFixture(ctx, exec('edit', { file_path: '/tmp/private/x' }, agent))
     expect(allowed.isError).toBe(false)
@@ -331,7 +341,7 @@ describe('session mode overrides (durable)', () => {
 
   it('records acceptEdits durably as a permission/mode event and re-folds it', async () => {
     const ctx = await mount()
-    const agent = await openTurnAgent('dur-ae')
+    const agent = openTurnAgent('dur-ae')
     ctx.permissionRules.setMode(agent, 'acceptEdits')
     expect(foldPermissionMode(agent.session.snapshotEvents())).toBe('acceptEdits')
     // An edit still auto-allows under the durable acceptEdits mode.
@@ -342,7 +352,7 @@ describe('session mode overrides (durable)', () => {
   it('entering bypass pins the sandbox to danger-full-access and records resumeSandbox', async () => {
     const ctx = await mount()
     ctx.reflect.provide('shell', { sandboxMode: 'workspace-write' } as never)
-    const agent = await openTurnAgent('bypass-pin')
+    const agent = openTurnAgent('bypass-pin')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     const events = agent.session.snapshotEvents()
     const modeEvent = events.filter(e => e.type === 'permission/mode').pop()!
@@ -354,7 +364,7 @@ describe('session mode overrides (durable)', () => {
   it('leaving bypass restores the recorded resume sandbox', async () => {
     const ctx = await mount()
     ctx.reflect.provide('shell', { sandboxMode: 'workspace-write' } as never)
-    const agent = await openTurnAgent('bypass-leave')
+    const agent = openTurnAgent('bypass-leave')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     ctx.permissionRules.setMode(agent, 'acceptEdits')
     expect(foldSandboxMode(agent.session.snapshotEvents())).toBe('workspace-write')
@@ -362,7 +372,7 @@ describe('session mode overrides (durable)', () => {
 
   it('leaving bypass with no recorded resume falls back to workspace-write', async () => {
     const ctx = await mount()
-    const agent = await openTurnAgent('bypass-norec')
+    const agent = openTurnAgent('bypass-norec')
     ;(agent.session.append as (type: string, payload: { mode: string }) => unknown)('permission/mode', { mode: 'bypassPermissions' })
     ctx.permissionRules.setMode(agent, 'default')
     expect(foldSandboxMode(agent.session.snapshotEvents())).toBe('workspace-write')
@@ -371,8 +381,8 @@ describe('session mode overrides (durable)', () => {
   it('auto mode prompts on a classifier-LOW rule ask (F1 proxy removed — design doc D3; strict-rule auto)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -380,7 +390,8 @@ describe('session mode overrides (durable)', () => {
     await ctx.plugin(CcToolExecutor)
     // ApprovalService injects `sessionProjections`; without it the plugin does not
     // activate and every ask degrades to the no-seam deny.
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService, { policy: 'ask' })
     const asked: unknown[] = []
     ctx.on('approval/request', async request => { asked.push(request); return 'allowed-once' })
@@ -394,7 +405,7 @@ describe('session mode overrides (durable)', () => {
       parameters: { command: { type: 'string' } },
       async execute(args) { return [{ type: 'text', text: `ran:${(args as { command: string }).command}` }] },
     }))
-    const agent = await openTurnAgent('auto-low')
+    const agent = openTurnAgent('auto-low')
     ctx.permissionRules.setMode(agent, 'auto')
     const result = await executeModelToolFixture(ctx, exec('Bash', { command: 'ls' }, agent))
     expect(asked).toHaveLength(1)
@@ -404,8 +415,8 @@ describe('session mode overrides (durable)', () => {
   it('auto mode still asks on a classifier-MEDIUM call', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -413,7 +424,8 @@ describe('session mode overrides (durable)', () => {
     await ctx.plugin(CcToolExecutor)
     // ApprovalService injects `sessionProjections`; without it the plugin does not
     // activate and every ask degrades to the no-seam deny.
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService, { policy: 'ask' })
     const asked: unknown[] = []
     ctx.on('approval/request', async request => { asked.push(request); return 'allowed-once' })
@@ -424,7 +436,7 @@ describe('session mode overrides (durable)', () => {
       parameters: { file_path: { type: 'string' } },
       async execute(args) { return [{ type: 'text', text: `edited:${(args as { file_path: string }).file_path}` }] },
     }))
-    const agent = await openAgentWithCwd('auto-medium', '/work')
+    const agent = openAgentWithCwd('auto-medium', '/work')
     ctx.permissionRules.setMode(agent, 'auto')
     const result = await executeModelToolFixture(ctx, exec('edit', { file_path: '/tmp/out.txt' }, agent))
     expect(asked).toHaveLength(1)
@@ -433,19 +445,19 @@ describe('session mode overrides (durable)', () => {
 
   it('disableBypassPermissionsMode makes setMode(bypass) throw', async () => {
     const ctx = await mount({ disableBypassPermissionsMode: true })
-    const agent = await openTurnAgent('disable-bypass')
+    const agent = openTurnAgent('disable-bypass')
     expect(() => ctx.permissionRules.setMode(agent, 'bypassPermissions')).toThrow(/disabled/)
   })
 
   it('setMode(plan) throws because plan is owned by plan-mode', async () => {
     const ctx = await mount()
-    const agent = await openTurnAgent('plan-owned')
+    const agent = openTurnAgent('plan-owned')
     expect(() => ctx.permissionRules.setMode(agent, 'plan')).toThrow(/plan-mode/)
   })
 
   it('injects a user-visible mode-change notice when the agent supports inject', async () => {
     const ctx = await mount()
-    const agent = await openTurnAgent('inject-notice')
+    const agent = openTurnAgent('inject-notice')
     const session = agent.session
     const inject = vi.fn()
     ;(agent as unknown as { inject: () => void }).inject = inject
@@ -457,7 +469,7 @@ describe('session mode overrides (durable)', () => {
   it('session/created pin: bypassPermissions default pins the new session to full access', async () => {
     const ctx = await mount({ defaultMode: 'bypassPermissions' })
     ctx.reflect.provide('shell', { sandboxMode: 'workspace-write' } as never)
-    const session = await createLiveSession(ctx, { id: SessionId('pin-bypass') })
+    const session = await liveSession(ctx, SessionId('pin-bypass'))
     // 0.2.2: the pin lands one microtask after the creation announcement.
     await new Promise(resolve => queueMicrotask(resolve))
     expect(foldPermissionMode(session.snapshotEvents())).toBe('bypassPermissions')
@@ -466,14 +478,14 @@ describe('session mode overrides (durable)', () => {
 
   it('session/created pin: plan default seeds plan/mode active on the new session', async () => {
     const ctx = await mount({ defaultMode: 'plan' })
-    const session = await createLiveSession(ctx, { id: SessionId('pin-plan') })
+    const session = await liveSession(ctx, SessionId('pin-plan'))
     await new Promise(resolve => queueMicrotask(resolve))
     expect(foldPlanMode(session.snapshotEvents())).toBe(true)
   })
 
   it('plan non-read-only is denied at the plugin layer with exit_plan_mode guidance', async () => {
     const ctx = await mount()
-    const agent = await openTurnAgent('plan-deny')
+    const agent = openTurnAgent('plan-deny')
     agent.session.append('plan/mode', { active: true })
     const result = await executeModelToolFixture(ctx, exec('edit', { file_path: 'a.ts' }, agent))
     expect(result.isError).toBe(true)
@@ -525,7 +537,7 @@ describe('CC-vs-harness tool-name alias matching', () => {
     const ctx = await mount({ rules: { ask: ['Bash'] }, exemptSandboxedBashFromToolAsk: true })
     ctx.reflect.provide('shell', { get sandboxMode() { return 'workspace-write' } } as never)
     registerLowercaseBash(ctx)
-    const agent = await openTurnAgent('sbx')
+    const agent = openTurnAgent('sbx')
     // Sandbox-confined `bash` is exempted from the whole-tool ask, so it runs.
     const result = await executeModelToolFixture(ctx, exec('bash', { command: 'ls' }, agent))
     expect(result.isError).toBe(false)
@@ -535,7 +547,7 @@ describe('CC-vs-harness tool-name alias matching', () => {
   it('risk classification extracts the command for exec.name `bash`', async () => {
     const ctx = await mount()
     registerLowercaseBash(ctx)
-    const agent = await openTurnAgent('rc-bash')
+    const agent = openTurnAgent('rc-bash')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     const result = await executeModelToolFixture(ctx, exec('bash', { command: 'rm -rf /' }, agent))
     expect(result.isError).toBe(true)
@@ -546,7 +558,7 @@ describe('CC-vs-harness tool-name alias matching', () => {
 describe('risk-classifier escalation', () => {
   it('hard-denies a catastrophic command in every mode, including bypassPermissions', async () => {
     const ctx = await mount()
-    const agent = await openTurnAgent('high-bypass')
+    const agent = openTurnAgent('high-bypass')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     const result = await executeModelToolFixture(ctx, exec('Bash', { command: 'rm -rf /' }, agent))
     expect(result.isError).toBe(true)
@@ -555,7 +567,7 @@ describe('risk-classifier escalation', () => {
 
   it('hard-denies a protected-file write', async () => {
     const ctx = await mount()
-    const agent = await openAgentWithCwd('high-file', '/work')
+    const agent = openAgentWithCwd('high-file', '/work')
     const result = await executeModelToolFixture(ctx, exec('edit', { file_path: '/work/.bashrc' }, agent))
     expect(result.isError).toBe(true)
     expect(text(result)).toMatch(/risk classifier/)
@@ -564,8 +576,8 @@ describe('risk-classifier escalation', () => {
   it('allows an out-of-scope write under bypassPermissions (MEDIUM → allow)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -573,7 +585,8 @@ describe('risk-classifier escalation', () => {
     await ctx.plugin(CcToolExecutor)
     // ApprovalService injects `sessionProjections`; without it the plugin does not
     // activate and every ask degrades to the no-seam deny.
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService, { policy: 'ask' })
     const asked: unknown[] = []
     ctx.on('approval/request', async request => { asked.push(request); return 'allowed-once' })
@@ -585,7 +598,7 @@ describe('risk-classifier escalation', () => {
       async execute(args) { return [{ type: 'text', text: `edited:${(args as { file_path: string }).file_path}` }] },
     }))
 
-    const agent = await openAgentWithCwd('medium-bypass', '/work')
+    const agent = openAgentWithCwd('medium-bypass', '/work')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     const result = await executeModelToolFixture(ctx, exec('edit', { file_path: '/tmp/out.txt' }, agent))
     expect(result.isError).toBe(false)
@@ -595,8 +608,8 @@ describe('risk-classifier escalation', () => {
   it('asks on an out-of-scope write under default mode (MEDIUM → ask)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -604,7 +617,8 @@ describe('risk-classifier escalation', () => {
     await ctx.plugin(CcToolExecutor)
     // ApprovalService injects `sessionProjections`; without it the plugin does not
     // activate and every ask degrades to the no-seam deny.
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService, { policy: 'ask' })
     const asked: unknown[] = []
     ctx.on('approval/request', async request => { asked.push(request); return 'allowed-once' })
@@ -616,7 +630,7 @@ describe('risk-classifier escalation', () => {
       async execute(args) { return [{ type: 'text', text: `edited:${(args as { file_path: string }).file_path}` }] },
     }))
 
-    const agent = await openAgentWithCwd('medium-default', '/work')
+    const agent = openAgentWithCwd('medium-default', '/work')
     const result = await executeModelToolFixture(ctx, exec('edit', { file_path: '/tmp/out.txt' }, agent))
     expect(asked).toHaveLength(1)
     expect(result.isError).toBe(false)
@@ -624,7 +638,7 @@ describe('risk-classifier escalation', () => {
 
   it('skips the classifier stage when classifierEnabled is false', async () => {
     const ctx = await mount({ classifierEnabled: false })
-    const agent = await openTurnAgent('disabled')
+    const agent = openTurnAgent('disabled')
     ctx.permissionRules.setMode(agent, 'bypassPermissions')
     // A catastrophic command that is NOT in the critical tier is no longer
     // hard-denied once the stage is off (`rm -rf /` itself now stays denied
@@ -643,8 +657,8 @@ describe('defaultMode getter (live merged settings default)', () => {
   it('reflects a settings reload (live state, not a boot snapshot)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that
@@ -662,8 +676,8 @@ describe('autoSuspensionReason (D6 service notice seam)', () => {
   async function mountWithSettings(): Promise<Context> {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     // Upstream split execution into pluggable executors: a composition that

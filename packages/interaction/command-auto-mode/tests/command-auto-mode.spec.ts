@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { Context } from '@deepseek-ai/cordis'
 import { apply, renderConfig, renderDefaults, sanitize } from '../src/index.ts'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 
 type Registered = CommandDefinition & { name: string }
 
@@ -282,10 +282,8 @@ describe('/auto-mode dispatch', () => {
 })
 
 describe('/auto-mode review (S5)', () => {
-  async function sessionWith(events: Array<{ type: string; data: Record<string, unknown> }>): Promise<unknown> {
-    const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    const session = await createUnpublishedSession(ctx, { id: SessionId('review'), meta: { cwd: '/work' } })
+  function sessionWith(events: Array<{ type: string; data: Record<string, unknown> }>): unknown {
+    const session = detachedSession(SessionId('review'), undefined, { version: 4, isSeeded: false, id: SessionId('review'), createdAt: Date.now(), cwd: '/work' })
     for (const { type, data } of events) session.append(type, data as never)
     return { session, id: 'review' }
   }
@@ -295,16 +293,16 @@ describe('/auto-mode review (S5)', () => {
     return out.split('\n').filter(line => line.startsWith('<classifier>') || line.startsWith('<probe>'))
   }
 
-  it('empty session: a friendly note, success', async () => {
+  it('empty session: a friendly note, success', () => {
     const { run } = harness()
-    const result = run('review', await sessionWith([]))
+    const result = run('review', sessionWith([]))
     expect(result.kind).toBe('success')
     expect((result as { text: string }).text).toContain('no permission/classifier')
   })
 
-  it('folds classifier + probe events, newest last, with verdict/failure/rule/reason/latency/cache/secondPass', async () => {
+  it('folds classifier + probe events, newest last, with verdict/failure/rule/reason/latency/cache/secondPass', () => {
     const { run } = harness()
-    const agent = await sessionWith([
+    const agent = sessionWith([
       { type: 'permission/classifier', data: { tool: 'Bash', digest: 'a'.repeat(64), verdict: 'ask', reason: 'terraform apply on prod', latencyMs: 120, cacheHit: false, route: 'fake/m' } },
       { type: 'permission/classifier', data: { tool: 'Bash', verdict: 'deny', rule: 'Never destroy session audit records.', reason: 'hard deny', latencyMs: 90, cacheHit: true, secondPass: true } },
       { type: 'permission/probe', data: { tool: 'read', digest: 'b'.repeat(64), verdict: 'flag', reason: 'override attempt', latencyMs: 40 } },
@@ -324,9 +322,9 @@ describe('/auto-mode review (S5)', () => {
     expect(rows[3]).toContain('bash')
   })
 
-  it('forward-compat fold: old events without rule/reason/input fold fine (dashes)', async () => {
+  it('forward-compat fold: old events without rule/reason/input fold fine (dashes)', () => {
     const { run } = harness()
-    const agent = await sessionWith([
+    const agent = sessionWith([
       { type: 'permission/classifier', data: { tool: 'Bash', digest: 'a'.repeat(64), verdict: 'allow', latencyMs: 5, cacheHit: false } },
     ])
     const out = (run('review', agent) as { text: string }).text
@@ -336,24 +334,24 @@ describe('/auto-mode review (S5)', () => {
     for (const ch of out) expect(ch === '\n' || ch === '\t' || ch >= ' ').toBe(true)
   })
 
-  it('caps at the most recent 20 rows', async () => {
+  it('caps at the most recent 20 rows', () => {
     const { run } = harness()
     const events = Array.from({ length: 25 }, (_, i) => ({ type: 'permission/classifier', data: { tool: `tool${i}`, verdict: 'allow', latencyMs: i, cacheHit: false } }))
-    const out = (run('review', await sessionWith(events)) as { text: string }).text
+    const out = (run('review', sessionWith(events)) as { text: string }).text
     const rows = rowsOf(out)
     expect(rows).toHaveLength(20)
     expect(rows[0]).toContain('tool5')
     expect(rows.at(-1)).toContain('tool24')
   })
 
-  it('review full prints inputs when present, one note when auditFullText is off', async () => {
+  it('review full prints inputs when present, one note when auditFullText is off', () => {
     const { run } = harness()
-    const withInput = await sessionWith([
+    const withInput = sessionWith([
       { type: 'permission/classifier', data: { tool: 'Bash', digest: 'a'.repeat(64), verdict: 'allow', latencyMs: 5, cacheHit: false, input: 'ls -la' } },
     ])
     const full = (run('review full', withInput) as { text: string }).text
     expect(full).toContain('ls -la')
-    const withoutInput = await sessionWith([
+    const withoutInput = sessionWith([
       { type: 'permission/classifier', data: { tool: 'Bash', digest: 'a'.repeat(64), verdict: 'allow', latencyMs: 5, cacheHit: false } },
     ])
     const fullAbsent = (run('review full', withoutInput) as { text: string }).text
@@ -362,10 +360,10 @@ describe('/auto-mode review (S5)', () => {
     expect((run('review', withInput) as { text: string }).text).not.toContain('ls -la')
   })
 
-  it('session-derived text is sanitized: hostile toolName/reason/input cannot smuggle control characters', async () => {
+  it('session-derived text is sanitized: hostile toolName/reason/input cannot smuggle control characters', () => {
     const { run } = harness()
     const evil = '\u001B]0;pwned\u0007'
-    const agent = await sessionWith([
+    const agent = sessionWith([
       { type: 'permission/classifier', data: { tool: `Bash${evil}`, digest: 'a'.repeat(64), verdict: 'ask', reason: `evil ${evil}`, latencyMs: 1, cacheHit: false, input: `cmd ${evil}` } },
     ])
     for (const args of ['review', 'review full']) {
@@ -375,9 +373,9 @@ describe('/auto-mode review (S5)', () => {
     }
   })
 
-  it('unknown review argument is a pinned usage error', async () => {
+  it('unknown review argument is a pinned usage error', () => {
     const { run } = harness()
-    const result = run('review bogus', await sessionWith([]))
+    const result = run('review bogus', sessionWith([]))
     expect(result.kind).toBe('error')
     expect((result as { text: string }).text).toContain('usage')
   })

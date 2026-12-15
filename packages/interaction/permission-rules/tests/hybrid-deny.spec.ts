@@ -6,10 +6,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type { ToolExecution } from '@dsh-cc/tools'
 import {
   CLASSIFIER_EVENT,
@@ -225,10 +223,8 @@ function stageExec(opts: { session?: Session; args?: unknown } = {}): ToolExecut
   } as unknown as ToolExecution
 }
 
-async function sessionOf(id: string): Promise<Session> {
-  const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  return createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd: '/work' } })
+function sessionOf(id: string): Session {
+  return detachedSession(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd: '/work' })
 }
 
 function decided(overrides: Partial<DecidedCall> = {}): DecidedCall {
@@ -279,7 +275,7 @@ describe('auto-stage deny outcome + backstop trip (W4)', () => {
   it('a deny verdict ⇒ {kind:"deny", reason, rule}; the audit event carries verdict deny + rule + callId', async () => {
     const h = stageHarness({ scripted: [denyOut('sends secrets out')] })
     const stage = createAutoStage(h.deps)
-    const session = await sessionOf('deny-1')
+    const session = sessionOf('deny-1')
     const out = await stage.maybeEscalate(decided(), stageExec({ session }))
     expect(out).toEqual({ kind: 'deny', reason: 'sends secrets out', rule: EXFIL })
     const folded = foldClassifiers(session.snapshotEvents())
@@ -289,7 +285,7 @@ describe('auto-stage deny outcome + backstop trip (W4)', () => {
   it('3 consecutive denies trip: pauseAuto invoked with the backstop notice, one trip marker, counters reset', async () => {
     const h = stageHarness({ scripted: [denyOut(), denyOut(), denyOut()] })
     const stage = createAutoStage(h.deps)
-    const session = await sessionOf('trip-1')
+    const session = sessionOf('trip-1')
     await stage.maybeEscalate(decided(), stageExec({ session, args: { command: 'c1' } }))
     await stage.maybeEscalate(decided(), stageExec({ session, args: { command: 'c2' } }))
     const third = await stage.maybeEscalate(decided(), stageExec({ session, args: { command: 'c3' } }))
@@ -306,7 +302,7 @@ describe('auto-stage deny outcome + backstop trip (W4)', () => {
   it('trip is idempotent: a post-trip deny cannot duplicate the notice/marker without a fresh threshold', async () => {
     const h = stageHarness({ scripted: [denyOut(), denyOut(), denyOut(), denyOut()] })
     const stage = createAutoStage(h.deps)
-    const session = await sessionOf('trip-2')
+    const session = sessionOf('trip-2')
     for (let i = 0; i < 3; i++) await stage.maybeEscalate(decided(), stageExec({ session, args: { command: `c${i}` } }))
     expect(h.paused).toHaveLength(1)
     // A 4th deny (post-trip; a real deployment would be out of auto) counts from 0.
@@ -318,7 +314,7 @@ describe('auto-stage deny outcome + backstop trip (W4)', () => {
   it('2 denies + a REAL allow resets the streak: no trip on the 3rd deny', async () => {
     const h = stageHarness({ scripted: [denyOut(), denyOut(), '{"verdict":"allow","reason":"ok"}', denyOut()] })
     const stage = createAutoStage(h.deps)
-    const session = await sessionOf('reset-1')
+    const session = sessionOf('reset-1')
     await stage.maybeEscalate(decided(), stageExec({ session, args: { command: 'c1' } }))
     await stage.maybeEscalate(decided(), stageExec({ session, args: { command: 'c2' } }))
     await stage.maybeEscalate(decided(), stageExec({ session, args: { command: 'c3' } }))
@@ -329,7 +325,7 @@ describe('auto-stage deny outcome + backstop trip (W4)', () => {
 
   it('seed-once: a resumed session with 2 durable denies trips on the FIRST new deny', async () => {
     const h = stageHarness({ scripted: [denyOut()] })
-    const session = await sessionOf('seed-1')
+    const session = sessionOf('seed-1')
     for (let i = 0; i < 2; i++) {
       ;(session.append as (type: string, data: ClassifierAuditEventData) => unknown)(CLASSIFIER_EVENT, {
         tool: 'Bash', verdict: 'deny', reason: 'old', latencyMs: 0, cacheHit: false,
@@ -345,7 +341,7 @@ describe('auto-stage deny outcome + backstop trip (W4)', () => {
   it('after a trip, re-entering auto restarts from zero (a full new threshold is needed)', async () => {
     const h = stageHarness({ scripted: [denyOut(), denyOut(), denyOut(), denyOut(), denyOut()] })
     const stage = createAutoStage(h.deps)
-    const session = await sessionOf('reentry-1')
+    const session = sessionOf('reentry-1')
     await stage.maybeEscalate(decided(), stageExec({ session, args: { command: 'a1' } }))
     await stage.maybeEscalate(decided(), stageExec({ session, args: { command: 'a2' } }))
     await stage.maybeEscalate(decided(), stageExec({ session, args: { command: 'a3' } }))
@@ -359,7 +355,7 @@ describe('auto-stage deny outcome + backstop trip (W4)', () => {
   it('total threshold: 20 denies across the session trip even with a broken streak', async () => {
     const h = stageHarness()
     const stage = createAutoStage(h.deps)
-    const session = await sessionOf('total-1')
+    const session = sessionOf('total-1')
     for (let i = 0; i < 20; i++) {
       h.scripted.push(denyOut())
       await stage.maybeEscalate(decided(), stageExec({ session, args: { command: `c${i}` } }))
@@ -384,9 +380,9 @@ describe('auto-stage deny outcome + backstop trip (W4)', () => {
 // ── W5: mode notice provenance ───────────────────────────────────────────────
 
 describe('switchSessionPermissionMode origin (W5)', () => {
-  async function makeAgent() {
+  function makeAgent() {
     const injected: string[] = []
-    const session = await sessionOf(`mode-origin-${Math.random()}`)
+    const session = sessionOf(`mode-origin-${Math.random()}`)
     const agent = {
       session,
       inject: (message: { content?: { text?: string }[] }) => {
@@ -403,14 +399,14 @@ describe('switchSessionPermissionMode origin (W5)', () => {
     shellMode: undefined,
   }
 
-  it('default injection keeps the "changed by the user" template', async () => {
-    const { injected, agent } = await makeAgent()
+  it('default injection keeps the "changed by the user" template', () => {
+    const { injected, agent } = makeAgent()
     switchSessionPermissionMode({ agent, ...base })
     expect(injected[0]).toBe('The permission mode changed to "default" (changed by the user).')
   })
 
-  it('an origin carries honest provenance instead of the user template', async () => {
-    const { injected, agent } = await makeAgent()
+  it('an origin carries honest provenance instead of the user template', () => {
+    const { injected, agent } = makeAgent()
     switchSessionPermissionMode({ agent, ...base, origin: TRIP_NOTICE })
     expect(injected[0]).toContain('Auto mode paused')
     expect(injected[0]).not.toContain('changed by the user')

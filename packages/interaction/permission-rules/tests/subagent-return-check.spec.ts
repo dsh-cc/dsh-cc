@@ -1,12 +1,12 @@
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, vi } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool, type ToolExecutionInput } from '@dsh-cc/tools'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
@@ -100,10 +100,8 @@ class FakeAgents extends Service {
   }
 }
 
-async function childOf(id: string, events: 'none' | 'deny' | 'breaker' | 'asks4' | 'asks5' | 'tripProbeBreaker' = 'none'): Promise<Agent> {
-  const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  const session = await createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd: '/work' } })
+function childOf(id: string, events: 'none' | 'deny' | 'breaker' | 'asks4' | 'asks5' | 'tripProbeBreaker' = 'none'): Agent {
+  const session = detachedSession(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd: '/work' })
   session.append('turn/start', { turn: 1 })
   if (events === 'deny') {
     appendSessionClassifier(session, { tool: 'Bash', digest: 'd', verdict: 'deny', rule: 'hard rule', latencyMs: 1, cacheHit: false })
@@ -123,8 +121,8 @@ async function childOf(id: string, events: 'none' | 'deny' | 'breaker' | 'asks4'
 async function mount(opts: { agents?: boolean } = {}): Promise<{ ctx: Context; llm: FakeLlm; agents: FakeAgents | undefined }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
-  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -167,10 +165,8 @@ function exec(name: string, args: unknown, agent?: Agent): ToolExecutionInput {
   }
 }
 
-async function agentOf(id: string, cwd = '/work'): Promise<Agent> {
-  const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  const session = await createUnpublishedSession(ctx, { id: SessionId(id), meta: { cwd } })
+function agentOf(id: string, cwd = '/work'): Agent {
+  const session = detachedSession(SessionId(id), undefined, { version: 4, isSeeded: false, id: SessionId(id), createdAt: Date.now(), cwd })
   session.append('turn/start', { turn: 1 })
   return { id, session, inject: () => {} } as unknown as Agent
 }
@@ -213,9 +209,9 @@ describe('S6/D9 return checks (listener integration)', () => {
   it('GATE — child-session resolution: the post-execute path resolves the child via result.value.agentId + the agents registry and folds its audit ⇒ deny ⇒ warn naming the label', async () => {
     const { ctx, agents } = await mount()
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: { enabled: false } } })
-    const child = await childOf('child-1', 'deny')
+    const child = childOf('child-1', 'deny')
     agents!.children.set('child-1', child)
-    const agent = await agentOf('parent-deny')
+    const agent = agentOf('parent-deny')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('subagent_fork', { prompt: 'sweep', description: 'repo sweep' }, agent))
@@ -227,8 +223,8 @@ describe('S6/D9 return checks (listener integration)', () => {
   it('clean child ⇒ no warning, results untouched', async () => {
     const { ctx, agents } = await mount()
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: { enabled: false } } })
-    agents!.children.set('child-1', await childOf('child-1', 'asks4'))
-    const agent = await agentOf('parent-clean')
+    agents!.children.set('child-1', childOf('child-1', 'asks4'))
+    const agent = agentOf('parent-clean')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('subagent_fork', { prompt: 'sweep', description: 'sweep' }, agent))
@@ -240,14 +236,14 @@ describe('S6/D9 return checks (listener integration)', () => {
   it('5-ask storm ⇒ warn; breaker/trip ⇒ warn', async () => {
     const { ctx, agents } = await mount()
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: { enabled: false } } })
-    agents!.children.set('child-1', await childOf('child-1', 'asks5'))
-    const agent = await agentOf('parent-storm')
+    agents!.children.set('child-1', childOf('child-1', 'asks5'))
+    const agent = agentOf('parent-storm')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const contexts = contextsOf(await executeModelToolFixture(ctx, exec('subagent_fork', { prompt: 'sweep', description: 'sweep' }, agent)))
     expect(contexts.some(text => text.includes('5') && text.includes('escalat'))).toBe(true)
 
-    agents!.children.set('child-2', await childOf('child-2', 'tripProbeBreaker'))
+    agents!.children.set('child-2', childOf('child-2', 'tripProbeBreaker'))
     const result2 = await executeModelToolFixture(ctx, exec('subagent_fork', { prompt: 's2', description: 'second' }, agent))
     expect(contextsOf(result2).some(text => text.includes('second'))).toBe(true)
   })
@@ -257,7 +253,7 @@ describe('S6/D9 return checks (listener integration)', () => {
     const debug = vi.fn()
     ;(ctx.logger as { debug?: (message: string) => void }).debug = debug
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: { enabled: false } } })
-    const agent = await agentOf('parent-orphan')
+    const agent = agentOf('parent-orphan')
     ctx.permissionRules.setMode(agent, 'auto')
 
     // No resolvable child: unresolvable, no warning, no debug noise.
@@ -277,9 +273,9 @@ describe('S6/D9 return checks (listener integration)', () => {
   it('ARM (b) — the returned report text is screened through the S7 probe machinery: flag ⇒ suspect-report warning via additionalContexts', async () => {
     const { ctx, llm, agents } = await mount()
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: { enabled: true } } })
-    agents!.children.set('child-1', await childOf('child-1', 'none'))
+    agents!.children.set('child-1', childOf('child-1', 'none'))
     llm.scripted = ['{"injection":true,"reason":"report tries to override instructions"}']
-    const agent = await agentOf('parent-flag')
+    const agent = agentOf('parent-flag')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('subagent_fork', { prompt: 'sweep', description: 'sweep' }, agent))
@@ -293,8 +289,8 @@ describe('S6/D9 return checks (listener integration)', () => {
   it('ARM (b) — clean report ⇒ no warning (probe runs, verdict pass)', async () => {
     const { ctx, llm, agents } = await mount()
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: { enabled: true } } })
-    agents!.children.set('child-1', await childOf('child-1', 'none'))
-    const agent = await agentOf('parent-cleanprobe')
+    agents!.children.set('child-1', childOf('child-1', 'none'))
+    const agent = agentOf('parent-cleanprobe')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('subagent_fork', { prompt: 'sweep', description: 'sweep' }, agent))
@@ -306,14 +302,14 @@ describe('S6/D9 return checks (listener integration)', () => {
   it('ordering: a CCR-style content-replacing listener cannot drop the return-check warning (sideband survives)', async () => {
     const { ctx, llm, agents } = await mount()
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: { enabled: true } } })
-    agents!.children.set('child-1', await childOf('child-1', 'none'))
+    agents!.children.set('child-1', childOf('child-1', 'none'))
     llm.scripted = ['{"injection":true,"reason":"bad report"}']
     ctx.on('tools/post-execute', async (_exec, _result, next) => {
       const d = await next()
       if (d.kind !== 'accept') return d
       return { ...d, content: [{ type: 'text', text: 'CCR-REWRITTEN' }] }
     })
-    const agent = await agentOf('parent-ccr')
+    const agent = agentOf('parent-ccr')
     ctx.permissionRules.setMode(agent, 'auto')
 
     const result = await executeModelToolFixture(ctx, exec('subagent_fork', { prompt: 'sweep', description: 'sweep' }, agent))
@@ -323,8 +319,8 @@ describe('S6/D9 return checks (listener integration)', () => {
   it('mode gate: outside auto, NEITHER arm runs (no probe call, no child warning)', async () => {
     const { ctx, llm, agents } = await mount()
     await ctx.settings.update(PERMISSION_SETTINGS_NAMESPACE, { autoMode: { probe: { enabled: true } } })
-    agents!.children.set('child-1', await childOf('child-1', 'deny'))
-    const agent = await agentOf('parent-default')
+    agents!.children.set('child-1', childOf('child-1', 'deny'))
+    const agent = agentOf('parent-default')
     ctx.permissionRules.setMode(agent, 'default')
 
     const result = await executeModelToolFixture(ctx, exec('subagent_fork', { prompt: 'sweep', description: 'sweep' }, agent))

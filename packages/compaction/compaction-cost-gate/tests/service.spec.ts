@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context, Service } from '@deepseek-ai/cordis'
 import {
   CompactionEngine,
@@ -23,7 +22,8 @@ import {
 } from '@deepseek-ai/dsh-compaction'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import { setCompactHint, takeCompactHint } from '@dsh-cc/compaction-basic'
 import CompactionCostGate from '../src/index.ts'
 import { CostGateLedger, projectKeyOf } from '../src/ledger.ts'
@@ -83,11 +83,9 @@ class StubCompactionEngine extends CompactionEngine {
 }
 
 /** An idle agent double with its own session and an inject sink. */
-async function stubAgent(id: string, injections: UserMessage[] = []): Promise<ManualCompactAgentContext & { inject(m: UserMessage): void }> {
-  const sctx = new Context()
-  await sctx.plugin(MemorySessionDataService)
+function stubAgent(id: string, injections: UserMessage[] = []): ManualCompactAgentContext & { inject(m: UserMessage): void } {
   return {
-    session: await createUnpublishedSession(sctx, { id: SessionId(id) }),
+    session: detachedSession(SessionId(id)),
     options: { provider: 'mock', model: 'mock-model' },
     inject: (message: UserMessage) => {
       injections.push(message)
@@ -111,13 +109,13 @@ interface Harness {
   root: ReturnType<typeof stubAgent>
 }
 
-async function harness(opts: HarnessOptions = {}): Promise<Harness> {
+function harness(opts: HarnessOptions = {}): Harness {
   const home = mkdtempSync(join(tmpdir(), 'ccg-home-'))
   const ctx = new Context()
   void new StubTokenMeter(ctx)
   const compact = (opts.withCompaction ?? true) ? new StubCompactionEngine(ctx) : undefined
   const injections: UserMessage[] = []
-  const root = await stubAgent('root-session', injections)
+  const root = stubAgent('root-session', injections)
   const ledger = new CostGateLedger(join(home, 'compaction-cost-gate'))
   // A non-trivial current surface: 4 user messages × 10 tokens = 40 tokens.
   for (let i = 0; i < 4; i += 1) {
@@ -178,7 +176,7 @@ async function ledgerRows(h: Harness): Promise<Record<string, unknown>[]> {
 
 describe('CompactionCostGate service', () => {
   it('dry-run never calls compactNow but still ledgers the gate decision', async () => {
-    const h = await harness({ settings: { mode: 'dry-run' }, withCompaction: true })
+    const h = harness({ settings: { mode: 'dry-run' }, withCompaction: true })
     stream(h)
     todos(h, [['step', 'completed'], ['next', 'pending']])
     await h.svc.evaluateIdle(h.root)
@@ -189,7 +187,7 @@ describe('CompactionCostGate service', () => {
   })
 
   it('pass path: sets the hint BEFORE the call, fresh signal, and clears it afterwards', async () => {
-    const h = await harness()
+    const h = harness()
     stream(h)
     todos(h, [['step-a', 'completed'], ['step-b', 'pending']])
     await h.svc.evaluateIdle(h.root)
@@ -203,7 +201,7 @@ describe('CompactionCostGate service', () => {
 
   it('cooldown blocks an immediate second completion', async () => {
     let t = 1_000
-    const h = await harness({ now: () => t })
+    const h = harness({ now: () => t })
     stream(h)
     todos(h, [['step-a', 'completed'], ['step-b', 'pending']])
     await h.svc.evaluateIdle(h.root)
@@ -217,7 +215,7 @@ describe('CompactionCostGate service', () => {
   })
 
   it('pendingSteps === 0 never fires', async () => {
-    const h = await harness()
+    const h = harness()
     stream(h)
     todos(h, [['only-step', 'completed']])
     await h.svc.evaluateIdle(h.root)
@@ -227,7 +225,7 @@ describe('CompactionCostGate service', () => {
   })
 
   it('boundary lifecycle: idle evaluation without a completion does nothing; arming requires a new completion', async () => {
-    const h = await harness()
+    const h = harness()
     stream(h)
     todos(h, [['a', 'pending'], ['b', 'pending']])
     await h.svc.evaluateIdle(h.root)
@@ -242,9 +240,9 @@ describe('CompactionCostGate service', () => {
   })
 
   it('subagent sessions never arm the root gate nor trigger action', async () => {
-    const h = await harness()
+    const h = harness()
     stream(h, 'root-session')
-    const sub = await stubAgent('sub-session')
+    const sub = stubAgent('sub-session')
     todos(h, [['sub-step', 'completed'], ['root-step', 'pending']], sub)
     await h.svc.evaluateIdle(sub)
     await h.svc.evaluateIdle(h.root)
@@ -258,7 +256,7 @@ describe('CompactionCostGate service', () => {
   })
 
   it('shadow-aware summation: a compacted session does not double-count shadowed spans', async () => {
-    const h = await harness()
+    const h = harness()
     stream(h)
     const s = h.root.session
     const first = s.append('user/message', createUserMessage({
@@ -290,7 +288,7 @@ describe('CompactionCostGate service', () => {
   })
 
   it('breaker matrix: busy/cancelled never count; changed does; the fuse pauses with one notice; success resets', async () => {
-    const h = await harness()
+    const h = harness()
     stream(h)
 
     // busy: expected class — ledgered as a skip, no failure counted.
@@ -325,7 +323,7 @@ describe('CompactionCostGate service', () => {
   })
 
   it('a success resets the failure counter', async () => {
-    const h = await harness()
+    const h = harness()
     stream(h)
     h.compact!.failure = new ManualCompactionError('changed', 'changed')
     todos(h, [['a', 'completed'], ['b', 'pending']])
@@ -339,7 +337,7 @@ describe('CompactionCostGate service', () => {
   })
 
   it('absent compaction inactivates with one ledger row and a log line', async () => {
-    const h = await harness({ withCompaction: false })
+    const h = harness({ withCompaction: false })
     stream(h)
     todos(h, [['a', 'completed'], ['b', 'pending']])
     await h.svc.evaluateIdle(h.root)
@@ -348,7 +346,7 @@ describe('CompactionCostGate service', () => {
   })
 
   it('enabled: false ships dark — no ledger, no calls', async () => {
-    const h = await harness({ settings: { enabled: false } })
+    const h = harness({ settings: { enabled: false } })
     stream(h)
     todos(h, [['a', 'completed'], ['b', 'pending']])
     await h.svc.evaluateIdle(h.root)
@@ -359,7 +357,7 @@ describe('CompactionCostGate service', () => {
 
   it('window-pressure bypass skips the margin comparison (cooldown still applies)', async () => {
     let t = 1_000
-    const h = await harness({ settings: { windowPressureTokens: 100 }, now: () => t })
+    const h = harness({ settings: { windowPressureTokens: 100 }, now: () => t })
     stream(h)
     todos(h, [['a', 'completed'], ['b', 'pending']])
     await h.svc.evaluateIdle(h.root)
@@ -372,14 +370,14 @@ describe('CompactionCostGate service', () => {
   })
 
   it('agent/status idle events drive evaluation for the latched root only', async () => {
-    const h = await harness()
+    const h = harness()
     stream(h)
     todos(h, [['a', 'completed'], ['b', 'pending']])
     h.ctx.emit(h.ctx, 'agent/status', { agent: h.root, status: 'idle' })
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(h.compact!.calls).toHaveLength(1)
     // A subagent idle event never triggers.
-    const sub = await stubAgent('sub-session')
+    const sub = stubAgent('sub-session')
     h.ctx.emit(h.ctx, 'agent/status', { agent: sub, status: 'idle' })
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(h.compact!.calls).toHaveLength(1)

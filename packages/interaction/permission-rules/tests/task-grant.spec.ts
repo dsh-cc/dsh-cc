@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context } from '@deepseek-ai/cordis'
-import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { KNOWN_SESSION_EVENT_TYPES, SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { KNOWN_SESSION_EVENT_TYPES, Session, SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolExecution } from '@dsh-cc/tools'
 import { TaskGrants } from '../src/task-grant-service.ts'
@@ -20,10 +18,8 @@ import {
   type TaskGrant,
 } from '../src/task-grant.ts'
 
-async function session(id = `grant-${Math.random()}`): Promise<Session> {
-  const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  return createUnpublishedSession(ctx, { id: SessionId(id) })
+function session(id = `grant-${Math.random()}`): Session {
+  return detachedSession(SessionId(id))
 }
 
 /** A validated capability face with overridable fields. */
@@ -105,8 +101,8 @@ describe('task grant object + validator (§3.2)', () => {
 })
 
 describe('task grant storage + lifecycle (§3.2/§3.3)', () => {
-  it('folds created grants and drops exactly the revoked grantId (never a wipe-all)', async () => {
-    const sess = await session()
+  it('folds created grants and drops exactly the revoked grantId (never a wipe-all)', () => {
+    const sess = session()
     const first = grant()
     const second = grant()
     appendTaskGrantEvent(sess, { grant: first, timestamp: Date.now() })
@@ -115,8 +111,8 @@ describe('task grant storage + lifecycle (§3.2/§3.3)', () => {
     expect(foldTaskGrants(sess.snapshotEvents()).map(entry => entry.grantId)).toEqual([second.grantId])
   })
 
-  it('the store seeds once from the session log (resume folding) and is session-scoped', async () => {
-    const sess = await session()
+  it('the store seeds once from the session log (resume folding) and is session-scoped', () => {
+    const sess = session()
     const built = grant()
     appendTaskGrantEvent(sess, { grant: built, timestamp: Date.now() })
     const store = new TaskGrantStore()
@@ -127,8 +123,8 @@ describe('task grant storage + lifecycle (§3.2/§3.3)', () => {
     expect(store.of('another-session', () => [])).toHaveLength(0)
   })
 
-  it('add/remove maintain the live set and report whether a revoke hit', async () => {
-    const sess = await session()
+  it('add/remove maintain the live set and report whether a revoke hit', () => {
+    const sess = session()
     const built = grant()
     const store = new TaskGrantStore()
     const id = String(sess.id)
@@ -139,8 +135,8 @@ describe('task grant storage + lifecycle (§3.2/§3.3)', () => {
     expect(store.anyActive(id)).toBe(false)
   })
 
-  it('a cleared record never resurrects grants folded before it (replay idempotence)', async () => {
-    const sess = await session()
+  it('a cleared record never resurrects grants folded before it (replay idempotence)', () => {
+    const sess = session()
     const built = grant()
     appendTaskGrantEvent(sess, { grant: built, timestamp: 1 })
     appendTaskGrantEvent(sess, { cleared: built.grantId, reason: 'manual', timestamp: 2 })
@@ -154,13 +150,13 @@ describe('task grant storage + lifecycle (§3.2/§3.3)', () => {
    * returns a canonicalized path while the session header carries the raw
    * spelling (macOS `/var` vs `/private/var`).
    */
-  it('a resumed grant matches a canonicalized workspace over a raw header spelling', async () => {
+  it('a resumed grant matches a canonicalized workspace over a raw header spelling', () => {
     const dir = mkdtempSync(join(tmpdir(), 'grant-resume-'))
     try {
       const canonical = realpathSync(dir)
-      const dataCtx = new Context()
-      await dataCtx.plugin(MemorySessionDataService)
-      const sess = await createUnpublishedSession(dataCtx, { id: SessionId('grant-resume'), meta: { cwd: dir } })
+      const sess = detachedSession(SessionId('grant-resume'), undefined, {
+        version: 4, isSeeded: false, id: SessionId('grant-resume'), cwd: dir, createdAt: Date.now(),
+      })
       const persisted = grant({ root: canonical })
       appendTaskGrantEvent(sess, { grant: persisted, timestamp: Date.now() })
       // A fresh instance: nothing carried in memory, the log is the only source.
