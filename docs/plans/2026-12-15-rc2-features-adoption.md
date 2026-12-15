@@ -1,7 +1,10 @@
 # Adopting deepseek-harness 0.3.0-rc.2 optional features into dsh-cc
 
 - **Date**: 2026-12-15
-- **Status**: REV 9 — round-6 fold: critic P1 (sweep exemption must be a KNOWN
+- **Status**: REV 10 — round-6 codex fold: staging-name unification (6a), the two
+  dangling references (`§6e` → §4.2 step 6d; the PR-body template is now written
+  out), and the fault hook must bypass in-process rollback to reproduce a kill.
+  REV 9 was — round-6 fold: critic P1 (sweep exemption must be a KNOWN
   prefix set, never a parse of a hyphen-laden name) + staging-name unification +
   a pinned deterministic fault-injection mechanism for test (r). REV 8 was — round-5 fold: critic and codex independently caught the same
   P1 (publish minted `.trash-<name>-<ts>` while recovery/sweep matched
@@ -395,7 +398,7 @@ standalone and wired into sync. Contract:
       over the key's entries and take ONLY the winning entry. Non-winning
       entries are never refreshed and never mutated (they are reported
       `skipped <name> (not the active installation)`), which is also what keeps
-      discovery selection stable (§6e).
+      discovery selection stable (§4.2 step 6d).
    b. **Parent containment, with a defined ENOENT outcome** — compute
       `parent = dirname(winning installPath)` and canonicalize it with
       `fs.realpathSync(parent)`, requiring
@@ -585,8 +588,11 @@ with `packages/plugin/x/.claude-plugin/plugin.json`, a fake home with
   drive the ACTUAL publish path with ONE deterministic mechanism — an
   env-var-gated fault hook in the script, `DSH_CC_PLUGIN_CACHE_FAULT=after-first-rename`,
   which throws immediately after the publish's first rename returns and before
-  the second (a kill-the-child variant is rejected: it can fire before the first
-  rename completes and then pass vacuously). The test asserts the INTERMEDIATE
+  the second. The hook must simulate a KILL, not an ordinary error: it bypasses
+  the in-process rollback (which only runs for a caught failure of the second
+  rename), leaving the intermediate state exactly as a crash would. A
+  kill-the-child variant is rejected as the primary mechanism — it can fire
+  before the first rename completes and then pass vacuously. The test asserts the INTERMEDIATE
   state first (installPath absent AND a leaf-bearing `.trash-<name>-<leaf>-<pid>-<ts>`
   exists), then runs the script again and asserts `recovered x` plus discovery
   resolving the restored path. A hand-seeded `installPath`-absent fixture
@@ -634,7 +640,21 @@ installs.
 3. Docs (W-A file 3, W-B file 5) land with their workstreams, not after.
 
 Branch: `feat/rc2-features-adoption` off `c05b02d7`. One PR per workstream
-(W-B then W-A), each with the §"Branch discipline" body shape.
+(W-B then W-A). PR body, under 40 lines, exactly these sections with empty ones
+dropped:
+
+```
+## Why
+## What changed
+## Scope
+## Tradeoffs
+## Blast Radius
+## Verification
+```
+
+Title format: `type(scope): subject` (e.g. `feat(plugin-cache): refresh repo-sourced plugins on dev sync`).
+Evidence logs and long tables go into PR comments or linked files, not the body.
+No absolute local paths in shipped text; no signing footers.
 
 ## 6. What an implementer must NOT do
 
