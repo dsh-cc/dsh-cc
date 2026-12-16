@@ -232,6 +232,12 @@ importers:
       '@dsh-cc/tools':
         specifier: workspace:^
         version: link:../../core/tools
+      '@dsh-cc/web-search-tavily':
+        specifier: workspace:^
+        version: link:../../compat/web-search-tavily
+      '@dsh-cc/web-settings-bridge':
+        specifier: workspace:^
+        version: link:../../compat/web-settings-bridge
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
@@ -819,6 +825,37 @@ importers:
       '@dsh-cc/model-aliases':
         specifier: workspace:^
         version: link:../cc-model-aliases
+
+  packages/compat/web-search-tavily:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: link:../../../../deepseek-harness/vendor/cordis
+        version: link:../../../../deepseek-harness/vendor/cordis
+      '@deepseek-ai/dsh-web':
+        specifier: link:../../../../deepseek-harness/packages/web/web
+        version: link:../../../../deepseek-harness/packages/web/web
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../../deepseek-harness/vendor/schemastery
+        version: link:../../../../deepseek-harness/vendor/schemastery
+
+  packages/compat/web-settings-bridge:
+    dependencies:
+      '@dsh-cc/settings':
+        specifier: workspace:^
+        version: link:../../settings/settings
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: link:../../../../deepseek-harness/vendor/cordis
+        version: link:../../../../deepseek-harness/vendor/cordis
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: link:../../../../deepseek-harness/vendor/include
+        version: link:../../../../deepseek-harness/vendor/include
+      '@deepseek-ai/dsh-home-paths':
+        specifier: link:../../../../deepseek-harness/packages/util/home-paths
+        version: link:../../../../deepseek-harness/packages/util/home-paths
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../../deepseek-harness/vendor/schemastery
+        version: link:../../../../deepseek-harness/vendor/schemastery
 
   packages/context/context-crusher:
     dependencies:

@@ -47,12 +47,17 @@
       "path": "./packages/compat/session-title-provider"
     },
     {
+      "path": "./packages/compat/web-settings-bridge"
+    },
+    {
+      "path": "./packages/compat/web-search-tavily"
+    },
+    {
       "path": "./packages/context/context-crusher"
     },
     {
       "path": "./packages/context/input-budget"
     },
-
     {
       "path": "./packages/memory/memory"
     },
@@ -83,7 +88,6 @@
     {
       "path": "./packages/core/tool-notebook-edit"
     },
-
     {
       "path": "./packages/subagent/coordinator"
     },
