@@ -93,7 +93,6 @@
       - web_fetch
       - web_search
       - workflow
-      - working_directory
       - write
       - <unlisted-tools>
 # CC host-plane session-title overlay: disable the stock session-title-llm row
