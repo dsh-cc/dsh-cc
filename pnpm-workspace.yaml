@@ -25,6 +25,13 @@ allowBuilds:
   # installs pass the supply-chain policy instead of erroring.
   '@google/genai': false
   protobufjs: false
+  # Native addon pulled in by @deepseek-ai/dsh-session-persistence-sqlite (the
+  # opt-in session store, docs/plans/2026-12-15-rc2-features-adoption.md §3).
+  # Allowed, not denied: the upstream harness allows it for the same reason
+  # (durable writes call MoveFileExW with write-through publication on Windows)
+  # and pins the same 3.1.1 for it. Declared so frozen CI installs pass the
+  # supply-chain policy instead of erroring on ERR_PNPM_IGNORED_BUILDS.
+  koffi: true
 
 minimumReleaseAgeExclude:
   - '@deepseek-ai/dsh-timeout@0.2.2-rc.5'
