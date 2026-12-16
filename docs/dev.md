@@ -203,8 +203,8 @@ alpha bump cannot drag the stable release line with it.
 
 | Line | Branch | Harness pin today | npm dist-tag |
 | --- | --- | --- | --- |
-| latest | `main` | `9c2670d3bc` (0.2.2-rc.5) | `latest` |
-| next | `next` | `bb6cdc3826` (0.3.0-rc.1) | `next` |
+| latest | `main` | `3c8592f541` (0.3.0-rc.2) | `latest` |
+| next | `next` | `3c8592f541` (0.3.0-rc.2) | `next` |
 | alpha | `alpha` | `741a7ae1a5` (0.3.0-alpha.1) | `alpha` |
 
 The dist-tag column is the **publishing** target, not a claim that the branch
@@ -212,12 +212,13 @@ and the dist-tag share a name: `rc` releases publish to `next` but are cut on
 `main` (the daily ladder runs there). `scripts/release-channel.mjs` owns the
 mapping and `check:release-channel` gates it.
 
-`next` currently sits at parity with `main`: the harness `next` channel is
-still on the 0.2.2 line, so the branch is a tracking pointer that diverges
-when a `0.2.3-rc.1` tag appears. Note the same fact from the other side —
-harness 0.2.2 has not cut a stable tag, so the `latest` line is itself built
-on a release candidate today: the table's three clean channels are the target
-shape, not a description of the current pin values.
+`main` and `next` carry the same pin today (0.3.0-rc.2): the harness `next`
+channel moved to the 0.3.0 line and `main` followed it onto that release
+candidate, so this branch no longer diverges from `main`. Note the same fact
+from the other side — harness 0.2.2 never cut a stable tag, so pinning the rc
+is how the `latest` line tracks the newest publishable harness: the table's
+three clean channels are the target shape, not a description of the current
+pin values.
 
 Rules:
 
@@ -239,19 +240,18 @@ Rules:
   Lean toolchain cache is keyed on `lean-toolchain.json`, not on this pin, so
   it survives a pin move; only the pnpm-store key forks, and that entry has a
   `restore-keys` fallback).
-  **Each new line also needs its `on:` extended**: both workflows gate
-  `branches: [main, alpha]` today (`presubmit.yml` additionally keeps
-  `'split/vwa-*'` for stacked VWA PRs), so an `alpha`-based pull request runs
-  the full suite, the Lean/TLA+ acceptance and a harness checkout at alpha's
-  own pin. `next` is still uncovered — extend both `on:` lists there before
-  its first channel-branch PR; until then `next` is a pin holder, not a gated
-  line.
+  **Each new line also needs its `on:` extended**: each branch's
+  `presubmit.yml` and `formal-design.yml` gate `[main, <its channel>]` on that
+  branch (`presubmit.yml` additionally keeps `'split/vwa-*'` for stacked VWA
+  PRs), so an `alpha`-based pull request runs the full suite, the Lean/TLA+
+  acceptance and a harness checkout at alpha's own pin. `main` and `next` gate
+  themselves the same way.
 - **Merge `main` down weekly at minimum**, or immediately after every
   harness channel release. The longer the gap, the more expensive the
   adaptation PR.
 - **Local work on a channel uses a pair worktree** (previous section) at that
   channel's ref: `scripts/mk-harness-pair.sh create pair-alpha --ref
-  0.2.3-alpha.3`. The shared sibling clone stays on the `main` line so
+  0.3.0-alpha.1`. The shared sibling clone stays on the `main` line so
   ordinary worktrees keep building against it.
 
 Publishing from a channel **is** wired (2026-12-15): `publish.yml` derives the
