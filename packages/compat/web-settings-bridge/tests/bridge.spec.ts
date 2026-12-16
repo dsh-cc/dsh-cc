@@ -387,6 +387,31 @@ describe('rejection classifier', () => {
     } finally { space.cleanup() }
   })
 
+  it('retries on its own timer, so a single lost race is not lost for good', async () => {
+    // One settings edit is the last event of that edit: without a self-retry, a write that lost the
+    // editor's race would wait forever for a trigger that never comes.
+    let fail = true
+    const space = scratch()
+    try {
+      const editor = editorDouble(entry())
+      const original = editor.edit
+      editor.edit = async (target, change) => {
+        if (fail) {
+          fail = false
+          throw new Error('Configuration changed during the edit; reload and try again')
+        }
+        return original(target, change)
+      }
+      const { subject } = construct(editor, space)
+      writeFileSync(space.settings, '{"web":{"searchProvider":"tavily"}}')
+      await subject.enqueue('single')
+      expect(editor.calls).toEqual([])
+      // No second trigger: only the bridge's own retry timer can complete this.
+      await vi.waitFor(() => { expect(editor.calls).toHaveLength(1) }, { timeout: 2_000 })
+      expect(subject.isInert).toBe(false)
+    } finally { space.cleanup() }
+  })
+
   it('goes inert on the third identical rejection and logs one line for the class', async () => {
     const space = scratch()
     try {

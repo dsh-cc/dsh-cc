@@ -133,6 +133,7 @@ export class WebSettingsBridge {
   private backoff = BACKOFF_INITIAL_MS
   private rejectionKey: string | undefined
   private rejectionCount = 0
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
   private readonly logged = new Set<string>()
   private readonly settingsPath: string
   private readonly homePatch: string
@@ -258,6 +259,10 @@ export class WebSettingsBridge {
       clearTimeout(this.timer)
       this.timer = undefined
     }
+    if (this.retryTimer !== undefined) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = undefined
+    }
     this.watcher?.close()
     this.watcher = undefined
   }
@@ -363,7 +368,27 @@ export class WebSettingsBridge {
       // escalation adds the verdict without repeating it.
       this.goInert(`${reason}: ${WEB_ENTRY_ID}.${SEARCH_PROVIDER_KEY} was rejected ${this.rejectionCount} times,`
         + ' so this composition owns that config')
+      return
     }
+    // Retry on our own timer, not only on the next external trigger. One settings edit is the last
+    // event of that edit, so a write that lost a race would otherwise be lost silently — and the
+    // warning above is invisible in the TUI. The delay grows with the attempt and the budget is
+    // fixed, so this terminates.
+    this.scheduleRetry(reason)
+  }
+
+  /**
+   * Re-run one reconcile shortly, so a write that lost a race converges without
+   * waiting for an event that may never come.
+   * @param reason - carried into the retry so its diagnostics name the trigger chain.
+   */
+  private scheduleRetry(reason: string): void {
+    if (this.closed || this.inert || this.retryTimer !== undefined) return
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined
+      void this.enqueue(`${reason}-retry`)
+    }, BACKOFF_INITIAL_MS * this.rejectionCount)
+    this.retryTimer.unref?.()
   }
 
   /** Stop editing for the rest of the session, keeping the triggers armed. */

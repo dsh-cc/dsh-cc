@@ -76,9 +76,11 @@ A rejected write is classified structurally, never by matching an error message:
   session and says so. Remove the home override and restart to resume.
 - Anything else (the editor's own "configuration changed during the edit" race, a lock timeout, the
   `overridden` rejection a re-declared row produces) stays armed and retries, counting consecutive
-  rejections of the same unanswered change. On the third it stops, leaving one log line per distinct
-  failure. A real race converges on a later trigger; a structural conflict spends three attempts and
-  then goes quiet.
+  rejections of the same unanswered change. The bridge retries on its own timer, not only on the next
+  event: one settings edit is the last event of that edit, so a write that lost a race would otherwise
+  wait for a trigger that never comes — and the warning that reported it is invisible in the TUI. On
+  the third rejection it stops, leaving one log line per distinct failure. A real race converges on
+  the retry; a structural conflict spends three attempts and then goes quiet.
 
 ## Configuration
 
