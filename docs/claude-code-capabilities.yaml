@@ -4080,6 +4080,35 @@ capabilities:
         repo dev sessions arming is refused (launcher under the workspace) and
         the lane degrades to the normal approval-requiring path.
 
+  plugins.dsh-cc-mode:
+    title: dsh-cc-mode operating-mode plugin
+    category: plugins
+    plane: host
+    upstream:
+      summary: >-
+        Claude Code has no persistent operating-mode entry of this shape; the
+        closest upstream analog is a user-invoked skill. dsh-cc-mode packages
+        the repo's own working discipline (plan-first, three-seat review,
+        evidence rules, playbook routing, a plain-spawn worker contract) behind
+        the /dsh-cc-mode user token.
+      refs: []
+    dimensions:
+      recognized: true
+      mounted: true
+      behavioral: full
+      ux: partial
+    evidence:
+      - { type: source, path: packages/plugin/dsh-cc-mode/skills/dsh-cc-mode/SKILL.md, anchor: "Three-seat review" }
+      - { type: test, path: packages/plugin/dsh-cc-mode/tests/package-shape.spec.ts }
+    deviation:
+      kind: divergent
+      summary: >-
+        Deliberate dsh-cc-native design: no persistent mode flag exists, so
+        the mode rides the skill-invocation message and its survival across
+        context compaction is unspecified (the user re-establishes it by
+        typing /dsh-cc-mode); long-run persistence rides the goal system.
+        No Claude Code analog ships this combination.
+
   plugins.foreign-rules:
     title: Foreign rules import (cline/windsurf/copilot)
     category: plugins

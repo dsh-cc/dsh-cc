@@ -1,6 +1,6 @@
 ---
 name: language-editing
-description: Improve the clarity, concision, and style of an existing Markdown article in Chinese or English with local edits that keep numbers, quotations, terms, conditions, and claim strength. Use for copy editing or a polish pass; Chinese triggers include 润色、语言修改. Use article-writing for a substantial rewrite, and article-review for a critique with no edits. Do not use for translation or new research.
+description: Improve the clarity, concision, and style of an existing Markdown article or a short research inquiry in Chinese or English with local edits that keep numbers, quotations, terms, conditions, and claim strength. Use for copy editing or a polish pass on a document or a research email; Chinese triggers include 润色、语言修改. Use article-writing for a substantial rewrite, and article-review for a critique with no edits. Do not use for translation or new research.
 ---
 
 # Language editing
@@ -35,7 +35,7 @@ Apply these defaults:
 | plan | none; `record` rejects plan and research artifacts |
 | allowBodyChanges | true, but only through applied proposals |
 | repairRounds | 0 |
-| profile | the closest profile of `technical`, `research`, `opinion`, `technical-ste`, `technical-essay`, `academic`, `natural-prose`, `engineering-strategy`, or ask; use `styleOverrides` for explicit user rules |
+| profile | the closest profile of `technical`, `research`, `opinion`, `technical-ste`, `technical-essay`, `academic`, `natural-prose`, `engineering-strategy`, `research-email`, or ask; use `styleOverrides` for explicit user rules |
 
 Run `init` with a fresh UUID v4 `runId`, the existing body path, and the default
 companion directory.
@@ -70,7 +70,9 @@ evidence, or strengthen the thesis. A request for that belongs to
 
 Apply the smallest useful change. Do not rewrite a paragraph to fix one clause,
 and do not impose a literary voice. A profile rule is advisory unless it is
-marked otherwise, and an explicit user rule wins.
+marked otherwise, and an explicit user rule wins. Under `research-email`, the
+six `required` rules are the floor: their violations are not overwritten as
+stylistic preferences.
 
 ## 4. Check the meaning
 

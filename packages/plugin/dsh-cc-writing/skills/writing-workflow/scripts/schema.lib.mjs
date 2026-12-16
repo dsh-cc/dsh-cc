@@ -147,6 +147,7 @@ export const PROFILES = [
   'academic',
   'natural-prose',
   'engineering-strategy',
+  'research-email',
 ]
 export const EVIDENCE_MODES = ['ordinary', 'vwa']
 export const PHASES = [
