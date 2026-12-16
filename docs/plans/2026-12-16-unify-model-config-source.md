@@ -1,11 +1,15 @@
 # Unify model configuration on the profile patch entry config
 
-Status: GO — three-seat blind review passed at r9 (2026-12-16: critic GO,
-codex GO, grok GO; no open P0/P1). Post-GO P2 notes for the implementation
-phase: (1) enumerate the complementary pair shapes in the verification pin;
-(2) state the matching-key conservative-skip recovery (a panel write, not
-re-migration) in the rule's neighborhood; (3) route the rollback procedure
-to the phase-1 release notes. Full review ledger below.
+Status: IMPLEMENTED — three-seat GO at r9; implementation landed on
+`unify-model-config-source` (2026-12-16). Phase-0 pin results (against the
+real vendored ConfigEditor, tests/entry-config.spec.ts): edit/editRow
+persists the override wholesale with native row deletion on
+next-equals-inherited; merge depth is whole-config record shadow (the
+preservation splice is the required branch); the default-model plugin's
+schema requires the full pair, so incomplete pairs and pair-less efforts
+drop loudly instead of silently. Post-GO P2 folds landed with the
+implementation (pair totality pins; the rollback procedure lives in
+Risks). Full review ledger below.
 Date: 2026-12-16
 Branch: `unify-model-config-source`
 
