@@ -27,6 +27,7 @@
     "check:readme": "node scripts/check-readme.mjs && node scripts/marketplace.test.mjs",
     "check:size": "node scripts/check-file-size.mjs",
     "check:size:ratchet": "node scripts/check-file-size.mjs --ratchet",
+    "check:skill-frontmatter": "node scripts/check-skill-frontmatter.mjs && node scripts/check-skill-frontmatter.test.mjs",
     "check:spec-deps": "node scripts/check-spec-deps.mjs",
     "check:subagent-paste": "node scripts/check-subagent-paste.test.mjs",
     "check:token-efficiency": "pnpm exec tsx packages/test-support/token-efficiency/src/bin.ts check",
