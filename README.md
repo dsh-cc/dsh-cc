@@ -74,7 +74,7 @@ Each release has one dsh version for CI verification. The launcher also uses tha
 
 | dsh-cc release | Verified dsh |
 | --- | --- |
-| `main` (unreleased, after v0.9.7-rc.2) | 0.3.0-rc.2 |
+| v0.9.7 | 0.3.0-rc.2 |
 | v0.9.6-rc.3 – v0.9.7-rc.2 | 0.2.2-rc.5 |
 | v0.9.4 – v0.9.6-rc.2 | 0.2.2-rc.1 |
 | v0.9.3 | 0.2.1-rc.5 |
