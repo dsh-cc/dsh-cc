@@ -17,6 +17,13 @@
 /** The bundled changelog, newest section first. */
 export const CHANGELOG = `# Release notes
 
+## 0.9.7
+
+- feat: adapt main to deepseek-harness 0.3.0-rc.2 (#473)
+- feat(plugin-cache): refresh repo-sourced plugins on dev sync (#475)
+- feat(session-store): opt-in SQLite session persistence (#476)
+- fix(tools): drop stale working_directory from the frozen toolOrder catalog (#477)
+
 ## 0.9.7-rc.2 — a mode plugin that actually mounts, and the gate that would have caught it
 
 - **\`/dsh-cc-mode\` mounts again** — the skill's \`description\` was an
