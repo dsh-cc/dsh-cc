@@ -1,7 +1,10 @@
 # Adopting deepseek-harness 0.3.0-rc.2 optional features into dsh-cc
 
 - **Date**: 2026-12-15
-- **Status**: REV 11 — critic round-7 verdict **GO** (no open P0/P1); REV 11 folds
+- **Status**: REV 12 — implementation-added findings: the sqlite runtime dep pulls
+  the native `koffi` addon, whose build script now needs an `allowBuilds` entry
+  or frozen CI installs fail; and the store starts LAZILY (a bare boot creates
+  no database file). Both folded above with measured evidence. REV 11 was — critic round-7 verdict **GO** (no open P0/P1); REV 11 folds
   its single residual P2: fixture (q)'s missing leaf must belong to a non-winning
   entry, else 5c recovery consumes the trash and the exemption passes vacuously.
   Codex round-7 confirmation pending. REV 10 was — round-6 codex fold: staging-name unification (6a), the two
@@ -201,6 +204,17 @@ keep jsonl).
   `pnpm-lock.yaml` (`pnpm install --lockfile-only` is not used in this repo —
   run `pnpm install` and commit the lockfile diff).
 
+**File 2b — `pnpm-workspace.yaml` (found during implementation, REV 12)**: add
+`koffi: true` to `allowBuilds`. The sqlite package depends on `koffi@3.1.1`, a
+native addon whose install script is not in the workspace's allow-list, so a
+frozen CI install fails with `ERR_PNPM_IGNORED_BUILDS` and `pnpm install` exits
+1. Allow, do not deny: the upstream harness takes the same decision at the same
+pin for the same reason (`HARNESS:pnpm-workspace.yaml` — "JSONL durability calls
+MoveFileExW with write-through publication on Windows. Consumers pin 3.1.1").
+Comment the entry with the plan pointer, as the file's other entries do. §3.3's
+"no dsh-cc code" claim is about CODE; this one-line policy entry is still
+required for installs to work, and omitting it blocks CI.
+
 **File 3 — `docs/dev.md`**: add a short section "SQLite session storage (opt-in)":
 the env var, the shared `.segments/sessions.sqlite` database plus its
 **cold-archive siblings** (`sessions.sqlite.cold*` — idle-session archiving
@@ -293,7 +307,14 @@ PR description.
   profile and record them in the PR — a duplicated `zod` or
   `dsh-session-persistence-jsonl` is acceptable only if G2 passes end to end;
   any zod-schema cross-instance error surfaced during the boot is a blocker.
-  Exit code recorded in the PR. **Ordering caveat to record**: the base bundle's
+  Exit code recorded in the PR. **Lazy start (measured, REV 12)**: the plugin's
+  `apply` does NOT call the store's `start()`, so `sessions.sqlite` appears only
+  once a consumer first uses the persistence service — a boot that merely mounts
+  the row creates no database file. A verified probe: mount the plugin in a bare
+  cordis `Context`, call the registered service's `start()`, and confirm
+  `<root>/.segments/sessions.sqlite` plus its `-wal`/`-shm` siblings appear
+  (measured PASS on this tree). G2's (i) therefore must run a real turn, not
+  just boot. **Ordering caveat to record**: the base bundle's
   `session-data-persisted` row creates an in-memory session when no
   `sessionPersistence` service is mounted (`HARNESS:packages/session/session-data-persisted/src/index.ts:48-49`);
   anything that creates a session BEFORE the insert-list sqlite row finishes
