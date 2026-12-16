@@ -21,7 +21,7 @@
  * environment-dependent MCP names).
  */
 import { createRequire } from 'node:module'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
@@ -61,6 +61,64 @@ function upstreamFile(relative: string): string | undefined {
     cur = dirname(cur)
   }
   return undefined
+}
+
+/**
+ * The upstream checkout's repository root (a directory that carries its own
+ * `packages/` tree), reached by walking up from the include package's realpath
+ * — same resolution family as {@link upstreamFile}.
+ */
+function upstreamRoot(): string | undefined {
+  let cur = dirname(realpathSync(includePkg))
+  for (let i = 0; i < 6; i++) {
+    if (existsSync(join(cur, 'packages'))) return cur
+    cur = dirname(cur)
+  }
+  return undefined
+}
+
+/**
+ * Every quoted string literal in the TypeScript sources under the `packages`
+ * tree of the upstream checkout and of this repo (src only; tests, snapshots
+ * and fixtures excluded) — the source-level proxy for "some package can
+ * register this name".
+ */
+function collectQuotedLiterals(): Set<string> {
+  const roots = [upstreamRoot(), join(import.meta.dirname, '..', '..', '..', '..')]
+  const literals = new Set<string>()
+  for (const root of roots) {
+    if (root === undefined || !existsSync(root)) continue
+    const srcRoot = join(root, 'packages')
+    const walk = (dir: string) => {
+      let entries
+      try {
+        entries = readdirSync(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const entry of entries) {
+        if (entry.name === 'node_modules' || entry.name === 'lib') continue
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) {
+          if (entry.name === 'tests' || entry.name === 'snapshots' || entry.name === 'fixtures') continue
+          walk(full)
+        } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+          let text
+          try {
+            text = readFileSync(full, 'utf8')
+          } catch {
+            continue
+          }
+          for (const match of text.matchAll(/'([^'\n]{1,64})'|"([^"\n]{1,64})"/g)) {
+            const value = match[1] ?? match[2]
+            if (value !== undefined) literals.add(value)
+          }
+        }
+      }
+    }
+    if (existsSync(srcRoot)) walk(srcRoot)
+  }
+  return literals
 }
 
 describe('cc-shell system-prompt restatement', () => {
@@ -104,6 +162,25 @@ describe('captured catalog invariants', () => {
 
   it('never lists environment-dependent MCP tools (a missing server would reject every assembly)', () => {
     expect(fixture.filter(name => name.startsWith('mcp__'))).toEqual([])
+  })
+
+  it('lists only names with a registration anchor in the current harness or this repo', () => {
+    // Incident 2026-12-16: upstream rc.2 (ed30d274f1 "move the workspace only
+    // through Host operations") removed the model-facing `working_directory`
+    // tool, the frozen list still named it, and EVERY existing gate stayed
+    // green — this spec only pinned yml==fixture, and smoke:profile-boot
+    // never assembles a prompt (the orderTools validation runs at the first
+    // model request, which a zero-LLM boot cannot reach). The result was a
+    // hard "Turn failed" for every user input.
+    //
+    // Enforcement: every listed name must appear as a quoted string literal
+    // in some `packages/**/src/**/*.ts` of the linked upstream checkout or of
+    // this repo (excluding tests/snapshots) — the closest source-level proxy
+    // for "this tool is registered by something". A name that no source
+    // mentions cannot be a live tool.
+    const anchor = collectQuotedLiterals()
+    const missing = fixture.filter(name => name !== REST && !anchor.has(name))
+    expect(missing, 'names with no registration anchor anywhere (stale catalog entries)').toEqual([])
   })
 
   it('never lists tools that are conditionally registered or bundle-specific', () => {
