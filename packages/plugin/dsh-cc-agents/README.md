@@ -38,7 +38,7 @@ Restart dsh to load the plugin. Use `/skills` to find `vwa-writing` and the othe
 
 ## Update
 
-Update the marketplace first. Then update the installed plugin cache.
+A release install takes two commands: update the marketplace first, then the installed plugin cache.
 
 ```text
 /plugin marketplace update dsh-cc
@@ -46,6 +46,13 @@ Update the marketplace first. Then update the installed plugin cache.
 ```
 
 Restart dsh after the update. A marketplace update by itself does not update the installed plugin.
+
+A dev checkout does not need those two commands. `scripts/sync-local-profile.sh`
+refreshes the plugin cache itself once it has synced the `@dsh-cc` libs, so a
+rebuild plus a sync is enough. The refresh compares a fingerprint of the plugin
+sources against the stamp kept in the cache directory and re-materializes the
+cache in place under the same version — exactly the step `/plugin update` skips
+when the version is unchanged. Restart dsh afterwards to load it.
 
 ## Formal design
 
