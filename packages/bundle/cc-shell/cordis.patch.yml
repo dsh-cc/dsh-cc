@@ -102,6 +102,15 @@
 - id: session-title-llm
   disabled: true
 
+# Opt-in SQLite session persistence (deepseek-harness 0.3.0-rc.2). The base
+# bundle mounts the jsonl backend; when DSH_CC_SESSION_STORE=sqlite this row
+# disables it and the sqlite row inside the insert list below mounts instead,
+# on the same root. The loader evaluates `disabled:` expressions
+# (cordis-plugin-loader lib/index.js "effective disabled state"), same
+# mechanism as cc-tui's autoResume config.
+- id: session-persistence-jsonl
+  disabled: !!js process.env.DSH_CC_SESSION_STORE === 'sqlite'
+
 # Web fetch executor: restate dsh-base's stock provider row at top level.
 # Same-id restatement replaces the base row's config wholesale (last writer
 # wins per row), so the CC egress caps live here. Upstream rc.1 already does
@@ -262,3 +271,16 @@
     # with the stub resolver instead.
     - id: schedule
       name: '@dsh-cc/bundle-shell/schedule-mount'
+
+    # Same root as the jsonl row. The sqlite backend keeps ONE shared database
+    # at <root>/.segments/sessions.sqlite (legacyRoot = the sessions root), so
+    # the existing <root>/<projectKey>/<sessionId>/ jsonl tree is imported on
+    # open, not rewritten. coldAfterDays 30 matches the upstream default
+    # (idle-session archiving; jsonl files are never deleted by it).
+    - id: session-persistence-sqlite
+      name: '@deepseek-ai/dsh-session-persistence-sqlite'
+      disabled: !!js process.env.DSH_CC_SESSION_STORE !== 'sqlite'
+      config:
+        root: !!js dshHomePath('sessions')
+        compression: zstd
+        coldAfterDays: 30
