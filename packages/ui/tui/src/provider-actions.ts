@@ -32,7 +32,7 @@ import {
 } from './provider-flow.ts'
 import { PRESETS, deriveCredentialRef, presetByRoute, type ProviderPreset } from './provider-presets.ts'
 import { PROVIDER_SETTINGS_NAMESPACE, readConfiguredProviders, loadDirectory } from './provider-read.ts'
-import { setAsDefault, settingsWriteOf, writeRoute } from './provider-settings.ts'
+import { setAsDefault, writeRoute } from './provider-settings.ts'
 import type { ProviderCore } from './provider-command.ts'
 
 /** Ordered wizard steps for the add-preset flow (§4.3). */
@@ -148,7 +148,7 @@ export function createActions(core: ProviderCore): {
         return
       }
       const collision = routeCollision(normalized, {
-        configured: readConfiguredProviders(settingsWriteOf(core)),
+        configured: readConfiguredProviders(core.rt.ctx),
         presets: PRESETS,
         directory: loadDirectory(rt.ctx.get('llm') as LlmManageLike | undefined),
       })

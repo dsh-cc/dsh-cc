@@ -5,9 +5,7 @@
  * Split out of provider-command.ts purely for line budget.
  * @module @dsh-cc/tui/provider-command-settings
  */
-import { isSettingsConflict } from './harness/approval-preview.ts'
-import { DEFAULT_MODEL_SETTINGS_NAMESPACE, mirrorToEntry } from './provider-bridge.ts'
-import { PROVIDER_SETTINGS_NAMESPACE, type SettingsDescribeLike } from './provider-read.ts'
+import { PROVIDER_ENTRY_ID, writeEntryDefaultModel, writeEntryProvider } from '@dsh-cc/settings/entry-config'
 import { setMessage } from './store/provider-panel.ts'
 import type { LlmManageLike } from './provider-flow.ts'
 import type { ProviderCore } from './provider-command.ts'
@@ -16,55 +14,27 @@ import type { ProviderCore } from './provider-command.ts'
 export type ProviderSettingsOp = { op: 'set' | 'unset'; path: readonly string[]; value?: unknown }
 
 /**
- * Duck-typed write-capable settings seam (doc D1/D8): `describe` supplies the
- * revision guard, `mutate` writes path ops, `replace` writes a whole
- * namespace (the agent-default-model seed, D8c).
- */
-export type SettingsWriteLike = SettingsDescribeLike & {
-  mutate?(ns: string, ops: readonly ProviderSettingsOp[], revision?: unknown): Promise<unknown>
-  replace?(ns: string, value: unknown, revision?: unknown): Promise<unknown>
-}
-
-export const settingsWriteOf = (core: ProviderCore): SettingsWriteLike | undefined =>
-  core.rt.ctx.get('settings') as SettingsWriteLike | undefined
-
-const revisionOf = (settings: SettingsWriteLike | undefined, ns: string = PROVIDER_SETTINGS_NAMESPACE): unknown => {
-  try {
-    return settings?.describe?.().find(entry => String(entry.ns) === ns)?.revision
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * Revision-guarded path-op write with one conflict retry (D1/D8a, the
- * writeAllowRule precedent). Returns the verbatim error message on failure
- * (§7: rendered as-is, previous routes keep serving).
- *
- * Q3-addendum guards: only `providers`-subtree paths are accepted (the
- * bridge's entry-config mirror owns exactly that subtree of the `llm-pi-ai`
- * entry), and a committed write mirrors the user-override section into the
- * live plugin entry config — the rc.2 adapter reads its own Config, not this
- * namespace.
+ * Direct entry-config write (design
+ * docs/plans/2026-12-16-unify-model-config-source.md D5.6): explicit
+ * operations on the profile patch through the writeEntryProvider primitive —
+ * one provider per call, whole-record replacement, unnamed providers
+ * untouched, `unset` an explicit null. No settings mirror: the entry config is
+ * the single source. Returns the verbatim error message on failure (§7:
+ * rendered as-is, previous routes keep serving).
  */
 export const writeRoute = async (core: ProviderCore, op: ProviderSettingsOp): Promise<string | undefined> => {
-  const settings = settingsWriteOf(core)
-  if (settings === undefined || typeof settings.mutate !== 'function') {
-    return 'No writable settings provider is mounted.'
-  }
-  if (op.path[0] !== 'providers') {
+  if (op.path[0] !== 'providers' || op.path.length !== 2 || typeof op.path[1] !== 'string') {
     return 'Only llm-pi-ai.providers.* paths can be written here.'
   }
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      await settings.mutate(PROVIDER_SETTINGS_NAMESPACE, [op], revisionOf(settings))
-      await mirrorToEntry(core.rt.ctx, PROVIDER_SETTINGS_NAMESPACE)
-      return undefined
-    } catch (error) {
-      if (attempt === 0 && isSettingsConflict(error)) continue
-      return error instanceof Error ? error.message : String(error)
-    }
+  const route = op.path[1]
+  const value = op.op === 'unset' ? null : op.value
+  if (op.op === 'set' && (value === null || typeof value !== 'object')) {
+    return 'A provider profile must be an object.'
   }
+  const outcome = await writeEntryProvider(core.rt.ctx, PROVIDER_ENTRY_ID, route, value as Record<string, unknown> | null)
+  if (outcome.status === 'error') return outcome.detail instanceof Error ? outcome.detail.message : String(outcome.detail ?? 'the write failed')
+  if (outcome.status === 'absent-editor') return 'The config editor is not mounted.'
+  if (outcome.status === 'absent-entry') return 'The provider entry is not mounted.'
   return undefined
 }
 
@@ -74,16 +44,16 @@ export const writeRoute = async (core: ProviderCore, op: ProviderSettingsOp): Pr
  */
 export const setAsDefault = async (core: ProviderCore, route: string): Promise<void> => {
   const llm = core.rt.ctx.get('llm') as LlmManageLike | undefined
-  const settings = settingsWriteOf(core)
   try {
     const models = await llm?.listModels(route)
     const model = Array.isArray(models) ? models[0]?.id : undefined
     if (model === undefined || model === '') throw new Error('no models are registered for the route yet')
-    if (settings === undefined || typeof settings.replace !== 'function') throw new Error('no writable settings provider is mounted')
-    await settings.replace('agent-default-model', { provider: route, model }, revisionOf(settings, 'agent-default-model'))
-    // Q3 addendum (c): the rc.2 default-model service persists via its entry
-    // Config, so mirror the user-override section into the plugin entry too.
-    await mirrorToEntry(core.rt.ctx, DEFAULT_MODEL_SETTINGS_NAMESPACE)
+    // Direct entry-config write (design D3/D5.6): the pair + independent
+    // effort contract; a new default clears any previous effort explicitly.
+    const outcome = await writeEntryDefaultModel(core.rt.ctx, { provider: route, model, reasoningEffort: null })
+    if (outcome.status === 'error') throw new Error(outcome.detail instanceof Error ? outcome.detail.message : String(outcome.detail ?? 'the write failed'))
+    if (outcome.status === 'absent-editor') throw new Error('the config editor is not mounted')
+    if (outcome.status === 'absent-entry') throw new Error('the default-model entry is not mounted')
     core.patch(p => setMessage(p, `Default model set to ${route}/${model} for new sessions — /model switches the running one.`))
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
