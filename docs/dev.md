@@ -205,7 +205,7 @@ alpha bump cannot drag the stable release line with it.
 | --- | --- | --- | --- |
 | latest | `main` | `3c8592f541` (0.3.0-rc.2) | `latest` |
 | next | `next` | `3c8592f541` (0.3.0-rc.2) | `next` |
-| alpha | `alpha` | `841f76d3c5` (0.2.3-alpha.3) | `alpha` (not wired yet) |
+| alpha | `alpha` | `741a7ae1a5` (0.3.0-alpha.1) | `alpha` |
 
 The harness `next` channel moved to the 0.3.0 line (`dsh-v0.3.0-rc.2`), and
 `main` followed it onto the same release candidate — harness 0.2.2 never cut a
@@ -246,13 +246,19 @@ Rules:
   0.3.0-rc.2`. The shared sibling clone stays on the `main` line so
   ordinary worktrees keep building against it.
 
-Publishing from a channel is deliberately not wired yet. `publish.yml`
-derives the dist-tag from the tag name alone (`*-*` -> `next`, otherwise
-`latest`), so an `-alpha.N` tag would land on `next`, and `release-tag.yml`
-gates ancestry against `origin/main`. Wiring a third channel means teaching
-both the channel name, plus keeping the `daily-release` ladder off channel
-branches — do that in the PR that first needs to publish an alpha, not
-before.
+Publishing from a channel is wired on the `alpha` branch (2026-12-15, #470):
+there `publish.yml` derives the npm dist-tag, the ancestry branch and the
+GitHub prerelease flag from `scripts/release-channel.mjs`, so an `-alpha.N` tag
+publishes to `alpha` and is gated against `origin/alpha`. Unknown prerelease
+identifiers fail the run instead of falling through to `next`.
+
+This branch still carries the channel-blind `publish.yml`: every `*-*` tag maps
+to `next`, and the ancestry gate checks `origin/main`. An alpha tag here
+therefore fails that gate instead of publishing anywhere — channel releases are
+dispatched from the branch that carries the channel-aware workflow. Inheriting
+that wiring is a port, not a config change. `release-tag.yml` is main-only, and
+the `daily-release` ladder emits just `X.Y.Z` and `X.Y.Z-rc.N`, so an alpha tag
+never enters it.
 
 ## Cache hit-rate benchmark (`cache-trajectory`)
 
