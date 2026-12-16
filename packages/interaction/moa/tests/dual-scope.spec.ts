@@ -98,13 +98,26 @@ async function pollLedgerRows(count: number): Promise<{ type?: string; tier?: st
   return ledgerRows()
 }
 
-/** The describe-shaped settings double the seams read (llm-pi-ai backend). */
+/** The describe-shaped settings double (the moa namespace) plus the
+ * configEditor double exposing the llm-pi-ai override face (the unified
+ * model-config source — design 2026-12-16-unify-model-config-source.md D2). */
 function settingsProvider(): object {
   const section = { enabled: true }
   return {
     get: (ns: string) => (ns === 'moa' ? section : undefined),
     register: () => ({ get: () => section }),
-    describe: () => [{ ns: 'llm-pi-ai', user: { providers: { gw: { baseURL: 'http://127.0.0.1:9' } } } }],
+    describe: () => [{ ns: 'moa', user: section }],
+  }
+}
+
+/** The configEditor double the backend seam reads. */
+function configEditorProvider(): object {
+  return {
+    configuration: () => [{
+      entry: { options: { id: 'llm-pi-ai' } },
+      inherited: {},
+      override: { providers: { gw: { baseURL: 'http://127.0.0.1:9' } } },
+    }],
   }
 }
 
@@ -112,6 +125,7 @@ function settingsProvider(): object {
 function makeRoot(): Context {
   const root = new Context()
   root.provide('settings', settingsProvider() as never)
+  root.provide('configEditor', configEditorProvider() as never)
   root.provide('ccModelRoutes', tierRoutes() as ModelRoutes as never)
   root.provide('dshHomePath', (...parts: string[]) => join(home, ...parts))
   return root

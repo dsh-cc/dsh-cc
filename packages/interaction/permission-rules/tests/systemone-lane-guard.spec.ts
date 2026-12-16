@@ -22,10 +22,16 @@ const NAMESPACES: Record<string, unknown> = {
 
 async function mount(): Promise<Context> {
   const ctx = new Context()
+  const { 'llm-pi-ai': llmSection, ...rest } = NAMESPACES
   ctx.provide('settings', {
-    get: (ns: string) => NAMESPACES[ns],
-    describe: () => Object.entries(NAMESPACES).map(([ns, user]) => ({ ns, user })),
+    get: (ns: string) => rest[ns],
+    describe: () => Object.entries(rest).map(([ns, user]) => ({ ns, user })),
     register: () => ({}),
+  })
+  // The unified model-config source (design 2026-12-16-unify-model-config-
+  // source.md D2): the provider record rides the configEditor override face.
+  ctx.provide('configEditor', {
+    configuration: () => [{ entry: { options: { id: 'llm-pi-ai' } }, inherited: {}, override: llmSection ?? {} }],
   })
   applyModelRoutes(ctx, {})
   return ctx

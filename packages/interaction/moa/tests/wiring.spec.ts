@@ -259,23 +259,34 @@ describe("buildDeps resolveEfforts — lazy llm service (F, 2026-10-11 dogfood)"
   })
 })
 
-describe('resolveSystemOneBackend — real readUserSection path (D)', () => {
-  const service = fakeSettingsService({
-    'llm-pi-ai': { providers: { orchestrix: { baseURL: 'http://127.0.0.1:8080' }, empty: { baseURL: '' } } },
-  }).service
+describe('resolveSystemOneBackend — override-face path (D, unified source)', () => {
+  /** A configEditor double exposing the override face for `llm-pi-ai`. */
+  const withOverride = (override: Record<string, unknown>): { get(key: string): unknown } => ({
+    get: (key: string) => key === 'configEditor'
+      ? {
+          configuration: () => [{
+            entry: { options: { id: 'llm-pi-ai' } },
+            inherited: {},
+            override,
+          }],
+        }
+      : undefined,
+  })
 
-  it('resolves the baseURL from the user-layer provider record', () => {
-    expect(resolveSystemOneBackend(service as never, { provider: 'orchestrix' })).toEqual({ baseURL: 'http://127.0.0.1:8080' })
+  it('resolves the baseURL from the override-face provider record', () => {
+    const ctx = withOverride({ providers: { orchestrix: { baseURL: 'http://127.0.0.1:8080' }, empty: { baseURL: '' } } } as Record<string, unknown>)
+    expect(resolveSystemOneBackend(ctx, { provider: 'orchestrix' })).toEqual({ baseURL: 'http://127.0.0.1:8080' })
   })
 
   it('returns undefined for a missing or empty provider record', () => {
-    expect(resolveSystemOneBackend(service as never, { provider: 'nope' })).toBeUndefined()
-    expect(resolveSystemOneBackend(service as never, { provider: 'empty' })).toBeUndefined()
-    expect(resolveSystemOneBackend(service as never, { provider: undefined })).toBeUndefined()
+    const ctx = withOverride({ providers: { orchestrix: { baseURL: 'http://127.0.0.1:8080' }, empty: { baseURL: '' } } } as Record<string, unknown>)
+    expect(resolveSystemOneBackend(ctx, { provider: 'nope' })).toBeUndefined()
+    expect(resolveSystemOneBackend(ctx, { provider: 'empty' })).toBeUndefined()
+    expect(resolveSystemOneBackend(ctx, { provider: undefined })).toBeUndefined()
   })
 
-  it('returns undefined without a settings service (fail-open, not a throw)', () => {
-    expect(resolveSystemOneBackend(undefined, { provider: 'orchestrix' })).toBeUndefined()
+  it('returns undefined without a configEditor service (fail-open, not a throw)', () => {
+    expect(resolveSystemOneBackend({ get: () => undefined }, { provider: 'orchestrix' })).toBeUndefined()
   })
 })
 
