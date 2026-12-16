@@ -46,7 +46,6 @@ import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { AnySchema, readUserSection } from '@dsh-cc/settings/ns'
 import {
-  DEFAULT_MODEL_ENTRY_ID,
   PROVIDER_ENTRY_ID,
   migrateEntryDefaultModel,
   migrateEntryProvider,
@@ -99,7 +98,7 @@ export function readMarker(path: string | undefined): MigrationMarker {
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
     if (isPlainObject(parsed) && isPlainObject(parsed.namespaces)) {
-      return parsed as MigrationMarker
+      return parsed as unknown as MigrationMarker
     }
   } catch {
     // Corrupt marker: treated as absent (idempotent re-run; documented residual).
@@ -137,7 +136,6 @@ async function migrateNamespace(
   namespace: string,
   section: Record<string, unknown> | undefined,
   entry: NamespaceMarker,
-  warn: (message: string) => void,
 ): Promise<NamespaceMarker> {
   if (namespace === PROVIDER_ENTRY_ID) {
     const providers = isPlainObject(section?.providers) ? section!.providers! : {}
@@ -193,7 +191,7 @@ export async function runMigration(ctx: Context): Promise<void> {
   let complete = true
 
   for (const namespace of MIGRATED_NAMESPACES) {
-    const section = readUserSection(settings, namespace)
+    const section = readUserSection(settings as never, namespace)
     const entry = marker.namespaces[namespace] ?? {}
     // Self-healing: a malformed-marked namespace whose read now returns
     // well-formed is re-evaluated (the latch clears itself).
@@ -216,7 +214,7 @@ export async function runMigration(ctx: Context): Promise<void> {
       nextMarker.namespaces[namespace] = { rows: entry.rows ?? {} }
       continue
     }
-    const updated = await migrateNamespace(ctx, namespace, section, entry, warn)
+    const updated = await migrateNamespace(ctx, namespace, section, entry)
     if (entry.malformed === true) delete updated.malformed
     nextMarker.namespaces[namespace] = updated
     const allTerminal = Object.values(updated.rows ?? {}).every(status => TERMINAL.has(status))
