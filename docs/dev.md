@@ -331,6 +331,71 @@ bundle-patch composition (preset roster + TUI rows) boots only under a
 deployed dsh installation — sync the bundles with `scripts/sync-local-profile.sh`, then run
 the bin there; harness-side clients link this package rather than the reverse.
 
+## SQLite session storage (opt-in)
+
+The default session store stays JSONL, byte for byte. `DSH_CC_SESSION_STORE=sqlite`
+swaps the backend in the shell bundle
+(`packages/bundle/cc-shell/cordis.patch.yml`): dsh-base's `session-persistence-jsonl`
+row is disabled and `session-persistence-sqlite` mounts instead, on the same
+root — `dshHomePath('sessions')`. The two rows carry complementary `disabled:`
+expressions, so exactly one backend mounts for any value of the variable
+(unset, `sqlite`, or anything else — which keeps JSONL).
+
+Layout under the opt-in: ONE shared database per sessions root at
+`<root>/.segments/sessions.sqlite`, not one file per session. The existing
+`<root>/<projectKey>/<sessionId>/` JSONL tree stays where it is — it is what
+the legacy importer reads and what idle archiving operates on.
+
+**Cold archives.** Idle-session archiving (`coldAfterDays`, 30 in this patch and
+the upstream default) moves events OUT of the main database into cold-archive
+siblings named `sessions.sqlite.cold*` beside it. The main database therefore
+stops being a complete copy of the history: a backup that copies only
+`sessions.sqlite` silently loses every archived session.
+
+**The only supported backup procedure** is to quiesce the host (no `dsh`
+process running against that home) and then copy the ENTIRE sessions root. A
+database-only copy is not sufficient, including one taken through SQLite's own
+backup API: it captures the main database and omits the `.cold*` archives and
+the routing metadata that says which session's history lives in which archive.
+
+**Legacy import on open.** The first time a JSONL session is opened under the
+SQLite backend its transcript is imported into the shared database (upstream
+plugin behavior — no dsh-cc code). Nothing in `<root>` is rewritten: the JSONL
+files stay exactly as they were.
+
+**Opting back out is a one-way door.** There is no export procedure; it is out
+of scope for this workstream. Unsetting `DSH_CC_SESSION_STORE` returns to the
+JSONL backend, where:
+
+- a session that was imported under SQLite reopens at its **import-time
+  snapshot**, not its latest state — SQLite writes never update the JSONL files;
+- a session CREATED under SQLite is invisible to the JSONL backend: it exists
+  only in the shared database.
+
+### Reader caveat under the opt-in
+
+These readers walk the sessions tree by JSONL file name, so under
+`DSH_CC_SESSION_STORE=sqlite` they see nothing useful. They stay JSONL-only
+until a follow-up; a fix is not part of this opt-in:
+
+- session forensics (`packages/session/session-forensics`) — scans for
+  `session.v4.jsonl.zstd`;
+- memory consolidation's session scan (`packages/memory/memory-consolidation`) —
+  walks the root with the v4-stream file-name logic;
+- the title sidecar (`packages/memory/memory/src/title-sidecar.ts`) — reads a
+  sidecar next to session files;
+- `pnpm smoke:acp` (`scripts/smoke-acp.mjs`) — searches v4/v3/legacy JSONL
+  headers under `<home>/sessions/<projectKey>/<sessionId>/` and fails when they
+  are absent;
+- `scripts/audit-subagent-children.mjs` — discovers only `session.jsonl.zstd`;
+- the permission-rules replay scripts
+  (`packages/interaction/permission-rules/scripts/replay-*.mjs`) — a
+  pre-existing v3-only limitation, unchanged by this opt-in.
+
+`/resume` itself is backend-agnostic (it lists through the persistence service),
+so the opt-in is for users who want SQLite's idle archiving and store
+compaction more than those readers.
+
 ## Capability freshness ritual
 
 Monthly (or per notable Claude Code release):
