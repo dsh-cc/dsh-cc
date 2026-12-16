@@ -38,7 +38,7 @@ critic 对计划或设计的评审，答复以 `VERDICT`（GO / GO-WITH-CHANGES 
 
 ## 更新
 
-先更新插件市场，再更新已安装的插件缓存。
+发布安装需要两条命令：先更新插件市场，再更新已安装的插件缓存。
 
 ```text
 /plugin marketplace update dsh-cc
@@ -46,6 +46,11 @@ critic 对计划或设计的评审，答复以 `VERDICT`（GO / GO-WITH-CHANGES 
 ```
 
 更新后请重启 dsh。仅更新插件市场不会更新已安装插件。
+
+开发检出不需要这两条命令。`scripts/sync-local-profile.sh` 在同步完 `@dsh-cc`
+的 lib 之后会自行刷新插件缓存，所以重新构建加一次 sync 就够了。刷新会用插件源码的
+指纹对比缓存目录里的记录，并在同一版本下就地重新生成缓存——这正是版本未变时
+`/plugin update` 跳过的步骤。之后重启 dsh 即可加载。
 
 ## 形式化设计
 

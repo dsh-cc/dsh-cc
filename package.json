@@ -42,6 +42,7 @@
     "report:freshness": "node scripts/report-capability-freshness.mjs",
     "smoke:acp": "node scripts/smoke-acp.mjs",
     "smoke:profile-boot": "bash scripts/smoke-profile-boot.sh",
+    "sync:plugin-cache": "node scripts/sync-plugin-cache.mjs",
     "test": "vitest run",
     "test:capabilities": "node scripts/check-capability-evidence.test.mjs && node scripts/generate-parity-matrix.test.mjs",
     "test:e2e": "python3 packages/ui/tui/scripts/e2e/run_core.py",

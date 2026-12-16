@@ -235,3 +235,8 @@ node "$repo_root/scripts/stamp-build-info.mjs" "$dest/dsh-cc-build.json"
 # agent-preset declaration row in the bundle patch, whose composition is the
 # synced @dsh-cc/preset-cc/agent.cordis.yml itself (the old
 # scripts/sync-cc-preset.sh / ~/.dsh/.agent-presets copy is retired).
+
+# Refresh the plugin cache for repo-sourced plugins (fingerprint-aware,
+# same-version staged re-materialize — updatePlugin cannot do this). See
+# docs/plans/2026-12-15-rc2-features-adoption.md §4.
+node "$repo_root/scripts/sync-plugin-cache.mjs" --home "$dsh_home"

@@ -43,7 +43,7 @@ export {
   type PluginManagerErrorCode,
 } from './errors.ts'
 export { parsePluginId, resolveInstalledPluginId, resolveDeclaredPluginId, readDeclaredPlugins, type DeclaredPlugin } from './resolve-id.ts'
-export { installPlugin, type InstallOptions, type InstallResult } from './install.ts'
+export { installPlugin, materializeCacheDir, type InstallOptions, type InstallResult } from './install.ts'
 export { uninstallPlugin, type UninstallOptions, type UninstallResult } from './uninstall.ts'
 export { updatePlugin, type UpdateOptions, type UpdateResult } from './update.ts'
 export {
