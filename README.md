@@ -280,7 +280,7 @@ A configured [Serena](https://github.com/oraios/serena) server adds symbol tools
 Without Serena, the agent uses built-in Read/Grep tools. Install Serena if you want its symbol tools.
 
 ```sh
-uv tool install git+https://github.com/oraios/serena@v1.7.0
+uv tool install git+https://github.com/oraios/serena@v2.1.0
 ```
 
 Add the server to `~/.dsh/.mcp.json` or a project `.mcp.json`.
@@ -507,7 +507,7 @@ pnpm test
 The official agents plugin contains the Serena reminder and session cleanup hooks. Their prerequisites are in its [README](packages/plugin/dsh-cc-agents/README.md#serena-hooks).
 
 ```sh
-uv tool install git+https://github.com/oraios/serena@v1.7.0
+uv tool install git+https://github.com/oraios/serena@v2.1.0
 ```
 
 This repository has `.serena/project.yml`. With the plugin enabled and `serena-hooks` on PATH, the hooks can run.
@@ -516,7 +516,7 @@ Hooks use `SERENA_HOME=<repo>/.serena`. This keeps hook state in the write bound
 
 The default home can be unwritable, and Serena can suppress that error. Keep `.serena/hook_data/` out of version control.
 
-The installed pin also supplies `serena` and `serena-agent`. Health checks and indexing use one-shot uvx commands.
+The installed pin also supplies `serena`, `serena-agent`, and `serena-hooks`. Health checks and indexing use the installed `serena` binary.
 
 See [code intelligence health](docs/code-intelligence-health.md) for those commands.
 

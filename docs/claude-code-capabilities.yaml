@@ -721,8 +721,8 @@ capabilities:
     deviation:
       kind: downgrade
       summary: >-
-        Two paths. Production: Serena MCP via user-scope ~/.claude.json (v1.7.0
-        pin) — symbol-level retrieval/editing/diagnostics, ~30 tools deferred
+        Two paths. Production: Serena MCP via user-scope ~/.claude.json (v2.1.0
+        pin) — symbol-level retrieval/editing/diagnostics, ~16 tools deferred
         through ToolSearch; gaps: no hover tool, no call hierarchy, no push
         diagnostics. Native dsh-lsp/dsh-lsp-stdio/dsh-tool-lsp exist with a
         closed 4-operation read-only seam but are NOT mounted by any shipped
