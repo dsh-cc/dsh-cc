@@ -409,7 +409,9 @@ export function apply(ctx: Context): void {
       + ` (${error instanceof Error ? error.message : String(error)}); mirroring from the settings file anyway`)
   }
   const bridge = new WebSettingsBridge(ctx as unknown as BridgeContext)
-  ctx.effect?.(() => { bridge.close(); return () => {} }, 'web-settings-bridge')
+  // `effect` CALLS the callback to obtain the disposer, so closing the bridge here would run at
+  // apply time and silently disable every later trigger — the whole feature dead on arrival.
+  ctx.effect?.(() => () => { bridge.close() }, 'web-settings-bridge')
   // The settings document event is only a hint: the cascade publishes the merged document, so
   // an edit masked by a higher-precedence source emits nothing and the directory watch is what
   // makes it visible.
