@@ -205,7 +205,6 @@ function composeProviders(
   const existing = isPlainObject(override.providers) ? override.providers : {}
   return apply(existing as Record<string, ProviderRecord>)
 }
-
 /** Resolve the editor + row for `entryId`, or the failure outcome. */
 function resolveForWrite(ctx: EntryConfigCtx, entryId: string): { editor: ConfigEditorLike; row: ConfigurationRow } | { absent: 'absent-editor' | 'absent-entry' } {
   const editor = editorOf(ctx)
@@ -235,10 +234,10 @@ export async function writeEntryProvider(
     try {
       const override = structuredClone(row.override ?? {})
       const providers = composeProviders(override, existing => {
-        const next = { ...existing }
+        const next: Record<string, ProviderRecord> = { ...existing }
         if (record === null) delete next[provider]
         else next[provider] = structuredClone(record)
-        return next as unknown as Record<string, unknown>
+        return next
       })
       let next = { ...override, providers }
       // Phase-0 pin (record shadow + native row deletion): removing the
@@ -382,7 +381,11 @@ export async function migrateEntryDefaultModel(
     if ('absent' in resolved) {
       return { pair: { status: resolved.absent } as MigrationOutcome }
     }
-    const { editor, row } = resolved
+    const { editor } = resolved
+    // Sub-units re-resolve the LIVE row before composing `next`: the pair
+    // unit's commit invalidates any earlier capture (a stale override would
+    // compose a schema-invalid partial config).
+    const liveRow = (): ConfigurationRow | undefined => configurationRowOf(editor, DEFAULT_MODEL_ENTRY_ID)
     const run = async (unit: () => Promise<MigrationOutcome>): Promise<MigrationOutcome> => {
       try {
         return await unit()
@@ -391,6 +394,8 @@ export async function migrateEntryDefaultModel(
       }
     }
     const pair = await run(async () => {
+      const row = liveRow()
+      if (row === undefined) return { status: 'absent-entry' }
       const override = structuredClone(row.override ?? {})
       const sourceProvider = sourceSection.provider
       const sourceModel = sourceSection.model
@@ -421,6 +426,8 @@ export async function migrateEntryDefaultModel(
       return { status: 'copied' }
     })
     const effort = sourceSection.reasoningEffort === undefined ? undefined : await run(async () => {
+      const row = liveRow()
+      if (row === undefined) return { status: 'absent-entry' }
       const override = structuredClone(row.override ?? {})
       if (override.reasoningEffort !== undefined) {
         if (isDeepStrictEqual(override.reasoningEffort, sourceSection.reasoningEffort)) return { status: 'copied' }

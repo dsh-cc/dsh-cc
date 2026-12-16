@@ -870,6 +870,19 @@
 # earlier row; its llm/stream listener is prepend+global exactly like
 # cache-health's, so physical adjacency keeps the two wire-view observers
 # reviewable together.
+# One-time model-config migration (design
+# docs/plans/2026-12-16-unify-model-config-source.md D5): copies the legacy
+# settings.json llm-pi-ai / agent-default-model user sections into the
+# profile patch entry configs at boot, with per-row durable markers and a
+# readiness gate (an empty read can never freeze as success). Plain plugin
+# (handoff-store pattern: no Service, no isolate key); fires when BOTH the
+# settings and configEditor services are present, single-flight per
+# process, so the cc/vwa double-include of this body is benign. Stays
+# mounted for at least two release cycles after the unified switch; its
+# removal is gated on the direct-upgrade test (see the plan's D8).
+- id: llm-config-migration
+  name: '@dsh-cc/llm-config-migration'
+
 - id: input-ledger
   name: '@dsh-cc/input-ledger'
 
