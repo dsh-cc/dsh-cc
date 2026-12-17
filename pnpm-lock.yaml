@@ -3450,6 +3450,9 @@ importers:
       '@dsh-cc/input-ledger':
         specifier: workspace:^
         version: link:../../observability/input-ledger
+      '@dsh-cc/llm-config-migration':
+        specifier: workspace:^
+        version: link:../../settings/llm-config-migration
       '@dsh-cc/lsp-on-write':
         specifier: workspace:^
         version: link:../../interaction/lsp-on-write
@@ -3783,6 +3786,30 @@ importers:
 
   packages/session/session-forensics: {}
 
+  packages/settings/llm-config-migration:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: link:../../../../deepseek-harness/vendor/cordis
+        version: link:../../../../deepseek-harness/vendor/cordis
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: link:../../../../deepseek-harness/vendor/loader
+        version: link:../../../../deepseek-harness/vendor/loader
+      '@deepseek-ai/dsh-agent-default-model':
+        specifier: link:../../../../deepseek-harness/packages/core/agent-default-model
+        version: link:../../../../deepseek-harness/packages/core/agent-default-model
+      '@deepseek-ai/dsh-app-boot':
+        specifier: link:../../../../deepseek-harness/packages/boot/app-boot
+        version: link:../../../../deepseek-harness/packages/boot/app-boot
+      '@deepseek-ai/dsh-config-editor':
+        specifier: link:../../../../deepseek-harness/packages/boot/config-editor
+        version: link:../../../../deepseek-harness/packages/boot/config-editor
+      '@dsh-cc/settings':
+        specifier: workspace:^
+        version: link:../settings
+      vitest:
+        specifier: ^4.1.8
+        version: 4.1.8(@types/node@22.20.1)(@vitest/coverage-v8@4.1.8)(vite@8.0.16(@types/node@22.20.1)(esbuild@0.28.1)(tsx@4.22.4)(yaml@2.9.0))
+
   packages/settings/settings:
     dependencies:
       chokidar:
@@ -3792,6 +3819,18 @@ importers:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
         version: link:../../../../deepseek-harness/vendor/cordis
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: link:../../../../deepseek-harness/vendor/loader
+        version: link:../../../../deepseek-harness/vendor/loader
+      '@deepseek-ai/dsh-agent-default-model':
+        specifier: link:../../../../deepseek-harness/packages/core/agent-default-model
+        version: link:../../../../deepseek-harness/packages/core/agent-default-model
+      '@deepseek-ai/dsh-app-boot':
+        specifier: link:../../../../deepseek-harness/packages/boot/app-boot
+        version: link:../../../../deepseek-harness/packages/boot/app-boot
+      '@deepseek-ai/dsh-config-editor':
+        specifier: link:../../../../deepseek-harness/packages/boot/config-editor
+        version: link:../../../../deepseek-harness/packages/boot/config-editor
       '@deepseek-ai/dsh-home-paths':
         specifier: link:../../../../deepseek-harness/packages/util/home-paths
         version: link:../../../../deepseek-harness/packages/util/home-paths
@@ -3801,6 +3840,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../../../deepseek-harness/vendor/schemastery
         version: link:../../../../deepseek-harness/vendor/schemastery
+      '@dsh-cc/sidecar-io':
+        specifier: link:../../observability/sidecar-io
+        version: link:../../observability/sidecar-io
       vitest:
         specifier: ^4.1.8
         version: 4.1.8(@types/node@22.20.1)(@vitest/coverage-v8@4.1.8)(vite@8.0.16(@types/node@22.20.1)(esbuild@0.28.1)(tsx@4.22.4)(yaml@2.9.0))

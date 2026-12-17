@@ -18,7 +18,7 @@ import type { ModelRoutes, ResolvedRoute } from '@dsh-cc/model-aliases'
 import type { BoundDecisionRunner } from '@dsh-cc/systemone'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { dshHomeFn } from '@dsh-cc/sidecar-io'
-import { readUserSection } from '@dsh-cc/settings/ns'
+import { readOverrideProviderRecord } from '@dsh-cc/settings/entry-config'
 import { isSubagentAgent } from './agent-scope.ts'
 import { ArmingMachine } from './arming.ts'
 import { createAcceptanceJudge, type JudgeDeps } from './judge.ts'
@@ -267,33 +267,21 @@ function optionalRoutes(ctx: Context): ModelRoutes | undefined {
 }
 
 /**
- * Resolve a System One backend (baseURL) for `route` from the user-layer
- * `llm-pi-ai` provider records via the settings service's describe face
- * (gauge-backend precedent, permission-rules/src/gauge-backend.ts).
- *
- * Bug-fix note (2026-10-10): both call sites previously passed the *cordis
- * context* where this helper expects the settings *service* — an `as never`
- * cast hid the mismatch, `readUserSection` saw no `describe`, and every
- * classify/judge call fail-opened with "no backend baseURL" in production.
- * The wiring tests pin the real path.
+ * Resolve a System One backend (baseURL) for `route` from the profile
+ * patch entry config's OVERRIDE face — the unified model-config source
+ * (design docs/plans/2026-12-16-unify-model-config-source.md D2, gauge
+ * -backend precedent). The override slice is the only face the decision
+ * lane trusts: no repo, project, flag, or policy contributor reaches it.
+ * Fail-closed when the editor service is unreachable or carries no record.
  */
 export function resolveSystemOneBackend(
-  settings: { describe?: () => ReadonlyArray<{ ns?: unknown; user?: unknown }> } | undefined,
+  ctx: { get(key: string): unknown },
   route: { provider?: string | undefined },
 ): { baseURL: string } | undefined {
-  const raw = readUserSection(settings, 'llm-pi-ai')
-  const record = (raw?.providers as Record<string, { baseURL?: unknown } | undefined> | undefined)?.[route.provider ?? '']
+  if (route.provider === undefined || route.provider.length === 0) return undefined
+  const record = readOverrideProviderRecord(ctx, route.provider)
   const baseURL = typeof record?.baseURL === 'string' && record.baseURL.length > 0 ? record.baseURL : undefined
   return baseURL === undefined ? undefined : { baseURL }
-}
-
-/** The settings service, read defensively (absent during the preset sweep). */
-function optionalSettings(ctx: Context): { describe?: () => ReadonlyArray<{ ns?: unknown; user?: unknown }> } | undefined {
-  try {
-    return ctx.get('settings') as { describe?: () => ReadonlyArray<{ ns?: unknown; user?: unknown }> } | undefined
-  } catch {
-    return undefined
-  }
 }
 
 /** Wire the judge's host seams off the plug context (§3.3/§3.4). */
@@ -306,7 +294,7 @@ function buildJudgeDeps(ctx: Context, readSettings: () => MoaSettings): JudgeDep
     getCapturedOpening: (turnId) => getCapturedOpening(turnId),
     tierFor: (turnId) => tierFor(turnId),
     routes: () => optionalRoutes(ctx),
-    resolveBackend: (route) => resolveSystemOneBackend(optionalSettings(ctx), route),
+    resolveBackend: (route) => resolveSystemOneBackend(ctx, route),
     routingLedgerPath: () => {
       const home = dshHomeFn(ctx)
       return home === undefined ? undefined : home('moa', 'routing.jsonl')
@@ -348,7 +336,7 @@ export function buildDeps(ctx: Context, readSettings: () => MoaSettings): Router
     // Provider connection facts from the user-layer `llm-pi-ai` section
     // (gauge-backend precedent): the judge route's provider record must
     // carry a baseURL or the classify fail-opens with a warn-once.
-    resolveBackend: (route: ResolvedRoute) => resolveSystemOneBackend(optionalSettings(ctx), route),
+    resolveBackend: (route: ResolvedRoute) => resolveSystemOneBackend(ctx, route),
     // Advertised efforts for the effort re-validation (§3.2): the harness
     // adapter-owned metadata via `llm.resolveModelInfo` — the smallest host
     // read equivalent to the TUI's rt.resolveEfforts. Resolved LAZILY per

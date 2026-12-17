@@ -13,6 +13,26 @@
 export { SettingsProvider, default } from './provider.ts'
 export { SettingsConflictError } from './contract.ts'
 export { duplicateRegistrationMessage, isDuplicateRegistration, parseSettingsNamespace } from './namespace.ts'
+export {
+  PROVIDER_ENTRY_ID,
+  DEFAULT_MODEL_ENTRY_ID,
+  readEntryConfig,
+  readOverrideProviderRecord,
+  writeEntryProvider,
+  writeEntryDefaultModel,
+  migrateEntryProvider,
+  migrateEntryDefaultModel,
+} from './entry-config.ts'
+export type {
+  EntryConfigCtx,
+  ConfigEditorLike,
+  ConfigurationRow,
+  WriteOutcome,
+  MigrationOutcome,
+  MigrationStatus,
+  DefaultModelFields,
+  ProviderRecord,
+} from './entry-config.ts'
 export { redactSecrets } from './redact.ts'
 export type { SettingsNamespace, SettingsUpdateSource } from './types.ts'
 export type { SettingsNamespaceInput } from './namespace.ts'

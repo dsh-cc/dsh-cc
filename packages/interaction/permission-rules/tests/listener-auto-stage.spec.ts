@@ -501,13 +501,19 @@ describe('listener × System One gauge lane (B2b integration)', () => {
     // Register the two extra namespaces the gauge lane reads structurally,
     // then write the alias overlay and the llm-pi-ai provider record.
     registerNamespaceSafe(mounted.ctx, 'model-aliases' as SettingsNamespace, z.any(), {})
-    registerNamespaceSafe(mounted.ctx, 'llm-pi-ai' as unknown as SettingsNamespace, z.any(), {})
     await mounted.ctx.settings.update('model-aliases' as SettingsNamespace, {
       gauge: { provider: 'deepseek', model: 'llmbox_systemone/laya', protocol: 'systemone' },
     })
-    await mounted.ctx.settings.update('llm-pi-ai' as unknown as SettingsNamespace, {
-      providers: { deepseek: { baseURL: 'http://127.0.0.1:9', apiKeyEnv: 'DSH_TEST_GAUGE_KEY' } },
-    })
+    // The unified model-config source (design 2026-12-16-unify-model-config-
+    // source.md D2): the provider record rides the configEditor override
+    // face, not the settings user layer.
+    mounted.ctx.provide('configEditor', {
+      configuration: () => [{
+        entry: { options: { id: 'llm-pi-ai' } },
+        inherited: {},
+        override: { providers: { deepseek: { baseURL: 'http://127.0.0.1:9', apiKeyEnv: 'DSH_TEST_GAUGE_KEY' } } },
+      }],
+    } as never)
     await arm(mounted.ctx, { classifier: { enabled: true, backend: 'auto' } })
     return { ...mounted, fetches }
   }

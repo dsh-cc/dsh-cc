@@ -14,8 +14,9 @@ import { Context } from '@deepseek-ai/cordis'
 import { resolveDetailedAlias } from '@dsh-cc/model-aliases'
 import { dshHomeFn } from '@dsh-cc/sidecar-io'
 import { registerSettings } from './settings.ts'
-import { createSystemOneDecisionsService, readProviderRecord } from './service.ts'
-import type { DecisionProviderRecord, DecisionTrustedSettingsReader, SystemOneDecisionsService } from './service.ts'
+import { createSystemOneDecisionsService } from './service.ts'
+import type { DecisionProviderRecord, SystemOneDecisionsService } from './service.ts'
+import { readOverrideProviderRecord } from '@dsh-cc/settings/entry-config'
 
 export { DECISION_LANE_ALIAS } from '@dsh-cc/systemone'
 
@@ -150,18 +151,17 @@ export { PROVIDER_RECORD_NAMESPACE } from './service.ts'
 /**
  * Read the trusted provider record for one provider key.
  *
- * The record comes from the cascade's provenance-preserving trusted view
- * (`trustedSection('llm-pi-ai')`, duck-typed) and NEVER from the merged
- * `readUserSection` document: that document carries the project and local
- * (repo-carried) layers, so a checked-in settings file could point a decision
- * (whose answer is adopted into memory) at an endpoint it controls. Fail
- * closed when the settings service has no such API — a route without trusted
+ * The record comes from the profile patch entry config's OVERRIDE face
+ * (`readOverrideProviderRecord`, the unified model-config source — design
+ * docs/plans/2026-12-16-unify-model-config-source.md D2): the decision lane
+ * trusts exactly the document at `~/.dsh/profiles/<p>/cordis.patch.yml`,
+ * which no repo, project, flag, or policy contributor reaches. Fail closed
+ * when the editor service is unreachable — a route without trusted
  * connection facts stays unconfigured.
  */
 function readTrustedProviderRecord(ctx: Context, provider: string): DecisionProviderRecord | undefined {
   try {
-    const settings = ctx.get('settings') as DecisionTrustedSettingsReader | undefined
-    return readProviderRecord(settings, provider)
+    return readOverrideProviderRecord(ctx, provider)
   } catch {
     return undefined
   }
