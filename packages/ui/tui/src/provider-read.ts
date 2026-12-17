@@ -16,6 +16,8 @@ import {
 /** Settings namespace carrying the provider profiles (doc D1/D2). */
 export const PROVIDER_SETTINGS_NAMESPACE = 'llm-pi-ai'
 
+import { PROVIDER_ENTRY_ID, readEntryConfig } from '@dsh-cc/settings/entry-config'
+
 /** Usage line for unknown/unsupported subcommands (§4.1 — never silent). */
 export const PROVIDER_USAGE = 'Usage: /provider [list | add <preset-id> | remove <route>]'
 
@@ -29,24 +31,15 @@ export type SettingsDescribeLike = {
 }
 
 /**
- * Read the `llm-pi-ai` section's user-layer `providers` dict (§4.2). The
- * service may be absent, the namespace unregistered, or the stored shape
- * junk — every degradation returns `{}` so the overlay renders honestly.
+ * Read the configured providers off the profile patch entry config's
+ * COMPOSED face (§4.2; design 2026-12-16-unify-model-config-source.md D2 —
+ * the panel shows what `/model` shows: bundle defaults plus the profile
+ * patch). The editor may be absent or the shape junk — every degradation
+ * returns `{}` so the overlay renders honestly.
  */
-export function readConfiguredProviders(settings: SettingsDescribeLike | undefined): Record<string, unknown> {
-  if (settings === undefined || typeof settings.describe !== 'function') return {}
-  let descriptors: ReadonlyArray<unknown>
-  try {
-    descriptors = settings.describe() ?? []
-  } catch {
-    return {}
-  }
-  const descriptor = descriptors.find(
-    (entry): entry is { ns?: unknown; user?: unknown } =>
-      entry !== null && typeof entry === 'object' && String((entry as { ns?: unknown }).ns) === PROVIDER_SETTINGS_NAMESPACE,
-  )
-  const user = descriptor?.user
-  const providers = user !== null && typeof user === 'object' ? (user as { providers?: unknown }).providers : undefined
+export function readConfiguredProviders(ctx: { get(key: string): unknown }): Record<string, unknown> {
+  const config = readEntryConfig(ctx, PROVIDER_ENTRY_ID)
+  const providers = config?.providers
   if (providers === null || typeof providers !== 'object' || Array.isArray(providers)) return {}
   const out: Record<string, unknown> = {}
   for (const [route, profile] of Object.entries(providers as Record<string, unknown>)) {

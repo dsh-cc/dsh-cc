@@ -37,7 +37,6 @@ import {
   parseProviderArgs,
   readConfiguredProviders,
   renderProviderList,
-  type SettingsDescribeLike,
 } from './provider-read.ts'
 import {
   CUSTOM_PROTOCOLS,
@@ -51,7 +50,6 @@ import {
   reopenField,
 } from './provider-actions.ts'
 import { createDetail } from './provider-detail.ts'
-import { ensureProviderBridge } from './provider-bridge.ts'
 
 export {
   PROVIDER_SETTINGS_NAMESPACE,
@@ -63,7 +61,7 @@ export {
   renderProviderList,
 } from './provider-read.ts'
 export type { ParsedProviderArgs, SettingsDescribeLike } from './provider-read.ts'
-export type { ProviderSettingsOp, SettingsWriteLike } from './provider-settings.ts'
+export type { ProviderSettingsOp } from './provider-settings.ts'
 
 /**
  * The shared seam passed from the runtime (here) into the wizard engines
@@ -333,14 +331,12 @@ export function createProviderSection(rt: ProviderSectionDeps): ProviderRuntime 
   }
 
   async function fetchList(): Promise<ProviderList> {
-    // Q3-addendum bridge (b): before the first read/write use, register the
-    // bridged namespaces on the cascade and one-shot copy the pre-existing
-    // settings.json sections into the live plugin entries. Best-effort.
-    await ensureProviderBridge(rt.ctx)
+    // Unified model-config source (design 2026-12-16-unify-model-config-
+    // source.md D5.6): the boot migration (llm-config-migration) owns the
+    // one-shot copy; the panel reads the composed entry-config face.
     const llm = rt.ctx.get('llm') as LlmManageLike | undefined
     const credentials = rt.ctx.get('credentials') as CredentialsLike | undefined
-    const settings = rt.ctx.get('settings') as SettingsDescribeLike | undefined
-    const configured = readConfiguredProviders(settings)
+    const configured = readConfiguredProviders(rt.ctx)
     const directory = loadDirectory(llm)
     const credentialRefs = [...new Set([...Object.keys(configured), ...directory.map(e => e.provider)])]
       .map(route => credentialRefFor(route))
