@@ -17,6 +17,10 @@
       "types": "./lib/ns/index.d.ts",
       "default": "./lib/ns/index.js"
     },
+    "./entry-config": {
+      "types": "./lib/entry-config.d.ts",
+      "default": "./lib/entry-config.js"
+    },
     "./cascade": {
       "types": "./lib/cascade/index.d.ts",
       "default": "./lib/cascade/index.js"
@@ -54,7 +58,12 @@
     "@deepseek-ai/dsh-home-paths": "link:../../../../deepseek-harness/packages/util/home-paths",
     "@deepseek-ai/dsh-util-values": "link:../../../../deepseek-harness/packages/util/values",
     "@deepseek-ai/schemastery": "link:../../../../deepseek-harness/vendor/schemastery",
-    "vitest": "^4.1.8"
+    "vitest": "^4.1.8",
+    "@deepseek-ai/dsh-app-boot": "link:../../../../deepseek-harness/packages/boot/app-boot",
+    "@deepseek-ai/dsh-config-editor": "link:../../../../deepseek-harness/packages/boot/config-editor",
+    "@deepseek-ai/dsh-agent-default-model": "link:../../../../deepseek-harness/packages/core/agent-default-model",
+    "@deepseek-ai/cordis-plugin-loader": "link:../../../../deepseek-harness/vendor/loader",
+    "@dsh-cc/sidecar-io": "link:../../observability/sidecar-io"
   },
   "publishConfig": {
     "access": "public"

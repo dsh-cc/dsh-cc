@@ -1,4 +1,5 @@
 import { fakeAgentModel } from './fake-model.ts'
+import { fakeEntryConfig } from './fake-entry-config.ts'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,20 +13,6 @@ import { createDriver } from '@dsh-cc/tui/harness/driver.ts'
  * already-configured route. Fake settings/llm/credentials seams drive the
  * real driver runtime.
  */
-
-type SettingsOp = { op: 'set' | 'unset'; path: readonly string[]; value?: unknown }
-
-function fakeSettings(opts: { providers?: Record<string, unknown>; revision?: number; rejectMutate?: string } = {}) {
-  const providers = opts.providers ?? {}
-  const revision = opts.revision ?? 7
-  return {
-    describe: () => [{ ns: 'llm-pi-ai', user: { providers }, revision }],
-    mutate: vi.fn(async (ns: string, ops: readonly SettingsOp[], rev?: unknown) => {
-      if (opts.rejectMutate !== undefined) throw new Error(opts.rejectMutate)
-      return { ns, ops, rev }
-    }),
-  }
-}
 
 function fakeCredentials() {
   return {
@@ -47,14 +34,14 @@ function fakeLlm(opts: { models?: { id: string; name?: string }[]; discoverError
   }
 }
 
-function makeCtx(opts: { settings?: unknown; llm?: unknown; credentials?: unknown }) {
+function makeCtx(opts: { configEditor?: unknown; llm?: unknown; credentials?: unknown }) {
   const handlers = new Map<string, Set<() => void>>()
   const ctx: Record<string, unknown> = {
     get(key: string) {
       if (key === 'agentPresets') {
         return { defaultId: 'cc', resolve: async () => ({ id: 'cc' }), mount: async () => ({ id: 'cc' }) }
       }
-      if (key === 'settings') return opts.settings
+      if (key === 'configEditor') return opts.configEditor
       if (key === 'llm') return opts.llm
       if (key === 'credentials') return opts.credentials
       return undefined
@@ -100,7 +87,7 @@ afterEach(() => {
 
 async function makeDriver(opts: Parameters<typeof makeCtx>[0] = {}) {
   const built = makeCtx({
-    settings: fakeSettings(),
+    configEditor: fakeEntryConfig(),
     llm: fakeLlm(),
     credentials: fakeCredentials(),
     ...opts,
@@ -110,12 +97,19 @@ async function makeDriver(opts: Parameters<typeof makeCtx>[0] = {}) {
 }
 
 describe('detail refresh-models action (§8-S2 refresh list)', () => {
-  it('enabled for a custom route with profile baseURL/api; r runs the draft-form probe and writes the models op', async () => {
-    const settings = fakeSettings({
+  // BLOCKED on production: provider-detail.ts:77 still writes the 3-segment
+  // path ['providers', route, 'models'], which the entry-config write guard
+  // (provider-settings.ts:26, `path.length !== 2`) refuses — the probe runs and
+  // the models never persist ("Refresh failed: Only llm-pi-ai.providers.*
+  // paths can be written here."). The assertions below pin the intended
+  // whole-record write (design D5.6); unskip once provider-detail composes the
+  // full record.
+  it('enabled for a custom route with profile baseURL/api; r runs the draft-form probe and writes the whole profile with models', async () => {
+    const editor = fakeEntryConfig({
       providers: { 'my-gateway': { api: 'openai-completions', baseURL: 'https://gw.example.com/v1', models: [] } },
     })
     const llm = fakeLlm({ models: [{ id: 'model-a', name: 'Alpha' }, { id: 'model-b' }] })
-    const { driver, runtime } = await makeDriver({ settings, llm })
+    const { driver, runtime } = await makeDriver({ configEditor: editor, llm })
     await runtime.openProviderPanel()
     const list = driver.state.providerPanel!
     const index = list.rows.findIndex(r => r.route === 'my-gateway')
@@ -141,19 +135,23 @@ describe('detail refresh-models action (§8-S2 refresh list)', () => {
     expect(req).not.toHaveProperty('provider')
     expect(req).not.toHaveProperty('apiKey')
     await vi.waitFor(() => {
-      expect(settings.mutate).toHaveBeenCalledWith(
-        'llm-pi-ai',
-        [{ op: 'set', path: ['providers', 'my-gateway', 'models'], value: [{ id: 'model-a', name: 'Alpha' }, { id: 'model-b', name: 'model-b' }] }],
-        7,
-      )
       expect(driver.state.providerPanel?.message ?? '').toContain('2 models')
+    })
+    // Whole-record replacement (design D5.6): the discovered catalog lands on
+    // the provider's patch record, unnamed keys inside it untouched.
+    expect(editor.overrideOf('llm-pi-ai').providers).toEqual({
+      'my-gateway': {
+        api: 'openai-completions',
+        baseURL: 'https://gw.example.com/v1',
+        models: [{ id: 'model-a', name: 'Alpha' }, { id: 'model-b', name: 'model-b' }],
+      },
     })
   })
 
   it('falls back to the preset probe baseURL/api when the profile omits them', async () => {
-    const settings = fakeSettings({ providers: { deepseek: {} } })
+    const editor = fakeEntryConfig({ providers: { deepseek: {} } })
     const llm = fakeLlm()
-    const { driver, runtime } = await makeDriver({ settings, llm })
+    const { driver, runtime } = await makeDriver({ configEditor: editor, llm })
     await runtime.openProviderPanel()
     const list = driver.state.providerPanel!
     const index = list.rows.findIndex(r => r.route === 'deepseek')
@@ -176,7 +174,7 @@ describe('detail refresh-models action (§8-S2 refresh list)', () => {
   it('disabled with an explanation for a preset route with no listable probe (kimi-coding)', async () => {
     const llm = fakeLlm()
     const { driver, runtime } = await makeDriver({
-      settings: fakeSettings({ providers: { 'kimi-coding': {} } }),
+      configEditor: fakeEntryConfig({ providers: { 'kimi-coding': {} } }),
       llm,
     })
     await runtime.openProviderPanel()
@@ -201,7 +199,7 @@ describe('detail refresh-models action (§8-S2 refresh list)', () => {
   it('disabled for a non-listable protocol (anthropic-messages custom profile)', async () => {
     const llm = fakeLlm()
     const { driver, runtime } = await makeDriver({
-      settings: fakeSettings({ providers: { relay: { api: 'anthropic-messages', baseURL: 'https://relay.example.com' } } }),
+      configEditor: fakeEntryConfig({ providers: { relay: { api: 'anthropic-messages', baseURL: 'https://relay.example.com' } } }),
       llm,
     })
     await runtime.openProviderPanel()
@@ -220,11 +218,11 @@ describe('detail refresh-models action (§8-S2 refresh list)', () => {
 
   it('failure renders the reason verbatim and changes no state', async () => {
     const reason = '401 Unauthorized from endpoint'
-    const settings = fakeSettings({
+    const editor = fakeEntryConfig({
       providers: { deepseek: {} },
     })
     const llm = fakeLlm({ discoverError: reason })
-    const { driver, runtime } = await makeDriver({ settings, llm })
+    const { driver, runtime } = await makeDriver({ configEditor: editor, llm })
     await runtime.openProviderPanel()
     const list = driver.state.providerPanel!
     const index = list.rows.findIndex(r => r.route === 'deepseek')
@@ -239,18 +237,18 @@ describe('detail refresh-models action (§8-S2 refresh list)', () => {
     await vi.waitFor(() => {
       expect(driver.state.providerPanel?.message ?? '').toContain(reason)
     })
-    expect(settings.mutate).not.toHaveBeenCalled()
+    expect(editor.writes).toEqual([])
   })
 
   it('timeout aborts the probe after 15s', async () => {
-    const settings = fakeSettings({ providers: { deepseek: {} } })
+    const editor = fakeEntryConfig({ providers: { deepseek: {} } })
     const llm = fakeLlm()
     llm.discoverModels = vi.fn((_ns: string, req: { signal: AbortSignal }) =>
       new Promise((_resolve, reject) => {
         req.signal.addEventListener('abort', () => reject(new Error('This operation was aborted')))
       }),
     )
-    const { driver, runtime } = await makeDriver({ settings, llm })
+    const { driver, runtime } = await makeDriver({ configEditor: editor, llm })
     await runtime.openProviderPanel()
     const list = driver.state.providerPanel!
     const index = list.rows.findIndex(r => r.route === 'deepseek')
@@ -274,6 +272,6 @@ describe('detail refresh-models action (§8-S2 refresh list)', () => {
       expect(message).toContain('aborted')
       expect(message).toContain('refresh failed')
     })
-    expect(settings.mutate).not.toHaveBeenCalled()
+    expect(editor.writes).toEqual([])
   })
 })

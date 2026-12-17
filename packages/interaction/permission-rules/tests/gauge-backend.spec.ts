@@ -4,20 +4,26 @@ import type { ToolExecution } from '@dsh-cc/tools'
 import { resolveClassifierBackend, resolveProbeBackend, GAUGE_UNRESOLVABLE_KEY, GAUGE_WINDOW_MISMATCH_KEY } from '../src/gauge-backend.ts'
 import { resetPolicyWarned, type PolicyWarn } from '../src/route-policy.ts'
 
-/** Minimal ctx face: only `settings` (and a logger) are consulted. The gauge
- * read seam is the describe-based RAW USER OVERRIDE (Q3 bridge), so doubles
- * expose `describe()` rather than a resolved-value `get`. */
+/** Minimal ctx face: `settings` (resolved-alias readers) plus the
+ * configEditor override double carrying the `llm-pi-ai` provider records —
+ * the unified model-config source (design
+ * docs/plans/2026-12-16-unify-model-config-source.md D2): the decision lane
+ * reads the profile patch's override face, not the settings user layer. */
 function ctxWith(namespaces: Record<string, unknown>): Context {
+  const { 'llm-pi-ai': llmSection, ...rest } = namespaces
   return {
     get: (name: string) =>
       name === 'settings'
-        ? {
-            // `get` serves the resolved-alias readers; `describe` serves the
-            // Q3 user-override read seam the gauge provider record goes through.
-            get: (ns: string) => namespaces[ns],
-            describe: () => Object.entries(namespaces).map(([ns, user]) => ({ ns, user })),
-          }
-        : undefined,
+        ? { get: (ns: string) => rest[ns], describe: () => Object.entries(rest).map(([ns, user]) => ({ ns, user })) }
+        : name === 'configEditor'
+          ? {
+              configuration: () => [{
+                entry: { options: { id: 'llm-pi-ai' } },
+                inherited: {},
+                override: llmSection ?? {},
+              }],
+            }
+          : undefined,
     logger: { warn: () => {}, debug: () => {}, info: () => {} },
   } as unknown as Context
 }
@@ -153,10 +159,12 @@ describe('resolveClassifierBackend (B2b)', () => {
       get: (name: string) =>
         name === 'settings'
           ? {
-              get: (ns: string) => (ns === 'model-aliases' ? gaugeAlias({ provider: 'deepseek' }) : ns === 'llm-pi-ai' ? providerRecord()['llm-pi-ai'] : undefined),
-              describe: () => [{ ns: 'model-aliases', user: gaugeAlias({ provider: 'deepseek' }) }, { ns: 'llm-pi-ai', user: providerRecord()['llm-pi-ai'] }],
+              get: (ns: string) => (ns === 'model-aliases' ? gaugeAlias({ provider: 'deepseek' }) : undefined),
+              describe: () => [{ ns: 'model-aliases', user: gaugeAlias({ provider: 'deepseek' }) }],
             }
-          : name === 'credentials'
+          : name === 'configEditor'
+            ? { configuration: () => [{ entry: { options: { id: 'llm-pi-ai' } }, inherited: {}, override: providerRecord()['llm-pi-ai'] }] }
+            : name === 'credentials'
             ? { resolve: async (ref: string) => ({ value: ref === 'GAUGE_TEST_KEY' ? 'from-credentials' : undefined }) }
             : undefined,
       logger: { warn: () => {}, debug: () => {} },

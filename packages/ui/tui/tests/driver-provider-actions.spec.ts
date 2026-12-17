@@ -1,4 +1,5 @@
 import { fakeAgentModel } from './fake-model.ts'
+import { DEFAULT_MODEL_ENTRY, PROVIDER_ENTRY, fakeEntryConfig } from './fake-entry-config.ts'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -31,31 +32,23 @@ interface FakeSession {
   model?: string
 }
 
-type SettingsOp = { op: 'set' | 'unset'; path: readonly string[]; value?: unknown }
+type FakeEntryConfig = ReturnType<typeof fakeEntryConfig>
 
-function fakeSettings(opts: {
+/** Profile-patch entry config double for both write flows: `editRow()` is the
+ * commit the entry-config primitives go through (design D5.6), and the
+ * override store it updates is what the post-write assertions read. */
+function fakeEditor(opts: {
   providers?: Record<string, unknown>
-  revision?: number
-  rejectMutate?: string
-  rejectReplace?: string
-} = {}) {
-  const providers = opts.providers ?? {}
-  const revision = opts.revision ?? 7
-  return {
-    describe: () => [
-      { ns: 'llm-pi-ai', user: { providers }, revision },
-      { ns: 'agent-default-model', user: {}, revision },
-    ],
-    mutate: vi.fn(async (ns: string, ops: readonly SettingsOp[], rev?: unknown) => {
-      if (opts.rejectMutate !== undefined) throw new Error(opts.rejectMutate)
-      return { ns, ops, rev }
-    }),
-    replace: vi.fn(async (ns: string, value: unknown, rev?: unknown) => {
-      if (opts.rejectReplace !== undefined) throw new Error(opts.rejectReplace)
-      return { ns, value, rev }
-    }),
-  }
+  /** Verbatim write rejection for the `llm-pi-ai` entry (the old `rejectMutate`). */
+  rejectProvider?: string
+} = {}): FakeEntryConfig {
+  const reject: Record<string, string> = {}
+  if (opts.rejectProvider !== undefined) reject[PROVIDER_ENTRY] = opts.rejectProvider
+  return fakeEntryConfig({ providers: opts.providers, reject })
 }
+
+/** The `llm-pi-ai` providers map as the panel's composed face reports it. */
+const providersOf = (editor: FakeEntryConfig): Record<string, unknown> => editor.overrideOf(PROVIDER_ENTRY).providers as Record<string, unknown>
 
 function fakeCredentials(opts: {
   describe?: (ref: string) => { configured: boolean; source?: string; writable?: boolean } | undefined
@@ -90,7 +83,7 @@ function fakeLlm(opts: {
 
 function makeCtx(opts: {
   session?: FakeSession
-  settings?: unknown
+  configEditor?: unknown
   llm?: unknown
   credentials?: unknown
 }) {
@@ -101,7 +94,7 @@ function makeCtx(opts: {
       if (key === 'agentPresets') {
         return { defaultId: 'cc', resolve: async () => ({ id: 'cc' }), mount: async () => ({ id: 'cc' }) }
       }
-      if (key === 'settings') return opts.settings
+      if (key === 'configEditor') return opts.configEditor
       if (key === 'llm') return opts.llm
       if (key === 'credentials') return opts.credentials
       return undefined
@@ -152,7 +145,7 @@ afterEach(() => {
 
 async function makeDriver(opts: Parameters<typeof makeCtx>[0] = {}) {
   const built = makeCtx({
-    settings: fakeSettings({ providers: { 'kimi-coding': { models: [{ id: 'k1' }] } } }),
+    configEditor: fakeEditor({ providers: { 'kimi-coding': { models: [{ id: 'k1' }] } } }),
     llm: fakeLlm(),
     credentials: fakeCredentials(),
     ...opts,
@@ -219,22 +212,18 @@ describe('mount: /provider registration + dispatch', () => {
 })
 
 describe('add-preset wizard (§4.3)', () => {
-  it('happy path: raw key to credentials.set, exact mutate payload, draft-form probe, N-models message', async () => {
-    const settings = fakeSettings({ providers: {} })
+  it('happy path: raw key to credentials.set, exact provider record, draft-form probe, N-models message', async () => {
+    const editor = fakeEditor({ providers: {} })
     const credentials = fakeCredentials()
     const llm = fakeLlm()
-    const { driver, runtime } = await makeDriver({ settings, credentials, llm })
+    const { driver, runtime } = await makeDriver({ configEditor: editor, credentials, llm })
     await runtime.openProviderPanel('add deepseek')
 
     runtime.panelType('sk-test-123')
     runtime.panelSubmit()
 
     await vi.waitFor(() => {
-      expect(settings.mutate).toHaveBeenCalledWith(
-        'llm-pi-ai',
-        [{ op: 'set', path: ['providers', 'deepseek'], value: { apiKeyEnv: 'DEEPSEEK_API_KEY' } }],
-        7,
-      )
+      expect(providersOf(editor)).toEqual({ deepseek: { apiKeyEnv: 'DEEPSEEK_API_KEY' } })
     })
     // Raw key goes to the credential store, never into settings.
     expect(credentials.set).toHaveBeenCalledWith('DEEPSEEK_API_KEY', 'sk-test-123')
@@ -276,7 +265,7 @@ describe('add-preset wizard (§4.3)', () => {
     const credentials = fakeCredentials({ describe: () => ({ configured: true, source: 'env', writable: false }) })
     const { driver, runtime } = await makeDriver({
       credentials,
-      settings: fakeSettings({ providers: { 'kimi-coding': {}, deepseek: {} } }),
+      configEditor: fakeEditor({ providers: { 'kimi-coding': {}, deepseek: {} } }),
     })
     await runtime.openProviderPanel('add deepseek')
     const panel = driver.state.providerPanel!
@@ -304,15 +293,15 @@ describe('add-preset wizard (§4.3)', () => {
 
   it('validator refusal renders the error verbatim; no state change, wizard stays on the key step', async () => {
     const refusal = 'settings-rejected: route deepseek: model list empty'
-    const settings = fakeSettings({ providers: {}, rejectMutate: refusal })
+    const editor = fakeEditor({ providers: {}, rejectProvider: refusal })
     const credentials = fakeCredentials()
     const llm = fakeLlm()
-    const { driver, runtime } = await makeDriver({ settings, credentials, llm })
+    const { driver, runtime } = await makeDriver({ configEditor: editor, credentials, llm })
     await runtime.openProviderPanel('add deepseek')
     runtime.panelType('sk-x')
     runtime.panelSubmit()
     await vi.waitFor(() => {
-      expect(settings.mutate).toHaveBeenCalled()
+      expect(editor.attempts).toContain(PROVIDER_ENTRY)
     })
     await vi.waitFor(() => {
       const panel = driver.state.providerPanel!
@@ -324,8 +313,8 @@ describe('add-preset wizard (§4.3)', () => {
   })
 
   it('set as default writes agent-default-model; failures are tolerated with a note', async () => {
-    const settings = fakeSettings({ providers: {} })
-    const { driver, runtime } = await makeDriver({ settings })
+    const editor = fakeEditor({ providers: {} })
+    const { driver, runtime } = await makeDriver({ configEditor: editor })
     await runtime.openProviderPanel('add deepseek')
     runtime.panelType('sk-y')
     runtime.panelSubmit()
@@ -334,14 +323,16 @@ describe('add-preset wizard (§4.3)', () => {
     })
     runtime.panelSubmit()
     await vi.waitFor(() => {
-      expect(settings.replace).toHaveBeenCalledWith('agent-default-model', { provider: 'deepseek', model: 'deepseek-chat' }, 7)
+      // The pair lands on the patch row; the effort key is cleared explicitly
+      // (the primitive is passed `reasoningEffort: null`).
+      expect(editor.overrideOf(DEFAULT_MODEL_ENTRY)).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
     })
 
     // Every failure in this step is tolerated (D8(c) — opportunistic seed).
-    const failing = fakeSettings({ providers: {}, rejectReplace: 'cascade closed' })
+    const failing = fakeEditor({ providers: {} })
     const llmFail = fakeLlm()
     llmFail.listModels = vi.fn(async () => { throw new Error('llm gone') })
-    const { driver: d2, runtime: rt2 } = await makeDriver({ settings: failing, llm: llmFail })
+    const { driver: d2, runtime: rt2 } = await makeDriver({ configEditor: failing, llm: llmFail })
     await rt2.openProviderPanel('add deepseek')
     rt2.panelType('sk-z')
     rt2.panelSubmit()
@@ -353,29 +344,30 @@ describe('add-preset wizard (§4.3)', () => {
       const note = d2.state.providerPanel?.message ?? d2.state.providerPanel?.wizard?.note ?? ''
       expect(note.length).toBeGreaterThan(0)
     })
-    expect(failing.replace).not.toHaveBeenCalled()
+    // The provider record went through; the default-model row was never reached.
+    expect(failing.attempts).toEqual([PROVIDER_ENTRY])
   })
 
   it('empty key submit aborts without writing anything', async () => {
-    const settings = fakeSettings({ providers: {} })
+    const editor = fakeEditor({ providers: {} })
     const credentials = fakeCredentials()
-    const { driver, runtime } = await makeDriver({ settings, credentials })
+    const { driver, runtime } = await makeDriver({ configEditor: editor, credentials })
     await runtime.openProviderPanel('add deepseek')
     runtime.panelSubmit()
     const panel = driver.state.providerPanel!
     expect(panel.phase).toBe('list')
     expect(panel.message ?? '').toContain('nothing was written')
     expect(credentials.set).not.toHaveBeenCalled()
-    expect(settings.mutate).not.toHaveBeenCalled()
+    expect(editor.attempts).toEqual([])
   })
 })
 
 describe('remove flow (§4.4)', () => {
-  it('unset payload, managed-only credential-drop offer, current-route warning', async () => {
-    const settings = fakeSettings({ providers: { 'kimi-coding': { models: [{ id: 'k1' }] } } })
+  it('explicit null removal, managed-only credential-drop offer, current-route warning', async () => {
+    const editor = fakeEditor({ providers: { 'kimi-coding': { models: [{ id: 'k1' }] } } })
     const credentials = fakeCredentials()
     const { driver, runtime } = await makeDriver({
-      settings,
+      configEditor: editor,
       credentials,
       session: { id: 's-a', provider: 'kimi-coding', model: 'k1' },
     })
@@ -386,7 +378,8 @@ describe('remove flow (§4.4)', () => {
     expect(panel.message ?? '').toContain('keeps its current model')
     runtime.panelSubmit()
     await vi.waitFor(() => {
-      expect(settings.mutate).toHaveBeenCalledWith('llm-pi-ai', [{ op: 'unset', path: ['providers', 'kimi-coding'] }], 7)
+      // Deletion is an explicit null through the primitive (§D5.6), never omission.
+      expect(providersOf(editor)).toEqual({})
     })
     // Managed credential: the drop offer appears.
     await vi.waitFor(() => {
@@ -401,13 +394,13 @@ describe('remove flow (§4.4)', () => {
   })
 
   it('env-supplied credential is never touched; no drop offer', async () => {
-    const settings = fakeSettings({ providers: { deepseek: {} } })
+    const editor = fakeEditor({ providers: { deepseek: {} } })
     const credentials = fakeCredentials({ describe: () => ({ configured: true, source: 'env', writable: false }) })
-    const { driver, runtime } = await makeDriver({ settings, credentials })
+    const { driver, runtime } = await makeDriver({ configEditor: editor, credentials })
     await runtime.openProviderPanel('remove deepseek')
     runtime.panelSubmit()
     await vi.waitFor(() => {
-      expect(settings.mutate).toHaveBeenCalledWith('llm-pi-ai', [{ op: 'unset', path: ['providers', 'deepseek'] }], 7)
+      expect(providersOf(editor)).toEqual({})
       expect(driver.state.providerPanel?.phase).toBe('list')
     })
     expect(credentials.unset).not.toHaveBeenCalled()
@@ -431,10 +424,10 @@ describe('custom-provider wizard (§4.6)', () => {
   }
 
   it('end-to-end: normalized id, select protocol, fetch prefill, full profile persist', async () => {
-    const settings = fakeSettings({ providers: {} })
+    const editor = fakeEditor({ providers: {} })
     const credentials = fakeCredentials()
     const llm = fakeLlm({ models: [{ id: 'm1' }, { id: 'm2' }] })
-    const { driver, runtime } = await makeDriver({ settings, credentials, llm })
+    const { driver, runtime } = await makeDriver({ configEditor: editor, credentials, llm })
     await openCustom(runtime)
 
     let panel = driver.state.providerPanel!
@@ -489,20 +482,14 @@ describe('custom-provider wizard (§4.6)', () => {
       expect(done.steps[done.stepIndex]).toBe('done')
     })
     expect(credentials.set).toHaveBeenCalledWith('DSH_PROVIDER_MY_GATEWAY_API_KEY', 'sk-custom')
-    expect(settings.mutate).toHaveBeenCalledWith(
-      'llm-pi-ai',
-      [{
-        op: 'set',
-        path: ['providers', 'my-gateway'],
-        value: {
-          apiKeyEnv: 'DSH_PROVIDER_MY_GATEWAY_API_KEY',
-          api: 'openai-responses',
-          baseURL: 'https://gw.example.com/v1',
-          models: [{ id: 'm1' }, { id: 'm2' }],
-        },
-      }],
-      7,
-    )
+    expect(providersOf(editor)).toEqual({
+      'my-gateway': {
+        apiKeyEnv: 'DSH_PROVIDER_MY_GATEWAY_API_KEY',
+        api: 'openai-responses',
+        baseURL: 'https://gw.example.com/v1',
+        models: [{ id: 'm1' }, { id: 'm2' }],
+      },
+    })
   })
 
   it('route collision is refused in place', async () => {
@@ -519,14 +506,14 @@ describe('custom-provider wizard (§4.6)', () => {
 
 describe('degraded seams (§7)', () => {
   it('no llm seam: persist still works, probe skipped with a note', async () => {
-    const settings = fakeSettings({ providers: {} })
+    const editor = fakeEditor({ providers: {} })
     const credentials = fakeCredentials()
-    const { driver, runtime } = await makeDriver({ settings, credentials, llm: undefined })
+    const { driver, runtime } = await makeDriver({ configEditor: editor, credentials, llm: undefined })
     await runtime.openProviderPanel('add deepseek')
     runtime.panelType('sk-nollm')
     runtime.panelSubmit()
     await vi.waitFor(() => {
-      expect(settings.mutate).toHaveBeenCalled()
+      expect(providersOf(editor)).toEqual({ deepseek: { apiKeyEnv: 'DEEPSEEK_API_KEY' } })
       const panel = driver.state.providerPanel!.wizard!
       expect(panel.steps[panel.stepIndex]).toBe('done')
     })
@@ -537,10 +524,10 @@ describe('degraded seams (§7)', () => {
 
 describe('secret hygiene (§6)', () => {
   it('the typed key never reaches the store, view snapshots, transcript, or the Input after the flow', async () => {
-    const settings = fakeSettings({ providers: {} })
+    const editor = fakeEditor({ providers: {} })
     const credentials = fakeCredentials()
     const llm = fakeLlm()
-    const { driver, runtime } = await makeDriver({ settings, credentials, llm })
+    const { driver, runtime } = await makeDriver({ configEditor: editor, credentials, llm })
     await runtime.openProviderPanel('add deepseek')
     runtime.panelType('sk-super-secret-value')
     runtime.panelSubmit()
