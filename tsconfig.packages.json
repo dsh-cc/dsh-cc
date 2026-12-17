@@ -193,6 +193,9 @@
       "path": "./packages/settings/settings"
     },
     {
+      "path": "./packages/settings/llm-config-migration"
+    },
+    {
       "path": "./packages/session/command-cost"
     },
     {
