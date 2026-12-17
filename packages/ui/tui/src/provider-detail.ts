@@ -25,7 +25,7 @@ import {
   envShadowLine,
   openField,
 } from './provider-actions.ts'
-import { setAsDefault, settingsWriteOf, writeRoute } from './provider-settings.ts'
+import { setAsDefault, writeRoute } from './provider-settings.ts'
 import type { ProviderCore } from './provider-command.ts'
 
 /** §4.4 removal warning for the currently-selected route (doc D8d). */
@@ -54,7 +54,7 @@ export function createDetail(core: ProviderCore): {
    * and changes no state; the probe aborts after 15 s.
    */
   const refreshModels = async (route: string): Promise<void> => {
-    const profile = (readConfiguredProviders(settingsWriteOf(core))[route] ?? {}) as Record<string, unknown>
+    const profile = (readConfiguredProviders(core.rt.ctx)[route] ?? {}) as Record<string, unknown>
     const probe = refreshProbeFor(profile, presetByRoute(route))
     const llm = rt.ctx.get('llm') as LlmManageLike | undefined
     if (!probe.ok) {
@@ -74,7 +74,12 @@ export function createDetail(core: ProviderCore): {
         signal: controller.signal,
       })
       const mapped = models.map(m => ({ id: m.id, name: m.name ?? m.id }))
-      const error = await writeRoute(core, { op: 'set', path: ['providers', route, 'models'], value: mapped })
+      // Whole-record write (design D6): compose the full profile from the
+      // live composed face and replace it, so a models-only refresh never
+      // drops the record's other fields (the old 3-segment path-op write
+      // mutated a subtree the direct primitive deliberately does not).
+      const profile = readConfiguredProviders(core.rt.ctx)[route] as Record<string, unknown> | undefined
+      const error = await writeRoute(core, { op: 'set', path: ['providers', route], value: { ...(profile ?? {}), models: mapped } })
       if (error !== undefined) {
         core.patch(p => setMessage(p, `Refresh failed: ${error}`))
         return
@@ -105,7 +110,7 @@ export function createDetail(core: ProviderCore): {
     jumpToRemove(route: string): void {
       const panel = rt.state().providerPanel
       if (panel === undefined) return
-      if (!Object.hasOwn(readConfiguredProviders(settingsWriteOf(core)), route)) {
+      if (!Object.hasOwn(readConfiguredProviders(core.rt.ctx), route)) {
         rt.emit(setProviderOverlay(rt.state(), setMessage(backToList(panel), `Route "${route}" is not configured — /provider list shows the configured routes.`)))
         return
       }
@@ -114,7 +119,7 @@ export function createDetail(core: ProviderCore): {
     },
 
     async refreshDetail(route: string): Promise<void> {
-      const profile = (readConfiguredProviders(settingsWriteOf(core))[route] ?? {}) as Record<string, unknown>
+      const profile = (readConfiguredProviders(core.rt.ctx)[route] ?? {}) as Record<string, unknown>
       const ref = credentialRefFor(route)
       const state = await core.describeRef(ref)
       const envLocked = state?.source === 'env' || state?.writable === false

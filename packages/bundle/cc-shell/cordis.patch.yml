@@ -283,3 +283,16 @@
         root: !!js dshHomePath('sessions')
         compression: zstd
         coldAfterDays: 30
+
+# Web search provider selection. The cc lanes replace the harness settings service with the
+# cascade, so no settings path reaches the web runtime's volatile: `web-settings-bridge` mirrors
+# `~/.dsh/settings.json`'s `web.searchProvider` into the live `web` entry, and
+# `web-search-tavily` registers the provider that value can select. Both are inert until the user
+# writes the key.
+- insert:
+    - id: web-settings-bridge
+      name: '@dsh-cc/web-settings-bridge'
+    - id: web-search-tavily
+      name: '@dsh-cc/web-search-tavily'
+      config:
+        apiKeyEnv: TAVILY_API_KEY

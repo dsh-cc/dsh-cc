@@ -1,4 +1,5 @@
 import { fakeAgentModel } from './fake-model.ts'
+import { fakeEntryConfig } from './fake-entry-config.ts'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -34,7 +35,7 @@ interface FakeSession {
 
 function makeCtx(opts: {
   session?: FakeSession
-  settings?: unknown
+  configEditor?: unknown
   llm?: unknown
   credentials?: unknown
 }) {
@@ -69,7 +70,7 @@ function makeCtx(opts: {
       if (key === 'agentPresets') {
         return { defaultId: 'cc', resolve: async () => ({ id: 'cc' }), mount: async () => ({ id: 'cc' }) }
       }
-      if (key === 'settings') return opts.settings
+      if (key === 'configEditor') return opts.configEditor
       if (key === 'llm') return opts.llm
       if (key === 'credentials') return opts.credentials
       return undefined
@@ -112,15 +113,14 @@ const fakeLlm: LlmManageLike = {
   discoverModels: async () => [],
 }
 
-const fakeSettings = () => ({
-  describe: () => [
-    { ns: 'other-ns', user: {}, revision: 1 },
-    { ns: 'llm-pi-ai', user: { providers: { 'kimi-coding': { models: [{ id: 'a' }, { id: 'b' }] }, deepseek: {} } }, revision: 7 },
-  ],
+/** Profile-patch entry config double: the panel reads the COMPOSED face
+ * (`entries()` → `options.config.providers`), not a settings namespace. */
+const fakeConfigEditor = () => fakeEntryConfig({
+  providers: { 'kimi-coding': { models: [{ id: 'a' }, { id: 'b' }] }, deepseek: {} },
 })
 
 async function makeDriver(extra?: Parameters<typeof makeCtx>[0]) {
-  const built = makeCtx({ settings: fakeSettings(), llm: fakeLlm, credentials: managedCreds, ...extra })
+  const built = makeCtx({ configEditor: fakeConfigEditor(), llm: fakeLlm, credentials: managedCreds, ...extra })
   const driver = await createDriver(built.ctx as never, { cwd: '/w/proj', branchProbe: async () => undefined })
   return { driver, ...built }
 }
@@ -184,7 +184,7 @@ describe('createDriver providerRuntime (read path)', () => {
   })
 
   it('absent seams still open the panel with honest unavailable rows (no throw)', async () => {
-    const { driver } = await makeDriver({ settings: undefined, llm: undefined, credentials: undefined })
+    const { driver } = await makeDriver({ configEditor: undefined, llm: undefined, credentials: undefined })
     await expect(driver.providerRuntime.openProviderPanel()).resolves.toBeUndefined()
     const panel = driver.state.providerPanel
     expect(panel?.phase).toBe('list')
@@ -209,13 +209,14 @@ describe('createDriver providerRuntime (read path)', () => {
   })
 
   it('live refresh: llm/adapters-updated rebuilds rows while open; nothing after close', async () => {
-    const settings = fakeSettings()
-    const { driver, fire } = await makeDriver({ settings })
+    const editor = fakeConfigEditor()
+    const { driver, fire } = await makeDriver({ configEditor: editor })
     await driver.providerRuntime.openProviderPanel()
     expect(driver.state.providerPanel?.rows.map(r => r.route)).not.toContain('new-route')
 
-    // Second terminal wrote settings; the seam now reports the new route.
-    settings.describe = () => [{ ns: 'llm-pi-ai', user: { providers: { 'new-route': {} } }, revision: 8 }]
+    // Second terminal wrote the profile patch; the composed face now reports
+    // the new route.
+    editor.setProviders({ 'new-route': {} })
     fire('llm/adapters-updated')
     await vi.waitFor(() => {
       expect(driver.state.providerPanel?.rows.filter(r => r.section === 'configured').map(r => r.route)).toEqual(['new-route'])

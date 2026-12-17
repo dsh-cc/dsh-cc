@@ -16,7 +16,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ToolExecution } from '@dsh-cc/tools'
 import { resolveDetailedAlias } from '@dsh-cc/model-aliases'
-import { readUserSection } from '@dsh-cc/settings/ns'
+import { readOverrideProviderRecord } from '@dsh-cc/settings/entry-config'
 import { resolveGaugeContextWindow } from './gauge-adapter.ts'
 import { pickGaugeRouteName, type ClassifierBackend, type PolicyWarn } from './route-policy.ts'
 import type { ClassifierRoute } from './llm-classifier.ts'
@@ -90,17 +90,13 @@ export async function assembleSystemOneBackend(
   const model = resolved?.model ?? parent?.model
   if (provider === undefined || provider.length === 0 || model === undefined || model.length === 0) return null
 
-  // Provider connection facts from the `llm-pi-ai` user override — the same
-  // user-layer section the TUI provider flows read. Q3 disposition (bridge,
-  // migration plan addendum): the rc.2 adapter reads its own entry Config, so
-  // the bridge's user-override read seam is the source of truth here, not the
-  // namespace's resolved value. Structural read.
-  const settings = ctx.get('settings') as { describe?: () => ReadonlyArray<{ ns?: unknown; user?: unknown }> } | undefined
-  const raw = readUserSection(settings, 'llm-pi-ai')
-  const providers = (raw as { providers?: unknown } | undefined)?.providers
-  const record = (typeof providers === 'object' && providers !== null
-    ? (providers as Record<string, unknown>)[provider]
-    : undefined) as GaugeProviderRecord | undefined
+  // Provider connection facts from the profile patch entry config's OVERRIDE
+  // face — the unified model-config source (design
+  // docs/plans/2026-12-16-unify-model-config-source.md D2). The override
+  // slice is the only face the decision lane trusts: no repo, project, flag,
+  // or policy contributor reaches it. Fail-closed when the editor service is
+  // unreachable or carries no record for the provider.
+  const record = readOverrideProviderRecord(ctx, provider) as GaugeProviderRecord | undefined
   const baseURL = typeof record?.baseURL === 'string' && record.baseURL.length > 0 ? record.baseURL : undefined
   if (record === undefined || baseURL === undefined) {
     deps.warnOnce(GAUGE_UNRESOLVABLE_KEY, GAUGE_UNRESOLVABLE_MESSAGE)
