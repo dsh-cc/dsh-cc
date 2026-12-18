@@ -246,13 +246,17 @@ New package at `packages/bundle/cc-web`, published as `@dsh-cc/bundle-web`:
   generated file equals the regenerated one.
 ### Final aggregate dependency list (authoritative, enumerated 2026-12-18)
 
-The union of cc-permissions and cc-shell's direct `@dsh-cc/*` dependencies
-(cc-permissions: `command-permissions`, `permission-rules`, `settings`;
-cc-shell: `claude-code-agents`, `hook-protocol`, `mcp-client`, `mcp-config`,
-`model-aliases`, `plugin-loader`, `plugin-manager`, `session-title-provider`,
-`settings`, `systemone`, `tools`, `web-search-tavily`, `web-settings-bridge`),
-**plus** the scan-found transitive names (`moa`, `sidecar-io`,
-`skill-loader`), **plus** `@dsh-cc/session-cwd` (D2). The two BOM bundles
+The union of cc-permissions and cc-shell's direct `@dsh-cc/*` dependencies —
+**15 @dsh-cc/* names**: cc-permissions's three (`@dsh-cc/command-permissions`,
+`@dsh-cc/permission-rules`, `@dsh-cc/settings`) + cc-shell's twelve
+(`@dsh-cc/claude-code-agents`, `@dsh-cc/hook-protocol`, `@dsh-cc/mcp-client`,
+`@dsh-cc/mcp-config`, `@dsh-cc/model-aliases`, `@dsh-cc/plugin-loader`,
+`@dsh-cc/plugin-manager`, `@dsh-cc/session-title-provider`, `@dsh-cc/settings`,
+`@dsh-cc/systemone`, `@dsh-cc/tools`, `@dsh-cc/web-search-tavily`,
+`@dsh-cc/web-settings-bridge`; `@deepseek-ai/dsh-session-persistence-sqlite`
+is a harness-side dependency of cc-shell's, not counted here), **plus** the
+three scan-found transitive names (`moa`, `sidecar-io`, `skill-loader`),
+**plus** `@dsh-cc/session-cwd` (D2). The two BOM bundles
 `@dsh-cc/bundle-shell` and `@dsh-cc/bundle-permissions` are NOT listed as
 dependencies of the aggregate: their manifests come along through the union
 and their composition data arrives through the generated `cordis.patch.yml`;
@@ -461,17 +465,20 @@ text-side, the fourth makes the promised floor machine-enforced):
    floor in the manifest itself; the harness's own
    `evaluatePluginCompatibility` path then refuses incompatible installs
    with the standard `dsh plugin allow-version` override prompt — the
-   same path the P2/r4 probes took against the 0.9.7 bundles and
-   confirmed skip behavior for. This pin is additive to the README
-   sentence (text) and `MIN_DSH_VERSION` (runtime), not a replacement.
+   refusal happens at the install caller
+   (`packages/boot/plugin-manager/src/operations.ts:373-378`); the
+   boot-time caller (`packages/boot/app-boot/src/profile.ts:803-807`) is
+   the skip path the P2/r4 probes confirmed on the 0.9.7 bundles. This pin
+   is additive to the README sentence (text) and `MIN_DSH_VERSION`
+   (runtime), not a replacement.
 
-Notes on scope: gc scrapes of the old floor attrs (`dsh-v0.2.2-rc.5`) in
-package tests already pin that exact string positively (four matches in
-`packages/bundle/cc-shell`, `packages/plugin/dsh-cc-agents`,
-`packages/plugin/cc-codex-bridge`, `packages/bundle/cc-tui` under
-`standalone: ['<profile>']` tests — those lines are historical accusations
-references, not runtime decisions, and stay). The README's own `--profile
-acp` / dev-flows text is out of scope for this change.
+Notes on scope: the only `'0.2.2-rc.5'` strings intentionally left
+outside this change are four gc-scrape accuse refs in test fixtures
+(`packages/bundle/cc-shell/tests/…`, `packages/plugin/dsh-cc-agents/…`,
+`packages/plugin/cc-codex-bridge/…`, `packages/bundle/cc-tui/…`) —
+historical-registry data, not minimum claims, and they stay untouched
+as test corpus. The README's own `--profile acp` / dev-flows text is
+out of scope for this change.
 
 ## Verification plan
 
@@ -560,16 +567,31 @@ acp` / dev-flows text is out of scope for this change.
 - **Web does not get the CC persona/toolOrder** — intended (D3 exclusion);
   recorded in Final user behavior so it is not filed as a bug.
 
-- Pre-dispatch delta r6 (critic P1s, folded into this revision): (1)
+- Pre-dispatch r6 cross-check (critic+r6 briefed bridge seat): three P1s and
+  five P2s all folded — (1) MIN_DSH_VERSION anchor now `bootstrap.mjs:558`
+  on both §D6 body AND the T-D2 row, with the acp.spec.ts:39 pin explicitly
+  kept; (2) dependency list is one authoritative 15-name union plus the
+  three scan-found names plus session-cwd, in §Final aggregate dependency
+  list, and the count is 15 not 16; (3) T-P4/T-PR2 are rows now, and T-PR1
+  attaches the five checks AND the new smoke step log from the SAME merge
+  SHA into the PR body; (4) / (5) engines.dsh pin provenance now names the
+  install caller (operations.ts:373-378) vs boot skip (profile.ts:803-807)
+  explicitly, and T-D5's gate now has two forms — the simulated fixture
+  AND the real packed-artifact e2e run before T-PR1; (6) T-P1 scope is
+  `tsconfig.packages.json` alone, no cc-shell/package.json edit; (7) the
+  gc-scrape note is de-speculated (no standalone tests exist under that
+  name; the four strings live in git history only).
   `MIN_DSH_VERSION` anchor corrected to `bootstrap.mjs:558`; the changed
   pins are three in `packages/launcher/tui/tests/version-gate.spec.ts`
   (:47-48, :52 passing table, :67 belowMinimumMessage), the kept pin is
   `packages/launcher/tui/tests/acp.spec.ts:39` (`ACP_APP_PIN ===
   '0.2.2-rc.5'` — the harness pin for the acp lane, NOT this release');
   (2) one authoritative aggregate dependency list — the union of the two
-  bundles' direct deps (16 names) ∪ `{moa, sidecar-io, skill-loader}` (the
-  three scan-found names not already in the union) ∪ `{session-cwd}` (D2) —
-  §Final aggregate dependency list above; the two BOM bundles
+  bundles' direct `@dsh-cc/*` deps (**15 names**: cc-permissions's three
+  + cc-shell's twelve) ∪ `{moa, sidecar-io, skill-loader}` ∪
+  `{session-cwd}` (D2) — §Final aggregate dependency list above; the two
+  BOM bundles (`@dsh-cc/bundle-shell`, `@dsh-cc/bundle-permissions`) are
+  NOT aggregate dependencies (same section).
   shells pulled in as *packages* but NOT named as dependencies (the union
   already carries the full runtime closure through its own manifests —
   the aggregate is composition-only, so it lists the packages');
@@ -606,14 +628,16 @@ together.
 |---|---|---|---|
 | T-B1 | `packages/bundle/cc-shell/src/schedule-mount.ts` (D1: thin mount, docblock, delete stub + guard + predicate, keep `./schedule-mount` export stable); `packages/bundle/cc-shell/tests/schedule-mount.spec.ts` (the failing-first P3 tests). | executor | `pnpm --filter @dsh-cc/bundle-shell test` passes the new RED-before-GREEN assertions; no leftover  stub symbols in `lib/schedule-mount.js`. |
 | T-B2 | `packages/interaction/permission-rules/package.json` (D2: move `@dsh-cc/session-cwd` into `dependencies`, drop peer + redundant dev link). | executor | `pnpm --filter @dsh-cc/permission-rules test` passes; `node -e` on the packed manifest asserts the three D2 effects. |
-| T-P1 | `packages/bundle/cc-shell/package.json` and `tsconfig.packages.json` — the new package entry (D3). Ran with T-C1 as one task. | executor | publish-manifest gate includes the package; `pnpm typecheck` and `pnpm build` emit `lib/` and `cordis.patch.yml`. |
+| T-P1 | `tsconfig.packages.json` only — the new package entry (D3). No other file; `packages/bundle/cc-shell/package.json` is untouched here (T-B1 owns the shell). | executor | publish-manifest gate includes the package; `pnpm typecheck` and `pnpm build` emit `lib/` and `cordis.patch.yml` for the new package. |
 | T-C1 | `packages/bundle/cc-web/package.json` (new, D3 runtime closure enumerated in P2.1 + D6 engines pin); `packages/bundle/cc-web/cordis.patch.yml` (generated, not authored). | executor | `tsc` green; harness patch-compose on the file (in-memory replay of §D3) yields 241 distinct entries and zero warnings. |
 | T-C2 | `scripts/generate-web-patch.mjs` (new, D3's generator: `parseEntryYaml` / `stringifyEntryYaml` dialect, exclusion list + exactly-one-match check, fail-loud on extra missing target / name mismatch / unexpected duplicate / obsolete exclusion) + its own vitest specs. | executor | own specs pass AND the generated file equals the committed file (drift check). |
 | T-C3 | `packages/bundle/cc-web/tests/compose.spec.ts` (new, P3): consistent-set tests over the COMPOSED web manifest — the six exclusions match exactly one source row each; four `!!js` rows appear verbatim (P3 required-snapshot, plus self-test: broken dialect round-trip must fail); `createRuntimeResolution` ambient scan (P2.2) asserts every listed `@deepseek-ai/*` name. | executor | own specs pass; regenerate-if-any-changes test of P2.2. |
-| T-D2 | `packages/launcher/tui/bootstrap.mjs:32` (`MIN_DSH_VERSION` → `'0.3.0-rc.2'`); `packages/launcher/tui/tests/bootstrap.*spec*` sibling expectations update (keep the other runtime-difference fixtures' pins alive); README.md + README.zh.md (D6 quick-start floor sentence, compat-table row wording, web section single command + migration + no-CLI-for-web note, name `dsh-cc` bin on TUI only). | executor | existing `pnpm --filter @dsh-cc/cli test` passes; README typos check by eye; the four old-floor test accuse refs stay per §D6 note-4. |
+| T-D2 | `packages/launcher/tui/bootstrap.mjs:558` (`MIN_DSH_VERSION` → `'0.3.0-rc.2'`); `packages/launcher/tui/tests/version-gate.spec.ts:47-48` (+ `const` assertion), `:52` (passing table), `:67` (`belowMinimumMessage` content) all updated to `'0.3.0-rc.2'`; `packages/launcher/tui/tests/acp.spec.ts:39` (`ACP_APP_PIN === '0.2.2-rc.5'`) is a kept pin — NOT changed; README.md + README.zh.md (D6 quick-start floor sentence, compat-table row wording, web section single command + migration + no-CLI-for-web note, name `dsh-cc` bin on TUI only). | executor | `pnpm --filter @dsh-cc/cli test` passes; README typos check by eye; the only `'0.2.2-rc.5'` strings left in test/src are the four gc-scrape accuse refs (historical accusations, kept as data per §D6 "Notes on scope"). |
 | T-P3 | `packages/bundle/cc-shell/tests/schedule-inject.spec.ts` (new, ∀: import `@deepseek-ai/dsh-schedule` and assert `ScheduleService.inject` (runtime prop) excludes `sessionController`). | executor | spec exists and runs in tsc + test for its package. |
-| T-D5 | `scripts/smoke-web-boot.sh` + `scripts/smoke-web-boot.mjs` driver + `scripts/web-probe-plugin.mjs` (new, D5 artifact packing + isolated registry run + Boot A/B flow + sqlite opt-in boot + three negative fixtures + plugin-inventory tuples) + `package.json` (`smoke:web-boot` script) + `.github/workflows/presubmit.yml` new job step after the existing tui smoke step (same job). | marathon | own self-test: the script runs on a *simulated* release-candidate workspace in a fixture dir and performs every assertion with documented markers (no live npm yet); a dry run with the simulated workspace exits non-zero on each of the three deliberately-seeded failure classes. |
-| T-PR1 | Branch `web-single-plugin-design` → push remote → `hub`/`gh` PR with title `feat(web): single-package installation of dsh-cc via @dsh-cc/bundle-web` (English, no signing footer), body under 40 lines with `## Why`, `## What changed`, `## Scope`, `## Tradeoffs`, `## Blast Radius`, `## Verification`. Wait for the five existing checks; then the `Smoke web-boot` step's log into the PR description as the live evidence. | marathon (PR text) + root (CI circuit-breaker) | PR opened; five existing checks + the new smoke green on the merge SHA; CI evidence captured into PR body; no force-push to shared branches. |
+| T-D5 | `scripts/smoke-web-boot.sh` + `scripts/smoke-web-boot.mjs` driver + `scripts/web-probe-plugin.mjs` (new, D5 artifact packing + isolated registry run + Boot A/B flow + sqlite opt-in boot + three negative fixtures + plugin-inventory tuples) + `package.json` (`smoke:web-boot` script) + `.github/workflows/presubmit.yml` (`Smoke web-boot` step inside `quality-gates`, immediately after the existing profile-boot step; reuses the harness `lib/` that step built). | marathon | OWN GATE (two forms, both must pass): (a) self-test on a *simulated* release-candidate workspace in a fixture dir performs every assertion with documented markers; (b) one REAL end-to-end run against real packed artifacts from the CURRENT worktree (`pnpm pack` after `pnpm build`, same registry paths as production) — the three negative fixtures' EXACT diagnostic strings (per §D5) are asserted against those real artifacts, not the simulated ones, before T-PR1 opens. |
+| T-PR1 | Branch `web-single-plugin-design` → push remote → `gh pr create` with title `feat(web): single-package installation of dsh-cc via @dsh-cc/bundle-web` (English, no signing footer), body under 40 lines with `## Why`, `## What changed`, `## Scope`, `## Tradeoffs`, `## Blast Radius`, `## Verification`. Attach the five existing checks' logs plus the `Smoke web-boot` step's log from the CI run ON THE MERGE SHA into the PR body as the live evidence. | marathon (PR text) + root (CI circuit-breaker) | PR opened; the five existing checks + the new smoke step green on the merge SHA; the two PR-body attachment blobs are present; no force-push to shared branches. |
+| T-P4 | Run the T-D5 ships against the just-packed artifacts on the merge SHA (same workspace where T-D5 leaves them); attach the Boot A + two Boot B outputs and each of the three fixture results to the PR as living evidence before T-PR1 opens. | root | The T-D5 real-artifact run's outputs are attached as block quote citations into the PR body; any assertion whose harness reads differ from the §D5 contract strings is surfaced and BLOCKS T-PR1. |
+| T-PR2 | AFTER the PR merges and the registry publishes `@dsh-cc/bundle-web`, execute the release-runbook gates: RC — `dsh plugin --profile web add @dsh-cc/bundle-web@<exact-rc-version>` in a fresh profile + `createRuntimeResolution`-style verification of every constituent's resolved version against the release manifest; stable — the bare `dsh plugin --profile web add @dsh-cc/bundle-web` command re-running the same positive assertions. | root (release runbook), same ownership as any release | Both runs documented with the attached outputs in the PR's verification thread; a failure either rolls back the README line or rolls back the publish, by pre-written decision in the release runbook. |
 
 Task split rationale: T-B1/T-B2/T-P1/T-P3/T-C1/T-C2/T-C3/T-D2 are small,
 mechanical, mostly isolated file scopes — they go to **executor** (two
@@ -623,7 +647,9 @@ touchpoints (registry plumbing, three fixtures, the Boot-B probe-plugin code
 path); it goes to **marathon** because it touches many modules and has its
 own blind corners. T-PR1's only agent-side work is PR text; CI's five-check
 circuit-breaker plus the new smoke stay under root watch — marathon never
-talks to GitHub on an unverified tree.
+talks to GitHub on an unverified tree. T-P4 is a root-owned evidence step that
+runs before T-PR1 opens, attaching the T-D5 real-artifact run's outputs to
+the PR body. T-PR2 is root-owned release-runbook work on merge.
 
 Parallelism plan: T-B1+T-B2+T-P1+T-C1+T-C2+T-C3+T-D2+T-P3 are split across
 two executor spawns in parallel (T-B1+T-D2 as the launcher-and-bundle batch,
