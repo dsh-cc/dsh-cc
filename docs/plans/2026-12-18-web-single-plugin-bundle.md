@@ -545,7 +545,58 @@ acp` / dev-flows text is out of scope for this change.
 - **Web does not get the CC persona/toolOrder** — intended (D3 exclusion);
   recorded in Final user behavior so it is not filed as a bug.
 
-## Review ledger
+## Implementation plan (subagent split)
+
+RESEARCH — done before delegating, pinned above in P2.1/P2.2:
+aggregate dependency list + ambient `@deepseek-ai` name set. REV 6's D6
+changes (quick start, compat table, web section, MIN_DSH_VERSION, engines
+pin) are specified line-for-line in §D6 so every task below cites §D6, not
+interpretation.
+
+Execution order gates: T-P4 only opens after T-PR1's CI presubmit run has
+executed the newly added smoke on the same merge SHA, and its output is
+captured as PR evidence. T-PR1 is the one PR that carries all of T-B1, T-B2,
+T-P1, T-P3, T-C1, T-C2, T-C3, and T-D2's code. No separate PRs land the
+pieces individually — the verifier gates are only meaningful landed
+together.
+
+| ID | Scope (files) | Dispatch to | Gates on completion |
+|---|---|---|---|
+| T-B1 | `packages/bundle/cc-shell/src/schedule-mount.ts` (D1: thin mount, docblock, delete stub + guard + predicate, keep `./schedule-mount` export stable); `packages/bundle/cc-shell/tests/schedule-mount.spec.ts` (the failing-first P3 tests). | executor | `pnpm --filter @dsh-cc/bundle-shell test` passes the new RED-before-GREEN assertions; no leftover  stub symbols in `lib/schedule-mount.js`. |
+| T-B2 | `packages/interaction/permission-rules/package.json` (D2: move `@dsh-cc/session-cwd` into `dependencies`, drop peer + redundant dev link). | executor | `pnpm --filter @dsh-cc/permission-rules test` passes; `node -e` on the packed manifest asserts the three D2 effects. |
+| T-P1 | `packages/bundle/cc-shell/package.json` and `tsconfig.packages.json` — the new package entry (D3). Ran with T-C1 as one task. | executor | publish-manifest gate includes the package; `pnpm typecheck` and `pnpm build` emit `lib/` and `cordis.patch.yml`. |
+| T-C1 | `packages/bundle/cc-web/package.json` (new, D3 runtime closure enumerated in P2.1 + D6 engines pin); `packages/bundle/cc-web/cordis.patch.yml` (generated, not authored). | executor | `tsc` green; harness patch-compose on the file (in-memory replay of §D3) yields 241 distinct entries and zero warnings. |
+| T-C2 | `scripts/generate-web-patch.mjs` (new, D3's generator: `parseEntryYaml` / `stringifyEntryYaml` dialect, exclusion list + exactly-one-match check, fail-loud on extra missing target / name mismatch / unexpected duplicate / obsolete exclusion) + its own vitest specs. | executor | own specs pass AND the generated file equals the committed file (drift check). |
+| T-C3 | `packages/bundle/cc-web/tests/compose.spec.ts` (new, P3): consistent-set tests over the COMPOSED web manifest — the six exclusions match exactly one source row each; four `!!js` rows appear verbatim (P3 required-snapshot, plus self-test: broken dialect round-trip must fail); `createRuntimeResolution` ambient scan (P2.2) asserts every listed `@deepseek-ai/*` name. | executor | own specs pass; regenerate-if-any-changes test of P2.2. |
+| T-D2 | `packages/launcher/tui/bootstrap.mjs:32` (`MIN_DSH_VERSION` → `'0.3.0-rc.2'`); `packages/launcher/tui/tests/bootstrap.*spec*` sibling expectations update (keep the other runtime-difference fixtures' pins alive); README.md + README.zh.md (D6 quick-start floor sentence, compat-table row wording, web section single command + migration + no-CLI-for-web note, name `dsh-cc` bin on TUI only). | executor | existing `pnpm --filter @dsh-cc/cli test` passes; README typos check by eye; the four old-floor test accuse refs stay per §D6 note-4. |
+| T-P3 | `packages/bundle/cc-shell/tests/schedule-inject.spec.ts` (new, ∀: import `@deepseek-ai/dsh-schedule` and assert `ScheduleService.inject` (runtime prop) excludes `sessionController`). | executor | spec exists and runs in tsc + test for its package. |
+| T-D5 | `scripts/smoke-web-boot.sh` + `scripts/smoke-web-boot.mjs` driver + `scripts/web-probe-plugin.mjs` (new, D5 artifact packing + isolated registry run + Boot A/B flow + sqlite opt-in boot + three negative fixtures + plugin-inventory tuples) + `package.json` (`smoke:web-boot` script) + `.github/workflows/presubmit.yml` new job step after the existing tui smoke step (same job). | marathon | own self-test: the script runs on a *simulated* release-candidate workspace in a fixture dir and performs every assertion with documented markers (no live npm yet); a dry run with the simulated workspace exits non-zero on each of the three deliberately-seeded failure classes. |
+| T-PR1 | Branch `web-single-plugin-design` → push remote → `hub`/`gh` PR with title `feat(web): single-package installation of dsh-cc via @dsh-cc/bundle-web` (English, no signing footer), body under 40 lines with `## Why`, `## What changed`, `## Scope`, `## Tradeoffs`, `## Blast Radius`, `## Verification`. Wait for the five existing checks; then the `Smoke web-boot` step's log into the PR description as the live evidence. | marathon (PR text) + root (CI circuit-breaker) | PR opened; five existing checks + the new smoke green on the merge SHA; CI evidence captured into PR body; no force-push to shared branches. |
+
+Task split rationale: T-B1/T-B2/T-P1/T-P3/T-C1/T-C2/T-C3/T-D2 are small,
+mechanical, mostly isolated file scopes — they go to **executor** (two
+bundles of independent work per spawn per "one task one instance", batched
+so each worktree stays quiet). T-D5 is the single task with real design
+touchpoints (registry plumbing, three fixtures, the Boot-B probe-plugin code
+path); it goes to **marathon** because it touches many modules and has its
+own blind corners. T-PR1's only agent-side work is PR text; CI's five-check
+circuit-breaker plus the new smoke stay under root watch — marathon never
+talks to GitHub on an unverified tree.
+
+Parallelism plan: T-B1+T-B2+T-P1+T-C1+T-C2+T-C3+T-D2+T-P3 are split across
+two executor spawns in parallel (T-B1+T-D2 as the launcher-and-bundle batch,
+T-B2+T-P1+T-C1+T-C2+T-C3+T-P3 as the aggregate-package batch), then T-D5 as
+the marathon spawn serially after executors finish. The two executor batches
+are deliberately disjoint at the file level so no two children ever share a
+file's write path. No background delegations for mutating tasks
+(dsh-cc-agents orchestration rule).
+
+Verification ownership child-by-child: each child runs its own gate column;
+root runs typecheck+build+the full vitest sweep once after all children
+finish, then sibling-harness lint if the launcher changed, then CI gates
+(`.github/workflows/presubmit.yml`) read-only as the merge SHA's five
+checks, plus the new smoke. The child-owned gate commands MUST NOT match
+root's sweep (executor TDD contract).
 
 - r1 (commit `f0159412`, REV 1): grok GO-with-conditions (2×P0:
   system-prompt toolOrder breakage; D1 fallback deadlock — 4×P1); codex
