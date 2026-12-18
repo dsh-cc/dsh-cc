@@ -470,10 +470,11 @@ acp` / dev-flows text is out of scope for this change.
   `@dsh-cc/mcp-config`, `@dsh-cc/moa`, `@dsh-cc/model-aliases`,
   `@dsh-cc/plugin-loader`, `@dsh-cc/plugin-manager`, `@dsh-cc/settings`,
   `@dsh-cc/sidecar-io`, `@dsh-cc/skill-loader`, `@dsh-cc/systemone`,
-  `@dsh-cc/tools`, `@dsh-cc/bundle-shell` (the shell itself — transitively
-  supplied by the union, need not appear on the aggregate's own list),
-  `@dsh-cc/bundle-permissions` (same), `@dsh-cc/permission-rules`,
-  `@dsh-cc/command-permissions`, and `@dsh-cc/session-cwd` (D2). The
+  `@dsh-cc/tools`, `@dsh-cc/permission-rules`, `@dsh-cc/command-permissions`,
+  `@dsh-cc/session-cwd` (D2), plus — for completeness — the two BOM
+  entries themselves (`@dsh-cc/bundle-shell`, `@dsh-cc/bundle-permissions`),
+  which the aggregate pulls in as packages but does not name on its own
+  list so the runtime path is enumerated directly. The
   aggregator lists the runtime-path packages directly so nothing depends
   on pnpm's hoisting choices.
 - P2.2 (ambient `deepseek-ai` scan — done 2026-12-18): value imports in
