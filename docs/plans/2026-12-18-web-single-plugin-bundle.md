@@ -1,8 +1,7 @@
 # One-plugin web installation for dsh-cc
 
-Status: REV 4 — folded from r1 (three seats), r2 delta (grok, codex), r3
-delta (all three seats: critic GO, grok GO-with-conditions, codex NO-GO on
-two D5 fidelity P1s); pending convergence delta re-review.
+Status: REV 5 — every open P0/P1 from every seat folded or adjudicated;
+pending final convergence delta re-review.
 Date: 2026-12-18
 Branch: `web-single-plugin-design`
 
@@ -139,17 +138,20 @@ Caveats (verified against plugin-manager reconciler semantics in review):
 
 Composition unchanged: `npm install -g @dsh-cc/cli` boots the tui profile
 exactly as today. One behavioral note from the stub removal (G2), phrased as
-observable outcomes: TUI and ACP never mount a real `sessionController`, so on
-those lanes an overdue task targeted at an existing session is NOT delivered
-while no controller is present (the task stays active, the runtime reports an
-unacknowledged delivery; on 0.3.0-rc.2 the delivery wait parks on the dormant
-controller inject, on the 0.2.2-rc.5 floor it fails fast into the same
-failure-handling path), and arming a `new`/`new_once` target throws the
-harness's own `This Host cannot create Sessions`. Scheduling itself (catalog
-writes, tool registration) is unchanged. The existing `smoke:profile-boot`
-covers boot; the schedule-mount tests gain delivery assertions in exactly
-these terms (active overdue task, no delivery without a controller, delivery
-after controller registration, clean stop with a parked delivery).
+observable outcomes: TUI and ACP never mount a real `sessionController`, so
+on those lanes an overdue task targeted at an existing session is NOT
+delivered while no controller is present (the task stays active and the
+runtime reports an unacknowledged delivery — on both supported harness
+lines the borrow fails fast into the runtime's failure handling; a
+missing-service inject fiber is PENDING with no inertia, so its `await()`
+returns immediately rather than parking), and arming a `new`/`new_once`
+target throws the harness's own `This Host cannot create Sessions`.
+Scheduling itself (catalog writes, tool registration) is unchanged. The
+existing `smoke:profile-boot` covers boot; the schedule-mount tests gain
+delivery assertions in exactly these terms (active overdue task, no
+acknowledged delivery without a controller, delivery after controller
+registration, clean stop with an overdue undelivered task — no indefinitely
+pending delivery promise is required).
 
 ## Design
 
@@ -178,9 +180,10 @@ contract. No boot-order-dependent waiting is permitted in this plugin
 the loader has no ready event).
 
 P1 becomes a checked-in pin: import the pinned `@deepseek-ai/dsh-schedule`
-and assert its `static inject` excludes `sessionController`, so a harness
-bump that re-adds the requirement re-opens this decision visibly instead of
-silently re-parking the mount.
+and assert its runtime property `ScheduleService.inject` (the source
+spelling is `static inject = […]`) excludes `sessionController`, so a
+harness bump that re-adds the requirement re-opens this decision visibly
+instead of silently re-parking the mount.
 
 ### D2 — Root fix: permission-rules dependency metadata
 
@@ -311,13 +314,15 @@ only after the loader settles). Assert:
    `Cannot find package`, `ERR_MODULE_NOT_FOUND` — and NO
    `skipping profile bundle` diagnostic.
 
-**Boot B (in-process probe driver)**: a Node script boots the SAME installed
-profile through the harness CLI entry in-process (the
-`apps/cli/tests/web-agent-presets.e2e.ts:218–232` precedent — a spawned
-shell cannot reach the running ctx) with one test-only `--patch` overlay
-carrying a probe plugin that contributes NO substitute production services.
-Within a bounded timeout the probe performs and returns structured results
-for:
+**Boot B (in-process probe driver)**: a Node script calls
+`runProfile` (apps/cli/src/profile-boot.ts:281–358 — returns the settled
+root context and a shutdown controller) on the SAME installed profile Boot
+A used, with `patchFiles` set to a test-only probe overlay carrying a probe
+plugin that contributes NO substitute production services; a spawned shell
+cannot reach the running ctx (the e2e
+`apps/cli/tests/web-agent-presets.e2e.ts:218–232` is only the precedent for
+holding ctx in-process). Within a bounded timeout the probe performs and
+returns structured results for:
 
 1. `pluginInventory.list()` — assert EXACTLY ONE match per tuple, each with
    `enabled === true` and `fiberPhase === 'active'` (the bootstrap Include
@@ -335,13 +340,22 @@ for:
    ToolStep.capture(ctx.tools, agent) })` on the `standard` preset's actual
    agent scope AND on one reduced preset (`minimal`) — both must resolve; a
    `has no provider/model` throw fails the gate.
-4. permission denial: one settings-derived denial through the permission
-   cascade, verifying the prohibited tool body never executes.
-5. a SECOND spawned boot with `DSH_CC_SESSION_STORE=sqlite`, asserting
+4. permission denial, concretely: `await
+   ctx.settings.update('permissions', { deny: ['Bash'] })` (the
+   permission-rules settings namespace), then
+   `ctx.waterfall('tools/pre-execute', exec, next)` with `exec` shaped
+   `{ name: 'Bash', arguments: { command: 'ls' }, callId: 'c1', signal }`
+   and a `next` that records it was called; require the decision
+   `kind === 'deny'` AND that `next` was not called (a `has no
+   provider/model` throw fails the item — "the tool body never executed"
+   alone is true of any pre-body failure).
+5. a second IN-PROCESS probe run (same driver, fresh boot) with
+   `DSH_CC_SESSION_STORE=sqlite`, asserting
    `include:session-persistence-sqlite` is active and
-   `include:session-persistence-jsonl` is not — a default-env boot cannot
-   catch a dropped `!!js` expression tag (the sqlite row's expression is
-   false when unset), so the opt-in path is exercised explicitly.
+   `include:session-persistence-jsonl` is not — with the env unset the
+   sqlite row's `disabled` expression is TRUE (sqlite off) and the jsonl
+   row's is false, so a dropped `!!js` tag on those rows is not caught by
+   the default boot; the opt-in boot exercises the flip explicitly.
 
 **Negative fixtures** — three DETERMINISTIC constructions, each installed
 from its own isolated registry and cache (no cross-fixture reuse), each
@@ -366,9 +380,12 @@ or import failures would pass):
   `Cannot find package '@dsh-cc/session-cwd'`.
 - **frozen toolOrder**: a variant aggregate restoring the CC `toolOrder`
   row. Boot SUCCEEDS (boot A goes green); the probe's assembly call (B3)
-  then fails with EXACTLY `toolOrder lists unregistered tool`
-  (system-prompt/src/index.ts:293) — proving the gate reaches past boot to
-  the r1 P0 class.
+  then fails with an error whose message matches
+  `/^toolOrder lists unregistered tools? /` and names at least one
+  expected excluded CC tool (e.g. `EnterWorktree`) — the thrown text
+  always includes the unregistered names and the known catalog, so a
+  literal-equality check would never match — proving the gate reaches
+  past boot to the r1 P0 class.
 
 Warm-up/timed-run structure mirrors `smoke-profile-boot.sh`. CI wiring: same
 job as the tui smoke, after the harness `build:lib` and the dsh-cc `pnpm
@@ -404,13 +421,13 @@ build`.
 - P3 (regression tests): D1's thin mount — service activates with no
   `sessionController` provision, child inject dormant; delivery assertions
   in observable-outcome terms (overdue task stays active and undelivered
-  without a controller; delivered after controller registration — the
-  plugin.spec.ts:63–68 shape; clean stop with a parked delivery, since the
-  service's cleanup awaits its work chain); generator tests — drift,
-  composed-manifest snapshot (effective rows asserted against the exclusion
-  list and the 241-entry composition), container-aware exactly-one-match
-  per exclusion, and `!!js` expression round-trip verbatim into the emitted
-  file.
+  without a controller — the borrow fails fast, no parked promise;
+  delivered after controller registration — the plugin.spec.ts:63–68
+  shape; clean stop with an overdue undelivered task); generator tests —
+  drift, composed-manifest snapshot (effective rows asserted against the
+  exclusion list and the 241-entry composition), container-aware
+  exactly-one-match per exclusion, and `!!js` expression round-trip
+  verbatim into the emitted file.
 - P4 (live): the D5 presubmit gate against packed artifacts; both release
   gates before README lands. P4 also exercises migration twice on throwaway
   profiles: (a) a profile created by the README's OLD commands with the
@@ -427,11 +444,22 @@ build`.
   P0s).
 - **Stub removal changes tui/acp delivery failure mode** — harness-native
   semantics, covered by observable-outcome delivery assertions (including
-  clean stop with a parked delivery) and the boot smoke.
+  clean stop with an overdue undelivered task) and the boot smoke.
 - **Stub removal is gated on the support floor, not the install floor**:
   the launcher's `MIN_DSH_VERSION` is 0.2.2-rc.5, and the stub's motivating
   harness shape (0.1.7-rc.2) predates it, so no supported line needs the
   stub; the P1 pin makes any future harness change visible.
+- **r4 adjudication (tree-internal evidence)**: one seat held that a
+  delivery parked on the dormant controller inject would hang the service's
+  cleanup chain at shutdown, requiring a `schedule/resolve-agent` event
+  listener in the mount. Rejected by live probe against the pinned cordis:
+  a missing-service inject fiber is PENDING with `inertia === undefined`,
+  so its `await()` (fiber.ts:776–780, `while (this.inertia)`) returns
+  immediately — `borrowSessionController` never parks; the borrow resolves
+  `undefined`, the resolver throws `schedule: no Session activation
+  provider` (index.ts:334), the runtime records an unacknowledged delivery
+  and retains the task, and cleanup settles. The thin mount needs no
+  listener.
 - **Isolated-registry presubmit adds CI complexity** — accepted; a gate that
   cannot run, or that passes on an unrelated failure, is exactly the r1/r2
   finding class that would re-ship a broken web path.
@@ -466,6 +494,21 @@ build`.
   fixtures; tui/acp delivery semantic recorded.
 - critic delta on REV 2: transport failure (HTTP 503), no report —
   re-dispatched on REV 3.
+- r4 delta (commit `0e9a8f69`, REV 4): critic **GO** (one-word P2: Boot B
+  item 5 mechanism — fixed); grok GO-with-conditions (2×P1: a shutdown
+  deadlock claim — REJECTED on tree-internal evidence, see Risks; a
+  concrete permission-denial procedure — folded; 3×P2: plural diagnostic,
+  runProfile driver, runtime-property pin); codex NO-GO on one P1 (the
+  exact toolOrder diagnostic can never match — the thrown text includes
+  the unregistered names and pluralization; folded to a regex + at-least-
+  one-name match) + 2×P2 (sqlite polarity parenthetical reversed —
+  folded; parks-wording — folded per the same adjudication). Folded into
+  REV 5 (this revision): regex toolOrder diagnostic; concrete
+  settings/w waterfall denial procedure; runProfile + patchFiles driver;
+  sqlite polarity correction; both-line fail-fast delivery semantics with
+  the adjudicated no-park fact; runtime-property pin wording.
+- Status note: REV 5 closes every open P0/P1 from every seat. The only
+  rejected finding is recorded with its probe evidence above.
 - r3 delta (commit `88518eb2`, REV 3): critic **GO** (4×P2: fixture ordering
   mechanism, toolOrder diagnostic unnamed, stop-after-pending-delivery,
   external-deps either/or); grok GO-with-conditions (3×P1: `!!js` dialect
