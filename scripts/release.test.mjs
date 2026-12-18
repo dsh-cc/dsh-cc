@@ -242,3 +242,36 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log("release planner + version-gate tests passed.");
+
+/* ---- branch guard: every state the CLI can meet ------------------------- */
+
+check("releaseBranchAllowed accepts the channel branch and the release branch", () => {
+  assert.deepEqual(release.releaseBranchAllowed("0.9.8-rc.1", "next"), {
+    ok: true, channelBranch: "next",
+  });
+  assert.deepEqual(release.releaseBranchAllowed("0.9.8-rc.1", "release/v0.9.8-rc.1"), {
+    ok: true, channelBranch: "next",
+  });
+  // stable and alpha keep the mapping their own branch lines own
+  assert.equal(release.releaseBranchAllowed("0.9.8", "main").channelBranch, "main");
+  assert.equal(release.releaseBranchAllowed("0.9.8-alpha.1", "alpha").channelBranch, "alpha");
+});
+
+check("releaseBranchAllowed rejects every wrong branch", () => {
+  // a next-line rc may not be cut on main (that mapping belongs to other lines)
+  assert.equal(release.releaseBranchAllowed("0.9.8-rc.1", "main").ok, false);
+  // a release branch for a different version is not this release's branch
+  assert.equal(release.releaseBranchAllowed("0.9.8-rc.1", "release/v0.9.7-rc.2").ok, false);
+  // an ordinary feature branch never cuts a release
+  assert.equal(release.releaseBranchAllowed("0.9.8-rc.1", "feat-next-publish-channel").ok, false);
+  // detached HEAD has no branch name at all
+  const detached = release.releaseBranchAllowed("0.9.8-rc.1", "");
+  assert.equal(detached.ok, false);
+  assert.match(detached.reason, /detached HEAD/);
+});
+
+check("releaseBranchAllowed rejects a leading v so release/v cannot double the prefix", () => {
+  const doubled = release.releaseBranchAllowed("v0.9.8-rc.1", "release/vv0.9.8-rc.1");
+  assert.equal(doubled.ok, false);
+  assert.match(doubled.reason, /leading 'v'/);
+});
