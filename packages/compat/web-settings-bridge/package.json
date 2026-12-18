@@ -1,7 +1,7 @@
 {
   "name": "@dsh-cc/web-settings-bridge",
   "description": "Mirrors settings.json's web.searchProvider into the dsh-cc web entry's volatile config",
-  "version": "0.9.6",
+  "version": "0.9.8-rc.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/dsh-cc/dsh-cc.git",

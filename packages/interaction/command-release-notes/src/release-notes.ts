@@ -17,6 +17,116 @@
 /** The bundled changelog, newest section first. */
 export const CHANGELOG = `# Release notes
 
+## 0.9.8-rc.1 — model config unified on one file, Tavily search, and a next channel that can publish
+
+- **One model-config source** — \`/provider\` and the SystemOne decision lane
+  used to read different files: the profile patch drove \`/model\`, while the
+  gauge backend, \`moa\` and decision-usage read the \`llm-pi-ai\` section of
+  \`~/.dsh/settings.json\`, and the TUI mirrored one into the other through a
+  lossy whole-providers-block write. \`@dsh-cc/settings/entry-config\` now owns
+  two pinned read faces (composed for the panel, override-only for the lane),
+  the write primitives, and the migration entrypoints; a new
+  \`@dsh-cc/llm-config-migration\` plugin boots the legacy sections across with
+  durable per-row markers, a readiness gate and self-heal. Hand edits to either
+  file no longer half-apply.
+- **Tavily web search** — one settings key points web search at Tavily, no
+  plugin row and no code: \`{ "web": { "searchProvider": "tavily" } }\`.
+  \`@dsh-cc/web-search-tavily\` registers the provider behind the \`ctx.web\` seam
+  (every option volatile, so an edit reaches the next search); the bridge
+  exists because the cc lanes replace the harness settings service with the
+  cascade, so a settings key would otherwise have no reader.
+- **A \`next\` channel that can actually publish** — this line carried the
+  channel-blind pipeline: the ancestry gate was hard-coded to \`origin/main\`, so
+  an rc cut from \`next\` could never publish. \`scripts/release-channel.mjs\`
+  resolves the dist-tag, ancestry branch and prerelease flag from the tag, and
+  \`release-tag.yml\` dispatches publish at the tag itself. The mapping is
+  line-owned: on this line an rc is cut from \`next\`.
+- **Reliability and observability** — resume-pin service reads no longer throw
+  across realms; the dream mutation lease waits in bounded FIFO instead of
+  starving; shadow decisions record the judgment itself in
+  \`shadow-verdicts.jsonl\`, not just availability.
+
+Three packages are new in this release (\`web-search-tavily\`,
+\`web-settings-bridge\`, \`llm-config-migration\`). A first publish has no earlier
+version for npm to point at, so their \`latest\` dist-tag lands on this
+prerelease — the same constructive behaviour the mode plugin showed at
+v0.9.7-rc.1. Install \`@dsh-cc/tui@latest\` and the launcher pins are unaffected.
+
+## 0.9.7
+
+- feat: adapt main to deepseek-harness 0.3.0-rc.2 (#473)
+- feat(plugin-cache): refresh repo-sourced plugins on dev sync (#475)
+- feat(session-store): opt-in SQLite session persistence (#476)
+- fix(tools): drop stale working_directory from the frozen toolOrder catalog (#477)
+
+## 0.9.7-rc.2 — a mode plugin that actually mounts, and the gate that would have caught it
+
+- **\`/dsh-cc-mode\` mounts again** — the skill's \`description\` was an
+  unquoted YAML plain scalar containing \`": "\`, which the parser rejects.
+  \`mountSkills\` calls the parser unguarded, so the throw unwound that
+  plugin's whole component mount and none of its skills were ever
+  registered: the slash command was simply absent, with nothing surfaced
+  above a debug warning. Quoting the value restores the mount, and the
+  description text is byte-identical.
+- **\`check:skill-frontmatter\`** — every shipped \`packages/**/SKILL.md\`
+  is now parsed by the mount path's own parser in presubmit's
+  \`quality-gates\` and in pre-commit, so a file that cannot parse fails
+  the gate instead of silently taking its plugin down. A name the skill
+  registry rejects stays out of scope: the loader skips that one skill
+  with a tally and keeps mounting the rest.
+
+## 0.9.7-rc.1 — an operating mode, the SystemOne verdict ledger and a leaner instruction set
+
+- **\`/dsh-cc-mode\`** — a new official plugin ships the operating-mode
+  entry point as a skill-only package: a plan-first gate, the three-seat
+  review protocol with its degradation table, delegation routing to the
+  existing \`dsh-cc-agents\` fleet, goal-continuation mechanics, and eight
+  playbooks (investigation, bug-fix, feature, refactoring, design-doc,
+  ship-pr, long-run, pause-safely). Its payload is expressed only in
+  primitives that exist on this host, so it carries no vendor translation
+  layer, no duplicate subagent and no reference to a tool that does not
+  resolve here.
+- **Shadow-verdict ledger** — shadow decisions now record the judgment,
+  not just availability: \`shadow-verdicts.jsonl\` carries one
+  evaluation-grain row per extraction window, per ToolSearch evaluation
+  and per skill-recommendation request, joined to \`usage.jsonl\` on
+  \`decisionId\`. \`shadow-verdict-report.mjs\` prints one boolean \`GATE\`
+  line per feature, faithful to each pre-registered conjunct (100 windows
+  with every would-skip labeled; ≥ 60 labeled disagreements at Wilson LCB
+  ≥ 0.60; 100 requests with coverage ≥ 0.99). Recording is
+  fire-and-forget, closed-schema and rotation-bounded, and the decision
+  paths themselves are unchanged.
+- **Agent-prose gate** — \`check-agent-prose.mjs\` mechanizes what the
+  instruction audit found enforceable: link and marker resolution with
+  line-range validation, rubric category-name checking, stale-claim
+  detection, and no citation of a section that does not exist. AGENTS.md
+  drops from 163 lines to 50 after a pre-registered blinded ablation tied
+  all three instruction conditions, with each rule the prune lost restored
+  where its decision moment occurs — branch discipline as a real gate, the
+  fix-order ladder in the PR template, the concurrency note in the
+  orchestration skill.
+- **Dream lease wait** — memory consolidation no longer starves behind a
+  shadow/active extraction. A dream that finds the mutation lease held now
+  queues in a bounded FIFO wait (ten minutes, \`.unref()\`-ed) instead of
+  balking, and the lease's own drain hands a released slot to the queued
+  dream ahead of any later extraction. Disposal races close on both sides
+  of the acquire, the disk lock is stamped fresh at grant instead of being
+  born aged, and a timeout leaves a durable \`lease-timeout\` breadcrumb
+  where the failure was previously visible only in a debug log.
+- **Resume pins fail soft** — \`list_agents\` and \`send_message\` stop
+  returning \`cannot get property "subagents" without inject\`. The
+  realm-guarded read goes through a \`readService\` seam that tries
+  \`ctx.get(name)\` before the property form, and a liveness check that
+  cannot read its evidence now passes the message through instead of
+  blocking it. Reverting the two source files fails 11 of the new tests.
+- **Writing correspondence** — a ninth writing profile,
+  \`research-email\`, covers the message genre the tree was missing, and
+  \`academic\` and \`research\` gain mathematical-clarity, effect-size and
+  comparison-condition rules with the four-kind claim taxonomy. The review
+  rubric routes the new rule ids into its closed category enum, and the
+  bilingual READMEs, marketplace entry and enum pins move in the same
+  commit.
+
 ## 0.9.6 — a mathematical research harness and two writing-citation repairs
 
 - **Math harness** — a new marketplace plugin, \`dsh-cc-math\`, adds a
