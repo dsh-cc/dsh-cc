@@ -1,8 +1,8 @@
 # One-plugin web installation for dsh-cc
 
-Status: REV 3 — folded from r1 (three seats) and r2 delta (grok, codex;
-critic delta transport-failed and re-dispatches on this revision); pending
-three-seat delta re-review.
+Status: REV 4 — folded from r1 (three seats), r2 delta (grok, codex), r3
+delta (all three seats: critic GO, grok GO-with-conditions, codex NO-GO on
+two D5 fidelity P1s); pending convergence delta re-review.
 Date: 2026-12-18
 Branch: `web-single-plugin-design`
 
@@ -138,14 +138,18 @@ Caveats (verified against plugin-manager reconciler semantics in review):
 ### TUI user
 
 Composition unchanged: `npm install -g @dsh-cc/cli` boots the tui profile
-exactly as today. One behavioral note from the stub removal (G2): TUI and ACP
-never mount a real `sessionController`, so on those lanes scheduled delivery
-to an existing session now stays PENDING until a controller appears (it
-previously threw `missing Session` per delivery), and `new_once`/`new`
-targets throw the harness's own `This Host cannot create Sessions`. Scheduling
-itself (catalog writes, tool registration) is unchanged. The existing
-`smoke:profile-boot` covers boot; the schedule-mount tests gain one delivery
-assertion pinning this semantic.
+exactly as today. One behavioral note from the stub removal (G2), phrased as
+observable outcomes: TUI and ACP never mount a real `sessionController`, so on
+those lanes an overdue task targeted at an existing session is NOT delivered
+while no controller is present (the task stays active, the runtime reports an
+unacknowledged delivery; on 0.3.0-rc.2 the delivery wait parks on the dormant
+controller inject, on the 0.2.2-rc.5 floor it fails fast into the same
+failure-handling path), and arming a `new`/`new_once` target throws the
+harness's own `This Host cannot create Sessions`. Scheduling itself (catalog
+writes, tool registration) is unchanged. The existing `smoke:profile-boot`
+covers boot; the schedule-mount tests gain delivery assertions in exactly
+these terms (active overdue task, no delivery without a controller, delivery
+after controller registration, clean stop with a parked delivery).
 
 ## Design
 
@@ -185,7 +189,12 @@ silently re-parking the mount.
 (`workspace:^`, rewritten to the published range by the release pipeline) and
 drops its redundant devDependency link. It is a hard runtime import, not an
 ambient composition service; this protects every lane (tui, acp, web)
-regardless of which other package happens to drag session-cwd in.
+regardless of which other package happens to drag session-cwd in. Because the
+aggregate independently carries session-cwd in its closure (D3), a regression
+of this metadata fix would stay invisible to the web smoke — so D5's
+presubmit gate also asserts the PACKED permission-rules manifest declares
+`@dsh-cc/session-cwd` in `dependencies` with a published semver range, the
+obsolete peer declaration gone, and the dev link removed.
 
 ### D3 — The aggregate package `@dsh-cc/bundle-web`
 
@@ -217,24 +226,36 @@ New package at `packages/bundle/cc-web`, published as `@dsh-cc/bundle-web`:
      `workflow-worker-thread`, `tool-ralph`. They would be warn-skipped
      no-ops; the generator drops them by name instead of shipping warnings.
   The source manifests of cc-permissions/cc-shell are untouched (tui/acp
-  keep their rows). A CI drift check asserts the committed generated file
-  equals the regenerated one.
+  keep their rows). The exclusion match key is **source file + container
+  (top-level vs child of an `- insert:` list) + id + name** — `schedule`
+  matches only the insert child at cc-shell/cordis.patch.yml:271, and a
+  second row with the same id in the other container fails generation as an
+  unexpected duplicate. The generator parses and EMITS through the harness's
+  own entry-YAML dialect functions (`parseEntryYaml` /
+  `stringifyEntryYaml`, vendor/include/src/index.ts:53,72) — the sources
+  carry live `!!js` expression rows (e.g.
+  `DSH_CC_SESSION_STORE`-gated persistence rows, the `DSH_TOOLS_MODE`
+  executor mode) that a plain YAML round-trip would silently drop or
+  mangle; a P3 test asserts every `!!js` expression in the sources appears
+  verbatim in the emitted file. A CI drift check asserts the committed
+  generated file equals the regenerated one.
 - **dependencies**: the full runtime closure — the union of
   `bundle-permissions` and `bundle-shell` dependencies (16 direct today),
   PLUS every `@dsh-cc/*` package those transitively hard-import at runtime
   (enumerated by a static import scan, not by hand). Harness
   `@deepseek-ai/*` packages stay peerDependencies (ambient), validated
-  against the ACTUAL CLI runtime resolution map — the launcher's
-  `healProfilesModuleFallback` BFS over the dsh installation's dependency
-  graph INCLUDING resolvable peers (direct-dependency membership in dsh-base
-  / dsh-web-app is NOT sufficient: `dsh-session`, `dsh-scope`,
-  `dsh-util-values`, `dsh-session-title-llm` are absent from both bundles'
-  direct sets yet resolve through the graph). P2 scans value imports across
-  BOTH namespaces and each `@deepseek-ai/*` name must be present in that
-  resolution map on the supported floor; D5's presubmit gate guards this
-  class end to end. The one deliberate dependency exception
-  (`@deepseek-ai/dsh-session-persistence-sqlite`, pinned) follows
-  bundle-shell's precedent.
+  against the actual CLI runtime resolution interface —
+  `createRuntimeResolution({ installAnchor, profile })` (invoked at
+  apps/cli/src/profile-boot.ts:232; its installation-graph walk includes
+  resolvable peers, profile.ts:341–398,416–425 — direct-dependency
+  membership in dsh-base / dsh-web-app is NOT sufficient: `dsh-session`,
+  `dsh-scope`, `dsh-util-values`, `dsh-session-title-llm` are absent from
+  both bundles' direct sets yet resolve through that graph). P2 scans value
+  imports across BOTH namespaces and each `@deepseek-ai/*` name must be
+  present in that resolution's package set on the supported floor; D5's
+  presubmit gate guards this class end to end. The one deliberate
+  dependency exception (`@deepseek-ai/dsh-session-persistence-sqlite`,
+  pinned) follows bundle-shell's precedent.
 - **Version** rides the repo release line (0.9.8-rc.x) with the existing
   lockstep publish pipeline; the publish-manifest gate picks it up
   automatically.
@@ -247,64 +268,111 @@ its current composition this release.
 
 ### D5 — Web gates (two tiers)
 
-**Presubmit gate** (`scripts/smoke-web-boot.sh`, `smoke:web-boot`): fresh
-`DSH_HOME`; install the aggregate from the CURRENT REVISION — not from the
-public registry (unpublished at presubmit) and not from sync-local
-(workspace symlinks bypass the npm closure). Artifact contract:
+**Presubmit gate** (`scripts/smoke-web-boot.sh` + a probe driver script,
+`smoke:web-boot`): fresh `DSH_HOME`; install the aggregate from the CURRENT
+REVISION — not from the public registry (unpublished at presubmit) and not
+from sync-local (workspace symlinks bypass the npm closure). Artifact
+procedure:
 
-- Pack EVERY reachable publishable `@dsh-cc/*` runtime package from the
-  candidate revision (not only changed ones — unchanged workspace
-  dependencies are otherwise unavailable in an isolated registry, and
-  unrestricted upstream fallback would let published copies satisfy
-  workspace ranges), after both `tsc` and `bundle:client` (command-permissions
-  ships a separately generated `lib/client.js`).
-- Serve those packages EXCLUSIVELY from a local isolated registry with
-  version metadata and dist-tags; proxy or pre-populate external
-  dependencies separately.
+- From the dsh-cc workspace ROOT, after `pnpm install` and `pnpm build`
+  (root `package.json`: `tsc -b` then `bundle:client` — command-permissions
+  ships a separately generated `lib/client.js`; a per-directory pack before
+  the root install fails with `ERR_PNPM_CANNOT_RESOLVE_WORKSPACE_PROTOCOL`).
+  CI's harness `build:lib` (a different, harness-side step) runs separately
+  so `dsh web` itself exists.
+- Walk `dependencies` and `optionalDependencies` from `@dsh-cc/bundle-web`
+  (including `@dsh-cc/session-cwd` after D2) plus `bundle-web` itself — the
+  full publishable closure, not only changed packages. `pnpm pack` that set
+  from the workspace root (pack rewrites `workspace:` ranges).
+- Publish each tarball into a local isolated registry with dist-tag `latest`
+  (the bare `dsh plugin add` selects `latest`). The registry serves every
+  hosted `@dsh-cc/*` name itself and FAILS a hosted name that was not
+  published; every other name (including `@deepseek-ai/*`) resolves through
+  an upstream proxy — chosen over pre-population for implementation cost;
+  determinism of the class under test is guaranteed by the hosted-name
+  exclusivity and the integrity check below, while the proxy mirrors exactly
+  what CI's own pnpm install already consumes.
 - Run `dsh plugin --profile web add @dsh-cc/bundle-web --registry=<isolated>`
   (the plugin manager forwards `--registry` to both preflight and install).
 - Verify installed candidate versions and tarball integrity against the
-  packed artifacts.
+  packed artifacts for every packed name; also assert the packed
+  permission-rules manifest declares `@dsh-cc/session-cwd` in
+  `dependencies` (D2's regression-concealment guard).
 
-Then boot `dsh web --no-open --port 0` (read the bound port from the printed
-`dsh web: http://…` line — printed only after the loader settles) and assert:
+Then TWO boots:
+
+**Boot A (spawned, black-box)**: `dsh web --no-open --port 0` with default
+env. Read the bound port from the printed `dsh web: http://…` line (printed
+only after the loader settles). Assert:
 
 1. the HTTP server answers on the printed port;
 2. the boot log contains NO failure signature — `did not activate`,
    `failed to import`, `has been registered`, `Cannot find module`,
    `Cannot find package`, `ERR_MODULE_NOT_FOUND` — and NO
-   `skipping profile bundle` diagnostic (the CLI's skipped-bundle report);
-3. positive activation through the authenticated plugin-inventory RPC
-   (`pluginInventory.list()` → `entryId`, `moduleName`, `enabled`,
-   `fiberPhase`): assert `settings-cc`, `permission-rules`,
-   `command-permissions`, `tools-cc`, `schedule` (module
-   `@deepseek-ai/dsh-schedule`), and `session-controller` (module
-   `@deepseek-ai/dsh-api-session-controller`) are present, enabled, and
-   `fiberPhase === 'active'` (the startup audit itself emits only failures —
-   it has no success inventory);
-4. functional probes on the live context (precedent:
-   `apps/cli/tests/web-agent-presets.e2e.ts:452–456`): create a session over
-   the web API (real session controller); assemble a system prompt with
-   `ToolStep.capture` on the `standard` web preset's actual agent scope AND
-   on one reduced preset (catches any toolOrder-vs-web-catalog mismatch — the
-   r1 P0 class); drive one representative permission denial through the
-   cascade;
-5. negative fixtures — three DETERMINISTIC constructions, each requiring a
-   successful install first and then its SPECIFIC expected diagnostic (a
-   bare nonzero exit proves nothing — registry, install, timeout, or import
-   failures would pass):
-   - **stub collision**: a fixture module that provides the throwing
-     `sessionController` stub, with registration order forced
-     deterministically → expect the `has been registered` diagnostic;
-   - **missing package**: a session-cwd-less build with EVERY resolution
-     path removed (not just one declaration) → expect
-     `Cannot find package '@dsh-cc/session-cwd'`;
-   - **frozen toolOrder**: a variant aggregate restoring the CC `toolOrder`
-     row → boot SUCCEEDS, then prompt assembly fails with the
-     unregistered-tool error (proves the gate reaches past boot).
+   `skipping profile bundle` diagnostic.
+
+**Boot B (in-process probe driver)**: a Node script boots the SAME installed
+profile through the harness CLI entry in-process (the
+`apps/cli/tests/web-agent-presets.e2e.ts:218–232` precedent — a spawned
+shell cannot reach the running ctx) with one test-only `--patch` overlay
+carrying a probe plugin that contributes NO substitute production services.
+Within a bounded timeout the probe performs and returns structured results
+for:
+
+1. `pluginInventory.list()` — assert EXACTLY ONE match per tuple, each with
+   `enabled === true` and `fiberPhase === 'active'` (the bootstrap Include
+   owns the profile entries, so their IDs carry the `include:` prefix —
+   literal equality against unqualified ids would reject a healthy install):
+   `include:settings-cc` → `@dsh-cc/settings/cascade`;
+   `include:permission-rules` → `@dsh-cc/permission-rules`;
+   `include:command-permissions` → `@dsh-cc/command-permissions`;
+   `include:tools-cc` → `@dsh-cc/tools`;
+   `include:schedule` → `@deepseek-ai/dsh-schedule`;
+   `include:session-controller` → `@deepseek-ai/dsh-api-session-controller`.
+2. session creation: `sessionController.create` on that ctx with a cwd,
+   requiring a returned `sessionId`.
+3. prompt assembly: `ctx.systemPrompt.assemble({ scope, toolStep:
+   ToolStep.capture(ctx.tools, agent) })` on the `standard` preset's actual
+   agent scope AND on one reduced preset (`minimal`) — both must resolve; a
+   `has no provider/model` throw fails the gate.
+4. permission denial: one settings-derived denial through the permission
+   cascade, verifying the prohibited tool body never executes.
+5. a SECOND spawned boot with `DSH_CC_SESSION_STORE=sqlite`, asserting
+   `include:session-persistence-sqlite` is active and
+   `include:session-persistence-jsonl` is not — a default-env boot cannot
+   catch a dropped `!!js` expression tag (the sqlite row's expression is
+   false when unset), so the opt-in path is exercised explicitly.
+
+**Negative fixtures** — three DETERMINISTIC constructions, each installed
+from its own isolated registry and cache (no cross-fixture reuse), each
+requiring a successful install first and then its SPECIFIC expected
+diagnostic (a bare nonzero exit proves nothing — registry, install, timeout,
+or import failures would pass):
+
+- **stub collision**: a fixture plugin whose `apply()` provides the throwing
+  `sessionController` stub and then a fixture-specific readiness service
+  `stubReady`; the real controller row is patched with an additional
+  `inject: [stubReady]` requirement, forcing the controller's registration
+  to wait for the stub regardless of the loader's concurrent sibling init
+  (YAML order alone cannot — verified against the pinned loader in r3
+  review; both sibling orders produce the failure). Expected: the
+  `session-controller` entry fails with EXACTLY
+  `service "sessionController" has been registered at <StubFixture>` (the
+  generic substring admits unrelated collisions).
+- **missing package**: a session-cwd-less build — `@dsh-cc/session-cwd`
+  deleted from `dependencies`, `optionalDependencies`, AND
+  `peerDependencies` of every packed manifest, and the name not published to
+  the isolated registry. Expected: the `permission-rules` entry fails with
+  `Cannot find package '@dsh-cc/session-cwd'`.
+- **frozen toolOrder**: a variant aggregate restoring the CC `toolOrder`
+  row. Boot SUCCEEDS (boot A goes green); the probe's assembly call (B3)
+  then fails with EXACTLY `toolOrder lists unregistered tool`
+  (system-prompt/src/index.ts:293) — proving the gate reaches past boot to
+  the r1 P0 class.
 
 Warm-up/timed-run structure mirrors `smoke-profile-boot.sh`. CI wiring: same
-job as the tui smoke, after build:lib.
+job as the tui smoke, after the harness `build:lib` and the dsh-cc `pnpm
+build`.
 
 **Release-verification gates** (post-publish, release runbook):
 
@@ -324,20 +392,25 @@ job as the tui smoke, after build:lib.
 
 ## Verification plan
 
-- P1 (checked-in pin): assert the pinned `ScheduleService.static inject`
-  excludes `sessionController` (G2's load-bearing fact). On a harness bump
-  that re-adds it, this test fails loudly and the design is re-opened.
+- P1 (checked-in pin): assert the pinned `ScheduleService.inject` (the
+  runtime property; the source spelling is `static inject = […]` at
+  schedule/src/index.ts:231) excludes `sessionController` — G2's
+  load-bearing fact. On a harness bump that re-adds it, this test fails
+  loudly and the design is re-opened.
 - P2 (closure enumeration): static import scan across BOTH namespaces
   (`@dsh-cc/*` dependencies → D3's dependency list; `@deepseek-ai/*` value
-  imports → checked against the CLI runtime resolution map on the supported
-  floor).
+  imports → checked against `createRuntimeResolution({ installAnchor,
+  profile })`'s package set on the supported floor).
 - P3 (regression tests): D1's thin mount — service activates with no
-  `sessionController` provision, child inject dormant, late controller
-  arrival arms delivery, existing-session delivery stays pending without a
-  controller (the tui semantic); generator drift test; composed-manifest
-  snapshot test (effective rows asserted against the exclusion list and the
-  241-entry composition); the six exclusions each match exactly one source
-  row.
+  `sessionController` provision, child inject dormant; delivery assertions
+  in observable-outcome terms (overdue task stays active and undelivered
+  without a controller; delivered after controller registration — the
+  plugin.spec.ts:63–68 shape; clean stop with a parked delivery, since the
+  service's cleanup awaits its work chain); generator tests — drift,
+  composed-manifest snapshot (effective rows asserted against the exclusion
+  list and the 241-entry composition), container-aware exactly-one-match
+  per exclusion, and `!!js` expression round-trip verbatim into the emitted
+  file.
 - P4 (live): the D5 presubmit gate against packed artifacts; both release
   gates before README lands. P4 also exercises migration twice on throwaway
   profiles: (a) a profile created by the README's OLD commands with the
@@ -352,9 +425,13 @@ job as the tui smoke, after build:lib.
   mitigated by exactly-one-match assertions, fail-loud stale checks, and the
   drift gate; the alternative (literal concatenation) is strictly worse (r1's
   P0s).
-- **Stub removal changes tui/acp delivery failure mode** (pending instead of
-  `missing Session`) — harness-native semantics, covered by a delivery
-  assertion and the boot smoke.
+- **Stub removal changes tui/acp delivery failure mode** — harness-native
+  semantics, covered by observable-outcome delivery assertions (including
+  clean stop with a parked delivery) and the boot smoke.
+- **Stub removal is gated on the support floor, not the install floor**:
+  the launcher's `MIN_DSH_VERSION` is 0.2.2-rc.5, and the stub's motivating
+  harness shape (0.1.7-rc.2) predates it, so no supported line needs the
+  stub; the P1 pin makes any future harness change visible.
 - **Isolated-registry presubmit adds CI complexity** — accepted; a gate that
   cannot run, or that passes on an unrelated failure, is exactly the r1/r2
   finding class that would re-ship a broken web path.
@@ -389,3 +466,23 @@ job as the tui smoke, after build:lib.
   fixtures; tui/acp delivery semantic recorded.
 - critic delta on REV 2: transport failure (HTTP 503), no report —
   re-dispatched on REV 3.
+- r3 delta (commit `88518eb2`, REV 3): critic **GO** (4×P2: fixture ordering
+  mechanism, toolOrder diagnostic unnamed, stop-after-pending-delivery,
+  external-deps either/or); grok GO-with-conditions (3×P1: `!!js` dialect
+  round-trip + default-env blind spot; shell script cannot host ctx —
+  in-process driver with four named calls; packing procedure imprecise) +
+  4×P2 (fixture order/diagnostic strings, container-aware exclusion match,
+  both-line delivery semantics, runtime-property pin, resolution walker
+  named); codex NO-GO (2×P1: inventory IDs are `include:`-prefixed with an
+  exact tuple table; functional probes lack ctx access — instrumented-boot
+  probe plugin) + 4×P2 (deterministic ordering barrier via `stubReady`,
+  `createRuntimeResolution` naming, dependency-ownership concealment guard,
+  delivery phrasing as observable outcomes). Folded into REV 4 (this
+  revision): dialect-preserving generator + sqlite-env boot; two-boot gate
+  (black-box + in-process probe driver with `include:`-prefixed inventory
+  tuples); exact packing procedure from the workspace root with dist-tag
+  `latest` and chosen proxy strategy; deterministic ordering barrier and
+  exact diagnostic strings for all three fixtures; per-fixture registry
+  isolation; packed-manifest D2 guard; delivery semantics restated as
+  observable outcomes with clean-stop assertion; floor-gate note for the
+  stub removal.
