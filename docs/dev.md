@@ -246,19 +246,35 @@ Rules:
   0.3.0-rc.2`. The shared sibling clone stays on the `main` line so
   ordinary worktrees keep building against it.
 
-Publishing from a channel is wired on the `alpha` branch (2026-12-15, #470):
-there `publish.yml` derives the npm dist-tag, the ancestry branch and the
-GitHub prerelease flag from `scripts/release-channel.mjs`, so an `-alpha.N` tag
-publishes to `alpha` and is gated against `origin/alpha`. Unknown prerelease
-identifiers fail the run instead of falling through to `next`.
+Publishing from a channel is wired on the `alpha` branch (2026-12-15, #470)
+and on `next` (2026-12-17): `publish.yml` derives the npm dist-tag, the
+ancestry branch and the GitHub prerelease flag from
+`scripts/release-channel.mjs`, so an `-alpha.N` tag publishes to `alpha` and is
+gated against `origin/alpha`, and an `-rc.N` tag on the `next` line publishes to
+`next` and is gated against `origin/next`. Unknown prerelease identifiers fail
+the run instead of falling through to `next`.
 
-`main` and `next` still carry the channel-blind `publish.yml`: every `*-*` tag
-maps to `next`, and the ancestry gate checks `origin/main`. An alpha tag there
-therefore fails that gate instead of publishing anywhere — channel releases are
-dispatched from the branch that carries the channel-aware workflow. Inheriting
-that wiring is a port, not a config change. `release-tag.yml` is main-only, and
-the `daily-release` ladder emits just `X.Y.Z` and `X.Y.Z-rc.N`, so an alpha tag
-never enters it.
+**`release-channel.mjs` is line-owned, like `DSH_HARNESS_REF`.** Its `BRANCHES`
+table names the branch each channel is cut from, and that differs per line: on
+`main` and `alpha` an `rc` is cut on `main`, while on `next` it is cut on
+`next`. Each branch therefore owns its copy, and a future port must NOT carry
+`next`'s `rc → next` row over to `main` — the conflict that produces when the
+copies meet is the alarm, not a bug. `scripts/release-channel.test.mjs` pins the
+mapping on each line.
+
+`main` still carries the channel-blind `publish.yml`: every `*-*` tag maps to
+`next`, and the ancestry gate checks `origin/main`. That is correct for the
+stable ladder it runs, and porting the resolver there is a separate port, not a
+config change.
+
+`release-tag.yml` now accepts release PRs on `[main, next]` and dispatches
+publish **at the tag** (`gh workflow run publish.yml --ref "$TAG"`). The `--ref`
+is load-bearing: a dispatch without it runs the default branch's copy of the
+workflow, which would gate a `next`-only tag against `origin/main` and fail.
+Its manual-dispatch recovery path still tags `main` HEAD, so it stays a main-line
+tool; on `next`, recover with `gh workflow run publish.yml --ref <tag> -f tag=<tag>`.
+The `daily-release` ladder emits just `X.Y.Z` and `X.Y.Z-rc.N` on the main line,
+so an alpha tag never enters it.
 
 ## Cache hit-rate benchmark (`cache-trajectory`)
 

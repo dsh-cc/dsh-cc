@@ -8,9 +8,9 @@
 # Trigger is pull_request: closed rather than push + commit-message match:
 # immune to merge method (squash / rebase / merge commit) and to editing
 # the PR title. The version always comes from the source branch name
-# release/v<version>. The tag is applied to merge_commit_sha (main HEAD
-# after merge), which satisfies publish.yml's "tag must be an ancestor of
-# origin/main" gate.
+# release/v<version>. The tag is applied to merge_commit_sha (the base branch
+# HEAD after merge), which satisfies publish.yml's "tag must be an ancestor of
+# the channel's branch" gate — that branch is resolved from the tag itself.
 #
 # Why an explicit `gh workflow run`: a GITHUB_TOKEN push (including tags)
 # does not start other workflows, so publish.yml must be dispatched
@@ -25,7 +25,10 @@
 # to true — runs extraction / lockstep check / idempotency only, no tag
 # push, no publish dispatch, for exercising the logic. dry_run=false tags
 # main HEAD and dispatches publish, doubling as a manual publish /
-# recovery entry point (equivalent to `git tag` + push + `gh workflow run`).
+# recovery entry point for the MAIN line (equivalent to `git tag` + push +
+# `gh workflow run`). It is main-only by construction: TARGET is a literal
+# `main`, resolved before the job checks anything out. On the next line,
+# recover with `gh workflow run publish.yml --ref <tag> -f tag=<tag>`.
 # =============================================================================
 
 name: Release Tag
@@ -33,7 +36,10 @@ name: Release Tag
 on:
   pull_request:
     types: [closed]
-    branches: [main]
+    # Every branch line tags its own release PRs. The publish run reads the
+    # channel-aware workflow at the TAG (see the dispatch step's --ref), so a
+    # next-line rc is gated against origin/next by that copy.
+    branches: [main, next]
   workflow_dispatch:
     inputs:
       version:
@@ -158,6 +164,11 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "tag $TAG already published (GitHub Release exists); no dispatch" >> "$GITHUB_STEP_SUMMARY"
           else
-            gh workflow run publish.yml -f tag="$TAG"
-            echo "dispatched publish.yml for $TAG (after the gate chain it waits on the npm-publish environment for a human approval)" >> "$GITHUB_STEP_SUMMARY"
+            # --ref is load-bearing: a workflow_dispatch without it runs the
+            # DEFAULT branch's copy of publish.yml, whose ancestry gate and
+            # dist-tag mapping belong to that line. Dispatching at the tag makes
+            # the run read the workflow file the tagged commit ships — the same
+            # copy a tag push would have used.
+            gh workflow run publish.yml --ref "$TAG" -f tag="$TAG"
+            echo "dispatched publish.yml for $TAG at ref $TAG (the npm-publish environment has no protection rules, so the gate chain leads straight into publishing)" >> "$GITHUB_STEP_SUMMARY"
           fi

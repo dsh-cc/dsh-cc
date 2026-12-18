@@ -188,6 +188,15 @@ jobs:
         working-directory: dsh-cc
         run: node scripts/check-publish-manifests.mjs
 
+      # The tag -> (npm dist-tag, ancestry branch, prerelease flag) mapping is
+      # the one place a wrong answer publishes a version to the wrong channel,
+      # and a wrong dist-tag cannot be repaired by re-publishing. Pure static:
+      # node + stdlib, no node_modules. Vitest's include pattern is
+      # packages-only, so these two script tests are only ever run from here.
+      - name: Release channel mapping (check:release-channel)
+        working-directory: dsh-cc
+        run: node scripts/release-channel.test.mjs && node scripts/release.test.mjs
+
       # Bilingual README trio gate (README.md/README.zh.md/README.i18n.yaml
       # pairing record — see docs/i18n/README.md); pure static: git
       # hash-object needs no node_modules.

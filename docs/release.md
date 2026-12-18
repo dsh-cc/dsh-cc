@@ -58,32 +58,47 @@ pnpm release <x.y.z[-rc.N]>             # 改写所有可发布包版本 → 提
 然后走 PR 流程同推 main 和 tag(rebase 合并保留单 commit 线性历史):
 
 ```bash
-git switch -c release-<x.y.z>                  # 从 release 提交建分支
-git push -u origin release-<x.y.z>
-gh pr create --title "chore(release): vX.Y.Z" --base main --head release-<x.y.z>
-gh pr merge <PR号> --rebase                    # sha 会被改写!
-git fetch origin main && git tag -f vX.Y.Z origin/main
-git push origin vX.Y.Z --force                 # 覆盖脚本先打的旧 sha tag
+git switch -c release/v<x.y.z>                 # 分支名必须以 release/v 开头
+git push -u origin release/v<x.y.z>
+gh pr create --title "chore(release): vX.Y.Z" --base <通道分支> --head release/v<x.y.z>
+gh pr merge <PR号> --rebase                    # rebase 合并:required_linear_history 拒绝 merge commit
 ```
 
-强推 tag 会触发 [Publish (npm)](../.github/workflows/publish.yml) 重跑(幂等:
-脚本先打的旧 sha tag 触发的首跑会因 tag 不在 main 祖先上失败,新跑放行)。
-workflow 校验 `vX.Y.Z` 必须落在 `origin/main` 上的提交。推完去 Actions 观察
-**Publish (npm)** 跑完、全绿。
+> **从 v0.9.8-rc.1 起:不要手工推 tag,也不要 `--force` 覆盖 tag。**
+> 合并 release PR 后,[release-tag.yml](../.github/workflows/release-tag.yml)
+> 会给**合并提交**打 tag 并 dispatch publish(`--ref <tag>`,让这次运行读 tag
+> 所指提交里的 workflow 文件)。手工推 tag 会多触发一次 Publish 运行:包全部
+> 跳过、`gh release create` 因 Release 已存在而失败。
+>
+> 旧流程(本地 `git tag -f` + `git push --force` 覆盖 tag)已废弃:它假设 tag
+> 可以重指,而 registry 上的版本不可重发,覆盖 tag 只会让两个 sha 指向同一版本
+> 名,祖先门随机红绿。
+
+跑完在 Actions 观察 **Release Tag** → **Publish (npm)** 两个运行。Publish 的
+head ref 必须是那个 tag(证明 `--ref` 生效),祖先门必须指向对应通道分支
+(`origin/main` / `origin/next` / `origin/alpha`)。
 
 ## dist-tag 约定
 
-- 正式版(`v1.2.3`)→ `latest`;预发布(`v1.2.3-rc.1`)→ `next`。
-- 与 deepseek-harness 一致:**prerelease 永不占 `latest`**,装稳定版不受
-  rc 干扰。
+- 正式版(`v1.2.3`)→ `latest`;`rc` 预发布 → `next`;`alpha` 预发布 → `alpha`。
+- 通道由 tag 的 prerelease 标识符决定(`scripts/release-channel.mjs`),未知
+  标识符 fail-closed,不会落到 `next`。
+- 与 deepseek-harness 一致:**已发布过的 prerelease 不会把 `latest` 拉过去**,
+  装稳定版不受 rc 干扰。**例外:包的首次发布没有历史版本,`latest` 会被那个
+  prerelease 版本一起占上**(构造性行为,不是事故;v0.9.7-rc.1 的
+  `plugin-dsh-cc-mode`、v0.9.8-rc.1 的三个新包都是这样)。
 
 ## 重跑语义
 
 - `pnpm -r publish` 自动跳过 registry 上已存在的版本 → 中断后续跑是
   **断点续发**,不是重新发布。
-- `--tag` 会对已发布版本**重挂 dist-tag**(校正 tag 用)。
-- 同一 tag 可用 **workflow_dispatch**(GitHub → Actions → Publish (npm) →
-  Run workflow,填 tag)手动重跑,无需重新推 tag。
+- **`--tag` 不会给已发布版本重挂 dist-tag**:`scripts/publish-packages.mjs` 对
+  已存在的版本直接 skip,根本不会调用 pnpm publish,所以额外的 publish 参数也
+  传不到 npm。要校正 dist-tag 只能用 `npm dist-tag add <pkg>@<ver> <tag>`。
+- 同一 tag 可用 **workflow_dispatch** 手动重跑,路径必须带上 tag 本身:
+  `gh workflow run publish.yml --ref <tag> -f tag=<tag>`。不带 `--ref` 会跑默认
+  分支的 workflow 文件,祖先门与 dist-tag 映射都按那条线判,对非 main 线的 tag
+  会直接拒。
 
 ## 升级到 Trusted Publishing(OIDC,可选加固)
 
@@ -136,7 +151,9 @@ patch；`workflow_dispatch` 可显式选 `patch` / `minor`。
 1. **合并 release PR**：仍走 main 的分支保护（rebase/squash）；合并后
    [release-tag.yml](../.github/workflows/release-tag.yml) 打 tag 并
    dispatch publish。
-2. **npm 发布**：`publish.yml` 的 `npm-publish` environment 需人工批准。
+2. **npm 发布**：`publish.yml` 的 `npm-publish` environment **没有** protection
+   rules(实测 `protection_rules: []`),所以**合入 release PR 就等于发布**。人工
+   确认必须发生在合并之前,不是合并之后。
 3. **不要**在 daily-release 里手动补 tag；缺 Release 时用
    `gh workflow run publish.yml -f tag=vX.Y.Z`。
 

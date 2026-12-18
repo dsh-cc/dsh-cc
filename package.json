@@ -22,6 +22,7 @@
     "check:subagent-paste": "node scripts/check-subagent-paste.test.mjs",
     "check:spec-deps": "node scripts/check-spec-deps.mjs",
     "check:publish": "node scripts/check-publish-manifests.mjs",
+    "check:release-channel": "node scripts/release-channel.test.mjs",
     "check:readme": "node scripts/check-readme.mjs && node scripts/marketplace.test.mjs",
     "check:marketplace": "node scripts/marketplace.test.mjs",
     "check:size": "node scripts/check-file-size.mjs",

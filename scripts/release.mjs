@@ -3,9 +3,10 @@
  * release.mjs <version> [--dry-run] — local release assistant (run by the
  * user manually, never in CI).
  *
- * Validates: semver-shaped arg; on branch `main`; working tree clean;
- * local HEAD === origin/main after `git fetch origin main`; tag `v<version>`
- * exists neither locally nor on the remote.
+ * Validates: semver-shaped arg; on the branch its channel is cut from (or on
+ * `release/v<version>`, the branch a release PR is opened from); working tree
+ * clean; local HEAD === origin/<channel branch> after fetching it; tag
+ * `v<version>` exists neither locally nor on the remote.
  *
  * Then writes the version into the root package.json and every non-private
  * package manifest (packages/<group>/<pkg>/package.json) with 2-space JSON
@@ -25,6 +26,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { channelOf } from "./release-channel.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, "..");
@@ -154,6 +156,39 @@ export function planReleaseNotesSection(src, targetVersion, subjectsNewestFirst)
   return { from, to: targetVersion, src: src.slice(0, match.index) + section + src.slice(match.index) };
 }
 
+/* ---- branch guard (pure; exported for tests) ---- */
+
+/**
+ * Whether the current branch may cut a release of `version`.
+ *
+ * A release runs either on the branch its channel is cut from (`main` for
+ * stable/rc on the main line, `next` for rc on the next line, `alpha` for
+ * alpha) or on `release/v<version>` — the head branch a release PR is opened
+ * from. The `v` in that branch name comes from `release/v` + version, so a
+ * version arg that already carried a leading `v` would produce `release/vv…`;
+ * `isValidVersionShape` rejects that upstream, and the pair is asserted here so
+ * the predicate is correct on its own.
+ * @param {string} version - version without a leading `v`.
+ * @param {string} currentBranch - `git branch --show-current` (empty when detached).
+ * @returns {{ ok: boolean, channelBranch: string, reason?: string }}
+ */
+export function releaseBranchAllowed(version, currentBranch) {
+  const channel = channelOf(version);
+  if (typeof currentBranch !== "string" || currentBranch === "") {
+    return { ok: false, channelBranch: channel.branch, reason: "detached HEAD (no current branch)" };
+  }
+  if (version.startsWith("v")) {
+    return { ok: false, channelBranch: channel.branch, reason: "version must not carry a leading 'v'" };
+  }
+  if (currentBranch === channel.branch) return { ok: true, channelBranch: channel.branch };
+  if (currentBranch === `release/v${version}`) return { ok: true, channelBranch: channel.branch };
+  return {
+    ok: false,
+    channelBranch: channel.branch,
+    reason: `a ${channel.channel} release (${version}) must run on '${channel.branch}' or 'release/v${version}' (currently on '${currentBranch}')`,
+  };
+}
+
 /* ---- validation (CLI entry; skipped on import by tests) ---- */
 
 const isDirectRun = process.argv[1] && process.argv[1].endsWith("release.mjs");
@@ -177,19 +212,22 @@ if (!argVersion || !isValidVersionShape(argVersion)) {
   fail(`invalid version '${argVersion ?? ""}'. Expected a semver shape like 0.1.0 or 0.1.0-rc.1`);
 }
 
-const branch = git("branch", "--show-current");
-console.log(`  [${label}] branch: ${branch}`);
-if (branch !== "main") fail(`must run on 'main' (currently on '${branch}')`);
+// The release channel decides the branch this must run on and the branch the
+// freshness gate compares against: `release-channel.mjs` is the single source
+// of truth for that mapping, and each branch line owns its copy of the file.
+const guard = releaseBranchAllowed(argVersion, git("branch", "--show-current"));
+console.log(`  [${label}] branch: ${git("branch", "--show-current")} (channel ancestry: ${guard.channelBranch})`);
+if (!guard.ok) fail(guard.reason);
 
 const status = git("status", "--porcelain");
 console.log(`  [${label}] working tree clean: ${status === ""}`);
 if (status !== "") fail("working tree is not clean; commit or stash first");
 
-git("fetch", "origin", "main", "--quiet");
+git("fetch", "origin", guard.channelBranch, "--quiet");
 const head = git("rev-parse", "HEAD");
-const originMain = git("rev-parse", "origin/main");
-console.log(`  [${label}] HEAD === origin/main: ${head === originMain}`);
-if (head !== originMain) fail("local HEAD is behind origin/main; sync first");
+const originBranch = git("rev-parse", `origin/${guard.channelBranch}`);
+console.log(`  [${label}] HEAD === origin/${guard.channelBranch}: ${head === originBranch}`);
+if (head !== originBranch) fail(`local HEAD differs from origin/${guard.channelBranch}; sync first (a release commit belongs in a PR, not on the release branch before the script runs)`);
 
 const tag = `v${argVersion}`;
 let tagExistsLocal = false;
@@ -296,8 +334,19 @@ git("add", "-A");
 git("commit", "-m", `chore(release): ${tag}`);
 git("tag", tag);
 
+// The local tag above is advisory: release-tag.yml tags the MERGE commit. Print
+// the PR flow only — never the old single-command `git push origin main <tag>`,
+// which push-protection splits (the branch ref is rejected, the tag ref is not),
+// leaving a tag that is not on the channel branch and burning the version.
 console.log(
-  `\n下一步(需手动执行): git push origin main ${tag} —— 推送后 tag 触发 publish.yml 自动发布`,
+  `\n下一步（需手动执行）:\n`
+  + `  1) git tag -d ${tag}   # the local tag above is advisory; release-tag.yml tags the merge commit\n`
+  + `     git push origin HEAD:refs/heads/release/${tag}\n`
+  + `     gh pr create --base ${guard.channelBranch} --head release/${tag}\n`
+  + `  2) merge the PR (required_linear_history rejects a merge commit), then STOP —\n`
+  + `     release-tag.yml tags the merge commit and dispatches publish.yml (dist-tag: ${channelOf(argVersion).distTag}).\n`
+  + `     Both branch lines are PR-only: land the commit through the pull request, then let the workflow tag it.\n`
+  + `     The npm-publish environment has no protection rules — the merge IS the publish, so confirm before merging.`,
 );
 }
 
