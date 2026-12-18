@@ -1,7 +1,9 @@
 # One-plugin web installation for dsh-cc
 
-Status: REV 5 — every open P0/P1 from every seat folded or adjudicated;
-pending final convergence delta re-review.
+Status: APPROVED — three-seat GO at REV 5 (2026-12-18): critic GO (zero
+findings), grok GO (r4 deadlock finding withdrawn with source-verified
+mechanism), codex GO (all findings closed, permission-denial fold verified
+by live probe). Implementation may proceed from this revision.
 Date: 2026-12-18
 Branch: `web-single-plugin-design`
 
@@ -509,6 +511,13 @@ build`.
   the adjudicated no-park fact; runtime-property pin wording.
 - Status note: REV 5 closes every open P0/P1 from every seat. The only
   rejected finding is recorded with its probe evidence above.
+- r5 final verdicts (commit `b25252f3`, REV 5): critic **GO** (zero
+  findings, all six r4 folds verified against the pinned tag); grok **GO**
+  (r4 dispose finding withdrawn — independently traced fiber.ts
+  `_refresh`/`_setEpoch`/`await` and confirmed the no-park adjudication;
+  zero findings); codex **GO** (all findings closed; verified the denial
+  probe live — `kind: 'deny'`, zero `next` calls — and the fiber
+  lifecycle). Review closed at REV 5.
 - r3 delta (commit `88518eb2`, REV 3): critic **GO** (4×P2: fixture ordering
   mechanism, toolOrder diagnostic unnamed, stop-after-pending-delivery,
   external-deps either/or); grok GO-with-conditions (3×P1: `!!js` dialect
