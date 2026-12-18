@@ -244,19 +244,20 @@ New package at `packages/bundle/cc-web`, published as `@dsh-cc/bundle-web`:
   mangle; a P3 test asserts every `!!js` expression in the sources appears
   verbatim in the emitted file. A CI drift check asserts the committed
   generated file equals the regenerated one.
-- **dependencies**: the full runtime closure, DIRECT-enumerated for
-  determinism — the union of `bundle-permissions` and `bundle-shell`
-  dependencies (16 direct today), PLUS every `@dsh-cc/*` package those
-  transitively hard-import at runtime, enumerated by a static import scan
-  (P2.1, done 2026-12-18): `@dsh-cc/claude-code-agents`, `@dsh-cc/mcp-client`,
-  `@dsh-cc/mcp-config`, `@dsh-cc/moa`, `@dsh-cc/model-aliases`,
-  `@dsh-cc/plugin-loader`, `@dsh-cc/plugin-manager`, `@dsh-cc/settings`,
-  `@dsh-cc/sidecar-io`, `@dsh-cc/skill-loader`, `@dsh-cc/systemone`,
-  `@dsh-cc/tools`, `@dsh-cc/permission-rules`, `@dsh-cc/command-permissions`,
-  plus `@dsh-cc/session-cwd` (D2). Any package in the scan graph but NOT in
-  this list (e.g. `bundle-shell` itself, `skill-loader` chains) either is
-  transitively provided by one of the listed packages or is not on the
-  runtime path of the two composition bundles. Harness
+### Final aggregate dependency list (authoritative, enumerated 2026-12-18)
+
+The union of cc-permissions and cc-shell's direct `@dsh-cc/*` dependencies
+(cc-permissions: `command-permissions`, `permission-rules`, `settings`;
+cc-shell: `claude-code-agents`, `hook-protocol`, `mcp-client`, `mcp-config`,
+`model-aliases`, `plugin-loader`, `plugin-manager`, `session-title-provider`,
+`settings`, `systemone`, `tools`, `web-search-tavily`, `web-settings-bridge`),
+**plus** the scan-found transitive names (`moa`, `sidecar-io`,
+`skill-loader`), **plus** `@dsh-cc/session-cwd` (D2). The two BOM bundles
+`@dsh-cc/bundle-shell` and `@dsh-cc/bundle-permissions` are NOT listed as
+dependencies of the aggregate: their manifests come along through the union
+and their composition data arrives through the generated `cordis.patch.yml`;
+naming them again would hide the real runtime-path list behind a tautology.
+This list supersedes every abbreviated form in D3 and P2.1.
   `@deepseek-ai/*` packages stay peerDependencies (ambient), validated
   against the actual CLI runtime resolution interface —
   `createRuntimeResolution({ installAnchor, profile })` (invoked at
@@ -281,6 +282,12 @@ composition (D1 changes one plugin's body, not the rows). The acp lane keeps
 its current composition this release.
 
 ### D5 — Web gates (two tiers)
+
+`T-P4` owns the live presubmit gate whose spec is below; `T-PR2` owns
+the two post-publish release gates in the release runbook. P4's
+"release-verification gate before README lands" ordering is subsumed by
+this split: the README change lands in T-PR1 (single PR), and the release
+gates verify the published artifact after it.
 
 **Presubmit gate** (`scripts/smoke-web-boot.sh` + a probe driver script,
 `smoke:web-boot`): fresh `DSH_HOME`; install the aggregate from the CURRENT
@@ -446,13 +453,17 @@ text-side, the fourth makes the promised floor machine-enforced):
    `'0.2.2-rc.5'` to `'0.3.0-rc.2'` — a user-visible breaking change on
    purpose: an under-floor harness now gets a hard refuse with the upgrade
    message instead of the silent half-boot above.
-4. **Aggregate `engines.dsh` pin**: `@dsh-cc/bundle-web`'s manifest declares
-   `"engines": { "dsh": ">=0.3.0-rc.2" }`. Today none of the four bundles
-   declares any requirement, so a runtime floor is prose-only; the aggregate
-   is the first bundle to declare one, and the harness's own
+5. **Aggregate `engines.dsh` pin**: `@dsh-cc/bundle-web`'s manifest declares
+   `"engines": { "dsh": ">=0.3.0-rc.2" }`. (Provenance: `cc-shell` — the
+   only bundle carrying `@deepseek-ai/*` peers today — declares
+   `">=0.3.0-rc.2"` on four of them; no bundle declares
+   `engines.dsh`.) The aggregate is the first dsh-cc bundle to pin the
+   floor in the manifest itself; the harness's own
    `evaluatePluginCompatibility` path then refuses incompatible installs
-   with the standard `dsh plugin allow-version` override prompt instead of
-   silently skipping rows.
+   with the standard `dsh plugin allow-version` override prompt — the
+   same path the P2/r4 probes took against the 0.9.7 bundles and
+   confirmed skip behavior for. This pin is additive to the README
+   sentence (text) and `MIN_DSH_VERSION` (runtime), not a replacement.
 
 Notes on scope: gc scrapes of the old floor attrs (`dsh-v0.2.2-rc.5`) in
 package tests already pin that exact string positively (four matches in
@@ -504,8 +515,11 @@ acp` / dev-flows text is out of scope for this change.
   exclusion list and the 241-entry composition), container-aware
   exactly-one-match per exclusion, and `!!js` expression round-trip
   verbatim into the emitted file.
-- P4 (live): the D5 presubmit gate against packed artifacts; both release
-  gates before README lands. P4 also exercises migration twice on throwaway
+- P4 (live): the D5 presubmit gate against packed artifacts; **and** the
+  two post-publish release gates owned as `T-PR2` on the release runbook
+  (RC: exact-version install with manifest-diff verification; stable:
+  bare-command install re-running the positive assertions). P4 also
+  exercises migration twice on throwaway
   profiles: (a) a profile created by the README's OLD commands with the
   legacy versions pinned (so the test keeps exercising the historical
   situation after publication), and (b) a manually repaired legacy profile
@@ -522,9 +536,10 @@ acp` / dev-flows text is out of scope for this change.
   semantics, covered by observable-outcome delivery assertions (including
   clean stop with an overdue undelivered task) and the boot smoke.
 - **Stub removal is gated on the support floor, not the install floor**:
-  the launcher's `MIN_DSH_VERSION` is 0.2.2-rc.5, and the stub's motivating
-  harness shape (0.1.7-rc.2) predates it, so no supported line needs the
-  stub; the P1 pin makes any future harness change visible.
+  the launcher's `MIN_DSH_VERSION` moves to `'0.3.0-rc.2'` in this release
+  (D6 item 3), and the stub's motivating harness shape (0.1.7-rc.2) is
+  below even the previous floor, so no supported line needs the stub; the
+  P1 pin makes any future harness change visible.
 - **r4 adjudication (tree-internal evidence)**: one seat held that a
   delivery parked on the dormant controller inject would hang the service's
   cleanup chain at shutdown, requiring a `schedule/resolve-agent` event
@@ -545,9 +560,36 @@ acp` / dev-flows text is out of scope for this change.
 - **Web does not get the CC persona/toolOrder** — intended (D3 exclusion);
   recorded in Final user behavior so it is not filed as a bug.
 
-## Implementation plan (subagent split)
-
-RESEARCH — done before delegating, pinned above in P2.1/P2.2:
+- Pre-dispatch delta r6 (critic P1s, folded into this revision): (1)
+  `MIN_DSH_VERSION` anchor corrected to `bootstrap.mjs:558`; the changed
+  pins are three in `packages/launcher/tui/tests/version-gate.spec.ts`
+  (:47-48, :52 passing table, :67 belowMinimumMessage), the kept pin is
+  `packages/launcher/tui/tests/acp.spec.ts:39` (`ACP_APP_PIN ===
+  '0.2.2-rc.5'` — the harness pin for the acp lane, NOT this release');
+  (2) one authoritative aggregate dependency list — the union of the two
+  bundles' direct deps (16 names) ∪ `{moa, sidecar-io, skill-loader}` (the
+  three scan-found names not already in the union) ∪ `{session-cwd}` (D2) —
+  §Final aggregate dependency list above; the two BOM bundles
+  shells pulled in as *packages* but NOT named as dependencies (the union
+  already carries the full runtime closure through its own manifests —
+  the aggregate is composition-only, so it lists the packages');
+  (3) T-P4/T-PR2 are rows of the implementation plan now, owning the
+  presubmit live gate and the post-publish release runbook gates
+  respectively; P4's old "both release gates before README lands"
+  sentence is folded into the new ownership language. (4) cc-shell's
+  `@deepseek-ai/dsh-*: ">=0.3.0-rc.2"` peer ranges (the actual probe
+  verdict from P2/r4) are now the stated provenance for the floor claim;
+  `engines.dsh` adds the manifest-level pin D6 adds on top, and its
+  refusal path is verified from the harness source (and separately in
+  the D6 probes against the two 0.9.7 bundles). (5) T-D5's completion
+  gate now includes one end-to-end run against REAL packed artifacts
+  from the current worktree before T-PR1 opens, not only the simulated
+  fixture — the three negative fixtures' exact diagnostic strings are
+  proven against the same real artifacts. (6) T-P1's scope is narrowed
+  to `tsconfig.packages.json` alone (no cc-shell/package.json edit —
+  the devDependency needed for T-P3's spec lives on the shell package
+  and is unchanged, importing from `lib/` through the workspace link
+  already).
 aggregate dependency list + ambient `@deepseek-ai` name set. REV 6's D6
 changes (quick start, compat table, web section, MIN_DSH_VERSION, engines
 pin) are specified line-for-line in §D6 so every task below cites §D6, not
