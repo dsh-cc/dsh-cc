@@ -244,10 +244,19 @@ New package at `packages/bundle/cc-web`, published as `@dsh-cc/bundle-web`:
   mangle; a P3 test asserts every `!!js` expression in the sources appears
   verbatim in the emitted file. A CI drift check asserts the committed
   generated file equals the regenerated one.
-- **dependencies**: the full runtime closure — the union of
-  `bundle-permissions` and `bundle-shell` dependencies (16 direct today),
-  PLUS every `@dsh-cc/*` package those transitively hard-import at runtime
-  (enumerated by a static import scan, not by hand). Harness
+- **dependencies**: the full runtime closure, DIRECT-enumerated for
+  determinism — the union of `bundle-permissions` and `bundle-shell`
+  dependencies (16 direct today), PLUS every `@dsh-cc/*` package those
+  transitively hard-import at runtime, enumerated by a static import scan
+  (P2.1, done 2026-12-18): `@dsh-cc/claude-code-agents`, `@dsh-cc/mcp-client`,
+  `@dsh-cc/mcp-config`, `@dsh-cc/moa`, `@dsh-cc/model-aliases`,
+  `@dsh-cc/plugin-loader`, `@dsh-cc/plugin-manager`, `@dsh-cc/settings`,
+  `@dsh-cc/sidecar-io`, `@dsh-cc/skill-loader`, `@dsh-cc/systemone`,
+  `@dsh-cc/tools`, `@dsh-cc/permission-rules`, `@dsh-cc/command-permissions`,
+  plus `@dsh-cc/session-cwd` (D2). Any package in the scan graph but NOT in
+  this list (e.g. `bundle-shell` itself, `skill-loader` chains) either is
+  transitively provided by one of the listed packages or is not on the
+  runtime path of the two composition bundles. Harness
   `@deepseek-ai/*` packages stay peerDependencies (ambient), validated
   against the actual CLI runtime resolution interface —
   `createRuntimeResolution({ installAnchor, profile })` (invoked at
@@ -401,16 +410,80 @@ build`.
 - **Stable**: after `latest` publication, run the exact bare README command
   in a fresh profile and re-run the assertions.
 
-### D6 — README (en + zh)
+### D6 — README (en + zh) and launcher floor alignment
 
-- Web section becomes the single command with `@dsh-cc/bundle-web`.
-- The two-package command is removed; the migration snippet (quit-first,
-  remove, add, disabled-aggregate recovery) goes into the web section with
-  the hand-registered-bundle caveat.
-- The compatibility table gains the aggregate's `0.3.0-rc.2` floor row.
+The install docs carry a second, independent defect discovered during this
+review: the stated harness floor is wrong on three fronts.
+
+- README's quick-start says the launcher "must have `dsh >= 0.2.2-rc.5`";
+  the compatibility table says `v0.9.7 → 0.3.0-rc.2` with the text
+  "the launcher also uses that version as its minimum requirement"; and
+  `packages/launcher/tui/bootstrap.mjs:32` pins `MIN_DSH_VERSION =
+  '0.2.2-rc.5'`. All three contradict each other.
+- Live probe against the bundles released as 0.9.7
+  (`evaluatePluginCompatibility` on the profiles' installed manifests):
+  `@dsh-cc/bundle-shell` on dsh **0.2.2-rc.5** evaluates to
+  `{"@deepseek-ai/dsh-agent":">=0.3.0-rc.2","@deepseek-ai/dsh-home-paths":">=0.3.0-rc.2","@deepseek-ai/dsh-llm":">=0.3.0-rc.2","@deepseek-ai/dsh-schedule":">=0.3.0-rc.2"}` — the bundle is skipped, and the user loses the tools-registry swap, system-prompt, session-title,
+  schedule, and the sqlite persistence rows. The launcher gate accepts the
+  same manifest, so at the documented floor a profile boots **green and
+  half-broken**.
+
+D6 therefore does four things in one motion (the first three are the
+text-side, the fourth makes the promised floor machine-enforced):
+
+1. **README.md / README.zh.md quick start**: replace the floor sentence with
+   "`dsh >= 0.3.0-rc.2` is required; earlier versions are
+   incompatible with bundles released since v0.9.7." The compatibility
+   table's `v0.9.7 → 0.3.0-rc.2` line becomes the canonical row and the
+   "verified pair" sentence is reworded to match, so the quick start, the
+   table, and the runtime gate say the same thing.
+2. **README.md / README.zh.md web section**: the web install becomes the
+   single command with `@dsh-cc/bundle-web`; the two-package command and the
+   two-package migration note are removed; the migration snippet
+   (quit-first, remove, add, disabled-aggregate recovery) and the
+   hand-registered-bundle caveat are added.
+3. **`packages/launcher/tui/bootstrap.mjs`**: `MIN_DSH_VERSION` raised from
+   `'0.2.2-rc.5'` to `'0.3.0-rc.2'` — a user-visible breaking change on
+   purpose: an under-floor harness now gets a hard refuse with the upgrade
+   message instead of the silent half-boot above.
+4. **Aggregate `engines.dsh` pin**: `@dsh-cc/bundle-web`'s manifest declares
+   `"engines": { "dsh": ">=0.3.0-rc.2" }`. Today none of the four bundles
+   declares any requirement, so a runtime floor is prose-only; the aggregate
+   is the first bundle to declare one, and the harness's own
+   `evaluatePluginCompatibility` path then refuses incompatible installs
+   with the standard `dsh plugin allow-version` override prompt instead of
+   silently skipping rows.
+
+Notes on scope: gc scrapes of the old floor attrs (`dsh-v0.2.2-rc.5`) in
+package tests already pin that exact string positively (four matches in
+`packages/bundle/cc-shell`, `packages/plugin/dsh-cc-agents`,
+`packages/plugin/cc-codex-bridge`, `packages/bundle/cc-tui` under
+`standalone: ['<profile>']` tests — those lines are historical accusations
+references, not runtime decisions, and stay). The README's own `--profile
+acp` / dev-flows text is out of scope for this change.
 
 ## Verification plan
 
+- P2.1 (dependency closure enumeration — done 2026-12-18): static import
+  scan over the two composition bundles' src trees yields the runtime
+  `@dsh-cc/*` closure: `@dsh-cc/claude-code-agents`, `@dsh-cc/mcp-client`,
+  `@dsh-cc/mcp-config`, `@dsh-cc/moa`, `@dsh-cc/model-aliases`,
+  `@dsh-cc/plugin-loader`, `@dsh-cc/plugin-manager`, `@dsh-cc/settings`,
+  `@dsh-cc/sidecar-io`, `@dsh-cc/skill-loader`, `@dsh-cc/systemone`,
+  `@dsh-cc/tools`, `@dsh-cc/bundle-shell` (the shell itself — transitively
+  supplied by the union, need not appear on the aggregate's own list),
+  `@dsh-cc/bundle-permissions` (same), `@dsh-cc/permission-rules`,
+  `@dsh-cc/command-permissions`, and `@dsh-cc/session-cwd` (D2). The
+  aggregator lists the runtime-path packages directly so nothing depends
+  on pnpm's hoisting choices.
+- P2.2 (ambient `deepseek-ai` scan — done 2026-12-18): value imports in
+  the two composition bundles and their transitive `@dsh-cc` closure touch
+  `@deepseek-ai/cordis`, `-credentials`, `-home-paths`, `-llm`,
+  `-schedule`, `-scope`, `-session`, `-skill`, `-subprocess`,
+  `-timeout`, `-util-values`, `@deepseek-ai/schemastery`. Every name is in
+  the `createRuntimeResolution` package set on the pinned floor — this
+  becomes a P3 assertion that regenerates the list from scratch and fails
+  on any addition/decision drift.
 - P1 (checked-in pin): assert the pinned `ScheduleService.inject` (the
   runtime property; the source spelling is `static inject = […]` at
   schedule/src/index.ts:231) excludes `sessionController` — G2's
@@ -509,7 +582,7 @@ build`.
   settings/w waterfall denial procedure; runProfile + patchFiles driver;
   sqlite polarity correction; both-line fail-fast delivery semantics with
   the adjudicated no-park fact; runtime-property pin wording.
-- Status note: REV 5 closes every open P0/P1 from every seat. The only
+- **Status note**: REV 5 closes every open P0/P1 from every seat. The only
   rejected finding is recorded with its probe evidence above.
 - r5 final verdicts (commit `b25252f3`, REV 5): critic **GO** (zero
   findings, all six r4 folds verified against the pinned tag); grok **GO**
