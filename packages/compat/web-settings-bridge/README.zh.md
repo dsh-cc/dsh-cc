@@ -3,7 +3,9 @@
 [English](README.md) | 中文
 
 把 `~/.dsh/settings.json` 的 `web.searchProvider` 送进 `web` 条目的 config，于是改一个设置文件就能选中
-搜索 provider —— 不用加插件行，不用写代码。
+搜索 provider —— 不用加插件行，不用写代码。它同时把 web 客户端欢迎通知的确认命名空间注册到 settings
+cascade 上，让浏览器欢迎步骤能真正保存确认，而不是报 "The acknowledgement could not be saved.
+Please try again."。
 
 ## 为什么需要它
 
@@ -11,6 +13,15 @@
 volatile”这条链在本仓并不存在：键写进去了，没人读。cascade 发布的还只是五层合并后的文档，而它的文档事件
 和 `scope.watch` 都看不见被更高优先级来源遮蔽的改动，所以合并文档根本分不清“用户改过”和“没人改过”。
 本桥改读原始用户文件。
+
+同一个替换也困住了经 settings 服务读写的浏览器设置面：harness 会从插件 Config 自动派生那些命名空间，
+cascade 则要求每个命名空间显式注册。欢迎通知是其中最显眼的一个 —— 它的确认状态存在
+`ui-settings-general` 命名空间里 —— 所以本桥用 `z.object({ welcomeNoticeVersion: z.string() })`
+注册该命名空间。刻意用普通 `z.string()` 而不是 harness 变体的 `z.string().volatile()`：cascade 在
+serve 路径上从不拆 Volatile cell，volatile 字段会送出一个 cell 对象，而客户端对确认版本做的是字符串
+等值比较，通知将永远关不掉。注册容忍 cc 线路的挂载次序竞态（provider 的异步初始化在 preset 挂载扫描
+期间才 settle，注册会推迟到它到位）与重复注册；schema 拒绝的存量 section 在延迟路径上也只降级为一行
+日志，不会从延迟回调里抛出去。
 
 ## 它做什么
 
@@ -76,5 +87,6 @@ profile 层的 `searchProvider` 值会被镜像覆盖 —— 想钉住选择请�
 
 ## API
 
-`apply`、`name`、`inject`、`WebSettingsBridge`、`WebSettingsSchema`、`HomeOwnedError`，以及
+`apply`、`name`、`inject`、`WebSettingsBridge`、`WebSettingsSchema`、`HomeOwnedError`、
+`WELCOME_NOTICE_NAMESPACE`、`WelcomeNoticeSchema`，以及
 `readSource`、`classify`、`ownsWebConfig`、`homeOwnsWebConfig`、`homeOwnsWebConfigSync`、`homePatchPath`。
