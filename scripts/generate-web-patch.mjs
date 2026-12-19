@@ -1,0 +1,259 @@
+#!/usr/bin/env node
+/**
+ * generate-web-patch.mjs — generate packages/bundle/cc-web/cordis.patch.yml.
+ *
+ * The aggregate web bundle (`@dsh-cc/bundle-web`) is pure composition: its
+ * patch file is the FILTERED UNION of the cc-permissions and cc-shell patch
+ * sources, in the profile's own application order (permissions → shell). A
+ * literal concatenation would ship boot-green landmines (see
+ * docs/plans/2026-12-18-web-single-plugin-bundle.md §D3), so this generator
+ * drops an explicit, checked exclusion list and fails loudly when the sources
+ * no longer look like the shape the list was written against.
+ *
+ * Round-tripping goes through the harness's own entry-YAML dialect functions
+ * (`parseEntryYaml` / `stringifyEntryYaml`), resolved at generation time from
+ * the sibling harness checkout — a plain YAML reparse would silently drop or
+ * mangle the `!!js` expression rows the sources carry. Source comments are not
+ * carried into the generated file; the rows themselves are copied verbatim.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+/** Expected harness entry-YAML dialect module (sibling checkout). */
+export const INCLUDE_PATH = resolve(ROOT, '../deepseek-harness/vendor/include/lib/index.js')
+
+/** Patch sources, in the order they are composed for the web profile. */
+export const SOURCES = {
+  permissions: join(ROOT, 'packages/bundle/cc-permissions/cordis.patch.yml'),
+  shell: join(ROOT, 'packages/bundle/cc-shell/cordis.patch.yml'),
+}
+
+/** Generated artifact path. */
+export const OUTPUT = join(ROOT, 'packages/bundle/cc-web/cordis.patch.yml')
+
+/** The cc-shell schedule mount row; the web composition uses web-app's own row. */
+export const SCHEDULE_MOUNT_NAME = '@dsh-cc/bundle-shell/schedule-mount'
+
+/**
+ * The exclusion list. Match key: source file + container (`top-level` row vs
+ * child of an `- insert:` list) + id + name (an absent `name` asserts the row
+ * carries none). Every exclusion must match EXACTLY ONE source row.
+ */
+export const EXCLUSIONS = [
+  // CC personaPrefix + frozen CC toolOrder: the web presets never register the
+  // whole catalog, so orderTools() throws at prompt assembly; it would also
+  // replace web-app's own personaPrefix.
+  { source: 'shell', container: 'top-level', id: 'system-prompt', name: '@deepseek-ai/dsh-system-prompt' },
+  // Web-app already inserts `schedule → @deepseek-ai/dsh-schedule`; the shell
+  // stub mount must not come along.
+  { source: 'shell', container: 'insert', id: 'schedule', name: SCHEDULE_MOUNT_NAME },
+  // Four stale top-level disable rows whose targets do not exist on the pinned
+  // floor: they would be warn-skipped no-ops.
+  { source: 'shell', container: 'top-level', id: 'tool-executor-native' },
+  { source: 'shell', container: 'top-level', id: 'tool-str-replace-editor' },
+  { source: 'shell', container: 'top-level', id: 'workflow-worker-thread' },
+  { source: 'shell', container: 'top-level', id: 'tool-ralph' },
+]
+
+/** A source that no longer matches the exclusion list the generator was written against. */
+export class PatchGenerationError extends Error {
+  name = 'PatchGenerationError'
+}
+
+/**
+ * Resolve the harness entry-YAML dialect functions. Fails loudly with the
+ * exact path it expected when the sibling harness checkout is absent.
+ */
+export async function loadInclude(includePath = INCLUDE_PATH) {
+  if (!existsSync(includePath)) {
+    throw new PatchGenerationError(
+      `harness entry-YAML dialect module not found: expected ${includePath} ` +
+        '(the sibling deepseek-harness checkout is required to generate the web patch)',
+    )
+  }
+  const mod = await import(pathToFileURL(includePath).href)
+  for (const fn of ['parseEntryYaml', 'stringifyEntryYaml']) {
+    if (typeof mod[fn] !== 'function') {
+      throw new PatchGenerationError(`harness entry-YAML dialect module ${includePath} does not export ${fn}()`)
+    }
+  }
+  return mod
+}
+
+/** Children of every `- insert:` list, in document order (one level, as the dialect nests them). */
+export function insertChildren(rows) {
+  const out = []
+  for (const row of rows) {
+    if (Array.isArray(row?.insert)) out.push(...row.insert)
+  }
+  return out
+}
+
+/** The rows an exclusion can match in its container. */
+export function containerRows(rows, container) {
+  if (container === 'top-level') return rows
+  if (container === 'insert') return insertChildren(rows)
+  throw new PatchGenerationError(`unknown exclusion container: ${String(container)}`)
+}
+
+/**
+ * Every source row an exclusion matches: same id in the same container, and
+ * the same `name` (an exclusion without a `name` asserts the row has none).
+ */
+export function matchExclusion(rows, exclusion) {
+  return containerRows(rows, exclusion.container).filter(
+    row => row?.id === exclusion.id && row?.name === exclusion.name,
+  )
+}
+
+/** All six exclusions must match exactly one source row each. */
+export function assertExclusionsMatch(sources, exclusions = EXCLUSIONS) {
+  const matched = []
+  for (const exclusion of exclusions) {
+    const rows = sources[exclusion.source]
+    if (!Array.isArray(rows)) {
+      throw new PatchGenerationError(`exclusion ${exclusion.source}/${exclusion.container}/${exclusion.id}: unknown source`)
+    }
+    const matches = matchExclusion(rows, exclusion)
+    const label = `${exclusion.source}/${exclusion.container}/${exclusion.id}` +
+      (exclusion.name === undefined ? '' : ` (${exclusion.name})`)
+    if (matches.length === 0) {
+      throw new PatchGenerationError(
+        `obsolete or missing exclusion: ${label} matched no source row — the sources changed; ` +
+          'update EXCLUSIONS in scripts/generate-web-patch.mjs',
+      )
+    }
+    if (matches.length > 1) {
+      throw new PatchGenerationError(
+        `unexpected duplicate: ${label} matched ${matches.length} source rows (expected exactly one)`,
+      )
+    }
+    // A row that carries the excluded id in the other container is not a
+    // duplicate of this exclusion — it is an unexpected second row.
+    const siblings = containerRows(rows, exclusion.container === 'top-level' ? 'insert' : 'top-level')
+    if (siblings.some(row => row?.id === exclusion.id && row?.name === exclusion.name)) {
+      throw new PatchGenerationError(
+        `unexpected duplicate: ${label} also appears in the other container — ` +
+          'an exclusion must name the single row it removes',
+      )
+    }
+    matched.push({ exclusion, rows: matches })
+  }
+  return matched
+}
+
+/** Copy `rows` without the excluded rows; everything else is kept as parsed. */
+export function filterRows(rows, source, exclusions) {
+  const topLevel = new Set(
+    exclusions
+      .filter(e => e.source === source && e.container === 'top-level')
+      .map(e => e.id),
+  )
+  const insert = new Set(
+    exclusions
+      .filter(e => e.source === source && e.container === 'insert')
+      .map(e => e.id),
+  )
+  const out = []
+  for (const row of rows) {
+    if (Array.isArray(row?.insert)) {
+      const children = row.insert.filter(child => !(typeof child?.id === 'string' && insert.has(child.id)))
+      out.push({ ...row, insert: children })
+      continue
+    }
+    if (typeof row?.id === 'string' && topLevel.has(row.id)) continue
+    out.push(row)
+  }
+  return out
+}
+
+/**
+ * The filtered union: an array of patch rows.
+ * Fails on any exclusion that no longer matches, any duplicate row id in the
+ * union, and any leftover schedule-mount row.
+ */
+export function buildWebPatch(sources, exclusions = EXCLUSIONS) {
+  assertExclusionsMatch(sources, exclusions)
+  const rows = [
+    ...filterRows(sources.permissions, 'permissions', exclusions),
+    ...filterRows(sources.shell, 'shell', exclusions),
+  ]
+
+  const seen = new Set()
+  for (const row of [...rows, ...insertChildren(rows)]) {
+    if (typeof row?.id !== 'string') continue
+    if (seen.has(row.id)) {
+      throw new PatchGenerationError(`unexpected duplicate id in the composed patch: ${row.id}`)
+    }
+    seen.add(row.id)
+    if (row.name === SCHEDULE_MOUNT_NAME) {
+      throw new PatchGenerationError(
+        `leftover row ${row.id} still names ${SCHEDULE_MOUNT_NAME} — the web composition must not mount the shell schedule stub`,
+      )
+    }
+  }
+  return rows
+}
+
+export const HEADER =
+  '# Generated by scripts/generate-web-patch.mjs — do not edit by hand.\n' +
+  '# Filtered union of packages/bundle/cc-permissions/cordis.patch.yml and\n' +
+  '# packages/bundle/cc-shell/cordis.patch.yml (see\n' +
+  '# docs/plans/2026-12-18-web-single-plugin-bundle.md §D3); regenerate with\n' +
+  '# `node scripts/generate-web-patch.mjs`.\n'
+
+/** Render the filtered union through the harness entry-YAML dialect. */
+export function renderWebPatch(rows, stringifyEntryYaml) {
+  return `${HEADER}${stringifyEntryYaml(rows)}`
+}
+
+/** Parse the two sources with the harness dialect, failing loudly on parse errors. */
+export function parseSources(parseEntryYaml, sources = SOURCES) {
+  const parsed = {}
+  for (const [name, file] of Object.entries(sources)) {
+    const text = readFileSync(file, 'utf8')
+    let rows
+    try {
+      rows = parseEntryYaml(text)
+    } catch (error) {
+      throw new PatchGenerationError(`failed to parse ${file}: ${String(error)}`)
+    }
+    if (rows === undefined) rows = []
+    if (!Array.isArray(rows)) {
+      throw new PatchGenerationError(`${file} must be a top-level YAML array of patch entries`)
+    }
+    parsed[name] = rows
+  }
+  return parsed
+}
+
+/** Generate the patch text from the sources (no write). */
+export async function renderGeneratedPatch() {
+  const { parseEntryYaml, stringifyEntryYaml } = await loadInclude()
+  const rows = buildWebPatch(parseSources(parseEntryYaml))
+  return renderWebPatch(rows, stringifyEntryYaml)
+}
+
+/** Generate and write the patch file. */
+export async function generate({ output = OUTPUT } = {}) {
+  const text = await renderGeneratedPatch()
+  mkdirSync(dirname(output), { recursive: true })
+  writeFileSync(output, text)
+  return { output, text }
+}
+
+const isDirectRun = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isDirectRun) {
+  generate().then(
+    ({ output }) => {
+      process.stdout.write(`wrote ${output}\n`)
+    },
+    error => {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
+      process.exitCode = 1
+    },
+  )
+}

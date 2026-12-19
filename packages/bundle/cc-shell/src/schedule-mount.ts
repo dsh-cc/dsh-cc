@@ -1,16 +1,34 @@
 /**
- * Mount the harness ScheduleService into CC profiles. Harness 0.1.7-rc.2
- * turned schedule into a host service (TypertRemoteService) whose inject list
- * includes `sessionController` — a service that exists only behind the
- * api-proxy in app profiles, never in a tui profile. Mounting the raw package
- * row inside the per-agent preset used to work when schedule was a plain
- * function plugin; with the class plugin it parks the agent mount forever
- * (cordis waits on missing injects without throwing).
+ * Mount the harness ScheduleService into CC profiles — a THIN host-plane
+ * mount and nothing else. Plan
+ * docs/plans/2026-12-18-web-single-plugin-bundle.md §D1.
  *
- * This row mounts it at the HOST plane instead (where upstream bundles it)
- * and pre-provides the same throwing sessionController stub the harness
- * schedule tests use when the service is absent: delivery resolution then
- * reports per-session failures instead of parking the boot.
+ * Contract: `await ctx.plugin(ScheduleService, {})`. No `sessionController`
+ * provision, no guard on it, no harness-shape predicate, no listener, no
+ * boot-order-dependent waiting.
+ *
+ * Why the mount exists at all: the row must stay at the HOST plane (where
+ * upstream bundles schedule), not inside the per-agent preset — a preset-plane
+ * class plugin would park the agent mount on its unsatisfied injects.
+ *
+ * Why no `sessionController` stub: on every supported harness line
+ * (0.2.2-rc.5, tag commit 9c2670d3, and 0.3.0-rc.2) the service's inject list
+ * is `['agents', 'sessions', 'storageDomain', 'sessionPersistence']` — it does
+ * NOT require `sessionController`. The controller is watched through a dormant
+ * child injection inside the harness package, so its late arrival (and its
+ * absence) is the harness's own machinery: with no controller the borrow
+ * resolves `undefined`, the resolver fails fast instead of parking, and the
+ * runtime records an unacknowledged delivery and retains the task. The old
+ * stub — built for harness 0.1.7-rc.2, which predates the launcher's
+ * `MIN_DSH_VERSION` — is deleted rather than kept as dead code: provisioning
+ * it pre-empted the real controller whenever a profile supplied one.
+ *
+ * No boot-order waiting is permitted here either: `ctx.loader.await()` from
+ * inside a plugin deadlocks on its own init task, and the loader has no ready
+ * event.
+ *
+ * The module is kept (rather than inlined into the cc-shell cordis patch row)
+ * so the `./schedule-mount` export path and the tui/acp rows stay stable.
  *
  * @module @dsh-cc/bundle-shell/schedule-mount
  */
@@ -19,15 +37,5 @@ import type { Context } from '@deepseek-ai/cordis'
 import ScheduleService from '@deepseek-ai/dsh-schedule'
 
 export default async function CcScheduleMount(ctx: Context): Promise<void> {
-  if (ctx.get('sessionController') === undefined) {
-    // Mirrors upstream packages/schedule/schedule/tests/harness.ts: the
-    // resolver reports 'missing Session' per call; scheduling itself (catalog
-    // writes, tool registration, changed events) never consults it.
-    ctx.provide('sessionController', {
-      resolveAgent: async () => {
-        throw new Error('missing Session')
-      },
-    } as never)
-  }
   await ctx.plugin(ScheduleService, {})
 }

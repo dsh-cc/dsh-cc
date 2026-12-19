@@ -1,0 +1,51 @@
+{
+  "name": "@dsh-cc/bundle-web",
+  "version": "0.9.8-alpha.1",
+  "description": "Single-package web composition for dsh profiles: the Claude Code host-plane bundles (permissions + shell) as one installable bundle",
+  "type": "module",
+  "files": [
+    "cordis.patch.yml"
+  ],
+  "exports": {
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dsh-cc/dsh-cc.git",
+    "directory": "packages/bundle/cc-web"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "dsh": ">=0.3.0-alpha.1"
+  },
+  "dependencies": {
+    "@dsh-cc/claude-code-agents": "workspace:^",
+    "@dsh-cc/command-permissions": "workspace:^",
+    "@dsh-cc/hook-protocol": "workspace:^",
+    "@dsh-cc/mcp-client": "workspace:^",
+    "@dsh-cc/mcp-config": "workspace:^",
+    "@dsh-cc/model-aliases": "workspace:^",
+    "@dsh-cc/moa": "workspace:^",
+    "@dsh-cc/permission-rules": "workspace:^",
+    "@dsh-cc/plugin-loader": "workspace:^",
+    "@dsh-cc/plugin-manager": "workspace:^",
+    "@dsh-cc/session-cwd": "workspace:^",
+    "@dsh-cc/session-title-provider": "workspace:^",
+    "@dsh-cc/settings": "workspace:^",
+    "@dsh-cc/sidecar-io": "workspace:^",
+    "@dsh-cc/skill-loader": "workspace:^",
+    "@dsh-cc/systemone": "workspace:^",
+    "@dsh-cc/tools": "workspace:^",
+    "@dsh-cc/web-search-tavily": "workspace:^",
+    "@dsh-cc/web-settings-bridge": "workspace:^"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

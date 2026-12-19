@@ -1,6 +1,7 @@
 # Logs
 logs
 *.log
+srv.log*
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -194,3 +195,7 @@ specs/**/conformance-evidence.json
 # Rotated mcp-client stdio-stderr fixture logs (shim/pty tests drop these at
 # the repo root when run with the repo as cwd; pid+timestamp churn per run)
 /srv.log*
+
+# smoke:web-boot gate artifacts (packed tarballs, isolated registry data,
+# per-fixture boot logs) — evidence for a PR, never repository content.
+/tmp/
