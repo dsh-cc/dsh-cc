@@ -23,7 +23,9 @@ npm install -g @deepseek-ai/dsh @dsh-cc/cli
 dsh-cc
 ```
 
-The launcher must have `dsh >= 0.2.2-rc.5`. If dsh is an earlier version, the launcher stops with an upgrade message.
+Install harness `>= 0.3.0-alpha.1`. If dsh is an earlier version, the launcher stops with an upgrade message.
+
+dsh `0.2.2-rc.5` and older are incompatible with bundles released since v0.9.7; see the compatibility table.
 
 If the necessary dsh version is installed, install only the launcher.
 
@@ -62,11 +64,15 @@ dsh --profile tui
 For the web UI, use these commands.
 
 ```sh
-dsh plugin --profile web add \
-  @dsh-cc/bundle-permissions \
-  @dsh-cc/bundle-shell
+dsh plugin --profile web add @dsh-cc/bundle-web
 dsh web
 ```
+
+#### Migrating an existing web profile
+
+Existing web profiles built on the two-package command should quit `dsh web`, then `dsh plugin --profile web remove @dsh-cc/bundle-permissions @dsh-cc/bundle-shell`, then `dsh plugin --profile web add @dsh-cc/bundle-web`. A valid profile includes the floor rows plus the one aggregate; a hand-registered old bundle without a matching dependency must be removed by editing the profile's package.json.
+
+The web UI does not need `npm install -g @dsh-cc/cli`; the launcher is TUI-only.
 
 ### dsh version compatibility
 

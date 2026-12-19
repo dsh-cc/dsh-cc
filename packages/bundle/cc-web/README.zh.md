@@ -1,0 +1,40 @@
+# @dsh-cc/bundle-web
+
+[English](README.md) | 中文
+
+面向 DeepSeek Harness **`web`** profile 的单个包：完整的 dsh-cc Claude Code
+体验——设置级联、权限引擎、CC 工具注册表、会话标题、定时任务、可选的 SQLite
+会话存储与 Tavily 搜索——不需要 TUI 启动器。
+
+## 快速开始
+
+```sh
+npm install -g @deepseek-ai/dsh
+dsh plugin --profile web add @dsh-cc/bundle-web
+dsh web
+```
+
+## 环境要求
+
+- dsh `>= 0.3.0-alpha.1`。
+- 不需要 `@dsh-cc/cli`：启动器仅服务于 TUI，`web` profile 安装这一个包即可。
+
+## 提供内容
+
+- 设置级联——五级 `settings.json` 优先级链取代内置设置提供者。
+- 权限引擎——allow/deny/ask 规则，外加 `/permissions` 命令与 CC 权限模式。
+- CC 工具注册表——以 `@dsh-cc/tools` 取代内置 agent 工具行。
+- 会话标题——CC 版会话标题提供者取代内置标题行。
+- 定时任务——host-plane 的 schedule 服务及其工具。
+- 可选 SQLite 会话存储——设置 `DSH_CC_SESSION_STORE=sqlite`。
+- Tavily 网络搜索——`@dsh-cc/web-search-tavily`，密钥取自 `TAVILY_API_KEY`。
+
+## 从两个包迁移
+
+已有的 `web` profile 由 `@dsh-cc/bundle-permissions` 与 `@dsh-cc/bundle-shell` 搭建，应先退出 `dsh web`，移除这两个包，再添加本包：
+
+```sh
+dsh plugin --profile web remove @dsh-cc/bundle-permissions @dsh-cc/bundle-shell
+dsh plugin --profile web add @dsh-cc/bundle-web
+dsh web
+```

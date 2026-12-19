@@ -397,6 +397,66 @@ importers:
         specifier: ^4.0.9
         version: 4.3.2
 
+  packages/bundle/cc-web:
+    dependencies:
+      '@dsh-cc/claude-code-agents':
+        specifier: workspace:^
+        version: link:../../preset/claude-code-agents
+      '@dsh-cc/command-permissions':
+        specifier: workspace:^
+        version: link:../../interaction/command-permissions
+      '@dsh-cc/hook-protocol':
+        specifier: workspace:^
+        version: link:../../hooks/hook-protocol
+      '@dsh-cc/mcp-client':
+        specifier: workspace:^
+        version: link:../../mcp/mcp-client
+      '@dsh-cc/mcp-config':
+        specifier: workspace:^
+        version: link:../../mcp/mcp-config
+      '@dsh-cc/moa':
+        specifier: workspace:^
+        version: link:../../interaction/moa
+      '@dsh-cc/model-aliases':
+        specifier: workspace:^
+        version: link:../../compat/cc-model-aliases
+      '@dsh-cc/permission-rules':
+        specifier: workspace:^
+        version: link:../../interaction/permission-rules
+      '@dsh-cc/plugin-loader':
+        specifier: workspace:^
+        version: link:../../compat/cc-plugin-loader
+      '@dsh-cc/plugin-manager':
+        specifier: workspace:^
+        version: link:../../compat/cc-plugin-manager
+      '@dsh-cc/session-cwd':
+        specifier: workspace:^
+        version: link:../../workspace/session-cwd
+      '@dsh-cc/session-title-provider':
+        specifier: workspace:^
+        version: link:../../compat/session-title-provider
+      '@dsh-cc/settings':
+        specifier: workspace:^
+        version: link:../../settings/settings
+      '@dsh-cc/sidecar-io':
+        specifier: workspace:^
+        version: link:../../observability/sidecar-io
+      '@dsh-cc/skill-loader':
+        specifier: workspace:^
+        version: link:../../skill/skill-claude-code
+      '@dsh-cc/systemone':
+        specifier: workspace:^
+        version: link:../../llm-tuning/systemone
+      '@dsh-cc/tools':
+        specifier: workspace:^
+        version: link:../../core/tools
+      '@dsh-cc/web-search-tavily':
+        specifier: workspace:^
+        version: link:../../compat/web-search-tavily
+      '@dsh-cc/web-settings-bridge':
+        specifier: workspace:^
+        version: link:../../compat/web-settings-bridge
+
   packages/compaction/compaction-basic-cc:
     dependencies:
       '@dsh-cc/sidecar-io':
@@ -2471,6 +2531,10 @@ importers:
         version: 4.1.8(@types/node@22.20.1)(@vitest/coverage-v8@4.1.8)(vite@8.0.16(@types/node@22.20.1)(esbuild@0.28.1)(tsx@4.22.4)(yaml@2.9.0))
 
   packages/interaction/permission-rules:
+    dependencies:
+      '@dsh-cc/session-cwd':
+        specifier: workspace:^
+        version: link:../../workspace/session-cwd
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
@@ -2523,9 +2587,6 @@ importers:
       '@dsh-cc/model-aliases':
         specifier: workspace:^
         version: link:../../compat/cc-model-aliases
-      '@dsh-cc/session-cwd':
-        specifier: link:../../workspace/session-cwd
-        version: link:../../workspace/session-cwd
       '@dsh-cc/settings':
         specifier: workspace:^
         version: link:../../settings/settings

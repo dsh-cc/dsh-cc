@@ -42,6 +42,7 @@
     "release": "node scripts/release.mjs",
     "report:freshness": "node scripts/report-capability-freshness.mjs",
     "smoke:acp": "node scripts/smoke-acp.mjs",
+    "smoke:web-boot": "node scripts/smoke-web-boot.mjs",
     "smoke:profile-boot": "bash scripts/smoke-profile-boot.sh",
     "sync:plugin-cache": "node scripts/sync-plugin-cache.mjs",
     "test": "vitest run",

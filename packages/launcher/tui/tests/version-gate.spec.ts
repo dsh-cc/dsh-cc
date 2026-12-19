@@ -44,12 +44,16 @@ describe('compareSemver', () => {
 })
 
 describe('belowMinimumVersion gate table', () => {
-  it('minimum is 0.2.2-rc.5', () => {
-    expect(MIN_DSH_VERSION).toBe('0.2.2-rc.5')
+  it('minimum is 0.3.0-alpha.1', () => {
+    expect(MIN_DSH_VERSION).toBe('0.3.0-alpha.1')
   })
 
-  const failing = ['0.1.2', '0.1.5-rc.1', '0.1.5', '0.1.6', '0.1.7-rc.1', '0.1.7-rc.2', '0.1.7', '0.2.0-alpha.1', '0.2.0-rc.1', '0.2.0-rc.2', '0.2.0', '0.2.1-alpha.1', '0.2.1-rc.1', '0.2.1-rc.4', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.1', '0.2.2-rc.1', '0.2.2-rc.4']
-  const passing = ['0.2.2-rc.5', '0.2.2', '0.3.0']
+  // 0.2.2-rc.5 / 0.2.2 are the PREVIOUS floor: below the new minimum, so they
+  // moved from the passing table into the failing one — the bundles released
+  // since v0.9.7 are skipped on them (plan
+  // docs/plans/2026-12-18-web-single-plugin-bundle.md §D6).
+  const failing = ['0.1.2', '0.1.5-rc.1', '0.1.5', '0.1.6', '0.1.7-rc.1', '0.1.7-rc.2', '0.1.7', '0.2.0-alpha.1', '0.2.0-rc.1', '0.2.0-rc.2', '0.2.0', '0.2.1-alpha.1', '0.2.1-rc.1', '0.2.1-rc.4', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.1', '0.2.2-rc.1', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.2']
+  const passing = ['0.3.0-alpha.1', '0.3.0-rc.2', '0.3.0']
 
   it.each(failing)('fails below-minimum %s', (version) => {
     expect(belowMinimumVersion(version)).toBe(true)
@@ -64,7 +68,7 @@ describe('belowMinimumMessage', () => {
   it('names the found version, the minimum, and the fix command', () => {
     const message = belowMinimumMessage('0.1.1-rc.2')
     expect(message).toContain('0.1.1-rc.2')
-    expect(message).toContain('0.2.2-rc.5')
+    expect(message).toContain('0.3.0-alpha.1')
     expect(message).toContain('npm install -g @deepseek-ai/dsh@latest')
   })
 })

@@ -265,9 +265,11 @@
 
     # Harness 0.1.7: schedule became a host-plane service class
     # (TypertRemoteService). Its old per-agent preset row parks the agent
-    # mount forever (cordis waits silently on the missing sessionController
-    # inject — see @dsh-cc/bundle-shell/schedule-mount); mount at host plane
-    # with the stub resolver instead.
+    # mount forever (cordis waits silently on unsatisfied injects — see
+    # @dsh-cc/bundle-shell/schedule-mount); mount at host plane instead. The
+    # mount is thin: the service's inject list does not name sessionController
+    # (watched through a dormant child injection inside the harness package),
+    # so no stub resolver is provided here.
     - id: schedule
       name: '@dsh-cc/bundle-shell/schedule-mount'
 
