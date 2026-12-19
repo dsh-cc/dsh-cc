@@ -37,10 +37,12 @@
     "@deepseek-ai/dsh-user-approval": ">=0.3.0-rc.2",
     "@deepseek-ai/schemastery": "^3.18.1",
     "@dsh-cc/model-aliases": "workspace:^",
-    "@dsh-cc/session-cwd": "workspace:^",
     "@dsh-cc/settings": "workspace:^",
     "@dsh-cc/systemone": "workspace:^",
     "@dsh-cc/tools": "workspace:^"
+  },
+  "dependencies": {
+    "@dsh-cc/session-cwd": "workspace:^"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "link:../../../../deepseek-harness/vendor/cordis",
@@ -61,7 +63,6 @@
     "@deepseek-ai/dsh-user-approval": "link:../../../../deepseek-harness/packages/interaction/user-approval",
     "@deepseek-ai/schemastery": "link:../../../../deepseek-harness/vendor/schemastery",
     "@dsh-cc/model-aliases": "workspace:^",
-    "@dsh-cc/session-cwd": "link:../../workspace/session-cwd",
     "@dsh-cc/settings": "workspace:^",
     "@dsh-cc/systemone": "workspace:^",
     "@dsh-cc/tools": "workspace:^"
