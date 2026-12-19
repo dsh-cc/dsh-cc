@@ -23,7 +23,9 @@ npm install -g @deepseek-ai/dsh @dsh-cc/cli
 dsh-cc
 ```
 
-启动器要求 `dsh >= 0.2.2-rc.5`。如果版本更旧，启动器会停止并提示升级。
+安装 harness `>= 0.3.0-rc.2`。如果 dsh 版本更旧，启动器会停止并提示升级。
+
+dsh `0.2.2-rc.5` 及更早版本与 v0.9.7 之后发布的 bundles 不兼容，详见兼容性表格。
 
 如果已经安装所需版本的 dsh，只需安装启动器。
 
@@ -62,11 +64,15 @@ dsh --profile tui
 Web UI 使用以下命令。
 
 ```sh
-dsh plugin --profile web add \
-  @dsh-cc/bundle-permissions \
-  @dsh-cc/bundle-shell
+dsh plugin --profile web add @dsh-cc/bundle-web
 dsh web
 ```
+
+#### 迁移已有的 web profile
+
+已有的 web profile 由两个包的命令搭建，迁移时先退出 `dsh web`，再运行 `dsh plugin --profile web remove @dsh-cc/bundle-permissions @dsh-cc/bundle-shell`，然后运行 `dsh plugin --profile web add @dsh-cc/bundle-web`。有效的 profile 由基础行加上这一个聚合包组成；如果是手动注册、且没有匹配依赖的旧 bundle，需要编辑该 profile 的 package.json 将其删除。
+
+Web UI 不需要 `npm install -g @dsh-cc/cli`，启动器只服务 TUI。
 
 ### dsh 版本兼容性
 
