@@ -25,8 +25,8 @@
   ],
   "license": "Apache-2.0",
   "peerDependencies": {
-    "@deepseek-ai/dsh-fs": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-fs": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.4",
     "@dsh-cc/tools": "workspace:^",
     "@deepseek-ai/cordis": ">=0.2.0-rc.2",
     "@deepseek-ai/schemastery": "^3.18.1"
