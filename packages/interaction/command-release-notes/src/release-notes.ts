@@ -17,6 +17,21 @@
 /** The bundled changelog, newest section first. */
 export const CHANGELOG = `# Release notes
 
+## 0.9.8-rc.2 — the verified harness line moves to 0.3.0-rc.4
+
+- **Harness 0.3.0-rc.4** — the \`next\` line moves its pin from \`0.3.0-rc.2\`
+  to \`0.3.0-rc.4\` (\`dsh-v0.3.0-rc.4\`). The 102-commit window carries no
+  breaking marker and no source change that reaches a dsh-cc seam: the
+  answerer request gained a host-deadline variant the TUI never reads, the
+  bash tool's \`description\` became optional at execution time only, and the
+  working-directory service changed a comment. Peer floors follow the pin
+  across 81 manifests, so a \`next\`-line install now needs a launcher at
+  \`>=0.3.0-rc.4\` — an older one disables the plugin rows instead of running
+  them.
+- **SQLite persistence pin** — \`@deepseek-ai/dsh-session-persistence-sqlite\`
+  moves with the line, so the opt-in session store keeps loading against the
+  harness the rest of the tree was verified on.
+
 ## 0.9.8-rc.1 — model config unified on one file, Tavily search, and a next channel that can publish
 
 - **One model-config source** — \`/provider\` and the SystemOne decision lane
