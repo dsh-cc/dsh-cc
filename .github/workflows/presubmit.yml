@@ -428,6 +428,20 @@ jobs:
         timeout-minutes: 6
         run: pnpm smoke:profile-boot
 
+      # Web single-bundle presubmit gate (docs/plans/2026-12-18-web-single-plugin-bundle.md
+      # §D5): pack the full publishable @dsh-cc/* closure of @dsh-cc/bundle-web from
+      # this build, install it into a fresh DSH_HOME from an isolated loopback
+      # registry (upstream proxied in-process for all non-hosted names), then the
+      # two boot tiers (spawned `dsh web --no-open --port 0` + the in-process
+      # runProfile probe), the sqlite opt-in flip, and the three deterministic
+      # negative fixtures — all against the REAL packed artifacts. Reuses the
+      # harness build:lib output above, same as the profile-boot step. The
+      # script's offline self-test runs first and fails the step on its own.
+      - name: 'Smoke web-boot (smoke:web-boot)'
+        working-directory: dsh-cc
+        timeout-minutes: 15
+        run: pnpm smoke:web-boot
+
       # Issue #380: the ACP lane rotted invisibly because no gate ran smoke:acp
       # (the acp-cc row swap, dsh-cc branding, and the preset header stamp —
       # reduced mode, zero LLM cost). Needs the harness build:lib output
