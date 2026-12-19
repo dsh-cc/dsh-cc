@@ -1,7 +1,11 @@
 /**
  * Make `~/.dsh/settings.json`'s `web.searchProvider` reach the `web` entry's
  * config, so a user can select a registered search provider by editing the
- * settings file alone after a normal install.
+ * settings file alone after a normal install — and register the web client's
+ * welcome-notice acknowledgement namespace (`ui-settings-general`) on the
+ * cascade, so the browser welcome step can read and persist its
+ * acknowledgement instead of reporting "The acknowledgement could not be
+ * saved".
  *
  * Why a bridge exists at all: every cc lane swaps the harness settings service
  * for the cascade, so the harness path from a settings key to the web runtime's
@@ -30,6 +34,7 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import z from '@deepseek-ai/schemastery'
 import { registerNamespaceSafe } from '@dsh-cc/settings/ns'
 import { parseSettingsNamespace } from '@dsh-cc/settings'
+import { registerNamespaceGuarded, WelcomeNoticeSchema, WELCOME_NOTICE_NAMESPACE } from './welcome-namespace.ts'
 import { homePatchPath, homeOwnsWebConfig, homeOwnsWebConfigSync, WEB_ENTRY_ID } from './ownership.ts'
 import { readSource, SEARCH_PROVIDER_KEY, WEB_SETTINGS_NAMESPACE } from './source.ts'
 
@@ -42,6 +47,7 @@ export {
   WEB_SETTINGS_NAMESPACE,
 } from './source.ts'
 export type { SourceRead } from './source.ts'
+export { registerNamespaceGuarded, WelcomeNoticeSchema, WELCOME_NOTICE_NAMESPACE } from './welcome-namespace.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-settings-bridge'
@@ -433,6 +439,9 @@ export function apply(ctx: Context): void {
     ctx.logger?.['warn']?.(`web-settings-bridge: cannot register the ${WEB_SETTINGS_NAMESPACE} settings namespace`
       + ` (${error instanceof Error ? error.message : String(error)}); mirroring from the settings file anyway`)
   }
+  registerNamespaceGuarded(ctx, WELCOME_NOTICE_NAMESPACE, WelcomeNoticeSchema, message => {
+    ctx.logger?.['warn']?.(`web-settings-bridge: ${message}`)
+  })
   const bridge = new WebSettingsBridge(ctx as unknown as BridgeContext)
   // `effect` CALLS the callback to obtain the disposer, so closing the bridge here would run at
   // apply time and silently disable every later trigger — the whole feature dead on arrival.
