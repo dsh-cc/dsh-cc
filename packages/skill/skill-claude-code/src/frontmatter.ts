@@ -85,6 +85,37 @@ function optionalString(key: string, value: unknown): string | undefined {
   return stringValue(key, value)
 }
 
+/**
+ * Command-path tolerant string (design 2026-12-20-web-cc-plugin-layer §
+ * Component fixes 2): `tolerateMissingDescription` covers MISSING, YAML-null
+ * (an unquoted empty `description:` parses to `null`, which
+ * {@link optionalString} alone rejects), empty-string, and whitespace-only
+ * values of BOTH the description and the argument hint. Normalization is a
+ * trim, with empties collapsing to `undefined`. Unrelated invalid types
+ * (numbers, lists, maps) are still rejected through the same strict check.
+ */
+function tolerantString(key: string, value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined
+  const trimmed = stringValue(key, value).trim()
+  return trimmed.length === 0 ? undefined : trimmed
+}
+
+/** Options for {@link parseCcFrontmatter}. */
+export interface ParseCcFrontmatterOptions {
+  /**
+   * Command-path-only tolerance: the description may be missing, YAML-null,
+   * empty, or whitespace-only, and descriptions and argument hints are
+   * trimmed (empties normalize to `undefined`). The skill path keeps the
+   * strict parser; a command renderer applies its own fallback afterwards.
+   */
+  readonly tolerateMissingDescription?: boolean
+}
+
+/** The tolerant-mode parse view: the description is normalized, possibly absent. */
+export type ParsedCcFrontmatterTolerant = Omit<ParsedCcFrontmatter, 'description'> & {
+  readonly description: string | undefined
+}
+
 function stringList(key: string, value: unknown): readonly string[] {
   const names = stringValue(key, value).split(',').map(item => item.trim())
   return names.filter((item, index) => item.length > 0 && names.indexOf(item) === index)
@@ -166,10 +197,23 @@ const KNOWN_KEYS = new Set([
  * Parse the complete Claude Code frontmatter from a raw `SKILL.md` document.
  * Unknown keys are preserved in `unknown`; a known key with an invalid value
  * throws so a malformed skill fails loudly instead of silently mis-activating.
+ * `tolerateMissingDescription` (command path only) relaxes the description
+ * and hint fields per the tolerant normalization; every other known field
+ * stays strict either way.
  * @param raw - the full `SKILL.md` text.
+ * @param options - command-path parsing options.
  * @returns the parsed fields, or `undefined` when the document has no frontmatter.
  */
-export function parseCcFrontmatter(raw: string): ParsedCcFrontmatter | undefined {
+export function parseCcFrontmatter(raw: string): ParsedCcFrontmatter | undefined
+export function parseCcFrontmatter(
+  raw: string,
+  options: ParseCcFrontmatterOptions & { tolerateMissingDescription: true },
+): ParsedCcFrontmatterTolerant | undefined
+export function parseCcFrontmatter(
+  raw: string,
+  options?: ParseCcFrontmatterOptions,
+): ParsedCcFrontmatterTolerant | undefined
+export function parseCcFrontmatter(raw: string, options?: ParseCcFrontmatterOptions): ParsedCcFrontmatterTolerant | undefined {
   const document = parseCcFrontmatterDocument(raw)
   if (document === undefined) return undefined
   const { data } = document
@@ -177,12 +221,17 @@ export function parseCcFrontmatter(raw: string): ParsedCcFrontmatter | undefined
   for (const key of Object.keys(data)) {
     if (!KNOWN_KEYS.has(key)) unknown[key] = data[key]
   }
+  const tolerant = options?.tolerateMissingDescription === true
   const fields = {
     name: optionalString('name', data.name),
-    description: stringValue('description', data.description),
+    description: tolerant
+      ? tolerantString('description', data.description)
+      : stringValue('description', data.description),
     whenToUse: optionalString('when_to_use', data.when_to_use),
     allowedTools: stringList('allowed-tools', data['allowed-tools'] ?? ''),
-    argumentHint: optionalString('argument-hint', data['argument-hint']),
+    argumentHint: tolerant
+      ? tolerantString('argument-hint', data['argument-hint'])
+      : optionalString('argument-hint', data['argument-hint']),
     arguments: parseNamedArguments(data.arguments),
     version: optionalString('version', data.version),
     model: optionalModel(data.model),

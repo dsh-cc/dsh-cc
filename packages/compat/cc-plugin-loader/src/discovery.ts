@@ -13,7 +13,7 @@
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, resolve } from 'node:path'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { extractEnabledPluginKeys } from './enabled-plugins.ts'
 import { resolveLocalSettingsDir } from '@dsh-cc/settings/cascade/local-root'
@@ -45,6 +45,18 @@ export interface DiscoverCcPluginRootsOptions {
   readonly cwd?: string
   /** Optional logger for project-scope cwd and skipped bare enablement keys. */
   readonly log?: { info(message: string): void; warn(message: string): void }
+  /**
+   * Discovery scope (design 2026-12-20-web-cc-plugin-layer § Trust boundary 3).
+   * `'user'` = web-lane user-scope-only mode: the enabled-keys merge reads
+   * ONLY the user legs (no project/local settings, no local-root git probe),
+   * homes are the deterministic pair the caller passes, installation records
+   * are scope-filtered per record (eligible: `scope === 'user'` or absent)
+   * BEFORE the `lastUpdated` selection, relative `installPath` records are
+   * skipped with a warn, and a home whose non-empty entry list filters to
+   * zero eligible records does NOT act as the empty-list tombstone —
+   * selection falls through to the other home. Absent = today's behavior.
+   */
+  readonly scope?: 'user'
 }
 
 /** Nested Claude Code manifest path, preferred over a top-level `plugin.json`. */
@@ -106,7 +118,7 @@ export function discoverCcPluginRoots(options: DiscoverCcPluginRootsOptions = {}
   // Option-level resolution (plan §3.1): explicit dsh → explicit claude
   // (legacy single-root) → resolveDshHome() ($DSH_HOME → ~/.dsh).
   const dshHome = options.dshHome ?? options.claudeHome ?? resolveDshHome()
-  return discoverInstalledEnabled(claudeHome, dshHome, options.cwd ?? process.cwd(), options.log)
+  return discoverInstalledEnabled(claudeHome, dshHome, options.cwd ?? process.cwd(), options.log, options.scope === 'user')
 }
 
 /** True when both homes point at the same directory: realpath when both exist, resolve-only fallback (§3.1). */
@@ -181,10 +193,13 @@ function discoverInstalledEnabled(
   dshHome: string,
   cwd: string,
   log?: { info(message: string): void; warn(message: string): void },
+  userScopeOnly = false,
 ): DiscoveredCcPlugin[] {
   const singleRoot = sameHome(claudeHome, dshHome)
-  const enabled = enabledKeys(claudeHome, dshHome, cwd, log)
-  const installed = readMergedInstalled(claudeHome, dshHome, singleRoot)
+  const enabled = enabledKeys(claudeHome, dshHome, cwd, log, userScopeOnly)
+  const installed = userScopeOnly
+    ? readMergedUserScopeInstalled(claudeHome, dshHome, singleRoot, log)
+    : readMergedInstalled(claudeHome, dshHome, singleRoot)
   const found: DiscoveredCcPlugin[] = []
   const seen = new Set<string>()
   for (const key of enabled) {
@@ -209,6 +224,87 @@ function readMergedInstalled(claudeHome: string, dshHome: string, singleRoot: bo
   return compact(merged)
 }
 
+/**
+ * Merged installed paths in USER-SCOPE mode (design 2026-12-20 § Trust
+ * boundary 3): per home, installation records are filtered to eligible
+ * (`scope === 'user'` or absent) records BEFORE the `lastUpdated` selection,
+ * and relative `installPath` records are skipped with a warn. Dual-home
+ * precedence is preserved for eligible records: a literal EMPTY dsh entry
+ * list still shadows the claude list (the tombstone is the literal empty
+ * list only), but a dsh list that survives record-level filtering with ZERO
+ * eligible records does NOT tombstone — selection falls through to the
+ * claude home's eligible records.
+ */
+function readMergedUserScopeInstalled(
+  claudeHome: string,
+  dshHome: string,
+  singleRoot: boolean,
+  log?: { info(message: string): void; warn(message: string): void },
+): Record<string, string> {
+  const dsh = readUserScopeInstalledPaths(join(dshHome, 'plugins', 'installed_plugins.json'), log)
+  if (singleRoot) return compact(dsh)
+  // Omitted-key vs undefined-valued-key discrimination: only a present dsh
+  // key may overwrite — eligible pick wins, tombstone shadows — while a dsh
+  // key that filtered to zero eligible records stays OMITTED so the claude
+  // home's eligible record survives.
+  const merged: Record<string, string | undefined> = {
+    ...readUserScopeInstalledPaths(join(claudeHome, 'plugins', 'installed_plugins.json'), log),
+  }
+  for (const [key, path] of Object.entries(dsh)) {
+    merged[key] = path
+  }
+  return compact(merged)
+}
+
+/**
+ * User-scope winning `installPath` per `name@marketplace`. Returns a sparse
+ * record: keys ABSENT unless the home participates — a literal empty list
+ * maps to `undefined` (the tombstone), an unfiltered list with no eligible
+ * record to nothing at all.
+ */
+function readUserScopeInstalledPaths(
+  path: string,
+  log?: { info(message: string): void; warn(message: string): void },
+): Record<string, string | undefined> {
+  const parsed = readJson(path)
+  if (!isRecord(parsed)) return {}
+  const plugins = parsed['plugins']
+  if (!isRecord(plugins)) return {}
+  const out: Record<string, string | undefined> = {}
+  for (const [key, raw] of Object.entries(plugins)) {
+    if (!Array.isArray(raw)) continue
+    if (raw.length === 0) {
+      // The tombstone is ONLY the literal empty entry list.
+      out[key] = undefined
+      continue
+    }
+    const eligible = raw.filter(item => isEligibleUserScopeRecord(key, item, log))
+    if (eligible.length === 0) continue
+    out[key] = pickInstallPath(eligible)
+  }
+  return out
+}
+
+/**
+ * User-scope record eligibility: `scope === 'user'` (absent scope treated as
+ * user — the cc-plugin-manager vocabulary is `'user' | 'project' | 'local'`)
+ * and an absolute `installPath`; relative paths are skipped with a warn.
+ */
+function isEligibleUserScopeRecord(
+  key: string,
+  item: unknown,
+  log?: { info(message: string): void; warn(message: string): void },
+): boolean {
+  if (!isRecord(item) || typeof item['installPath'] !== 'string') return false
+  const scope = item['scope']
+  if (scope !== undefined && scope !== 'user') return false
+  if (!isAbsolute(item['installPath'])) {
+    log?.warn(`cc-plugin-loader: skipping relative installPath "${item['installPath']}" for "${key}" (user-scope discovery requires absolute paths)`)
+    return false
+  }
+  return true
+}
+
 /** Drop keys whose picked installPath is undefined (empty/shadowed entry lists). */
 function compact(map: Record<string, string | undefined>): Record<string, string> {
   const out: Record<string, string> = {}
@@ -224,21 +320,26 @@ function enabledKeys(
   dshHome: string,
   cwd: string,
   log?: { info(message: string): void; warn(message: string): void },
+  userScopeOnly = false,
 ): string[] {
   // Cascade (plan §3.3): [claude-user, dsh-user, project, local] with later
   // files overriding per key — equivalent to the doc's
   // local → project → dsh-user → claude-user first-defined-wins order.
+  // User-scope mode reads ONLY the two user legs: the launch cwd's project
+  // settings and the git-root local settings never run (no cwd, no git probe).
   const cascade: { path: string; scope: 'user' | 'project' }[] = [
     { path: join(claudeHome, 'settings.json'), scope: 'user' },
     ...(sameHome(claudeHome, dshHome) ? [] : [{ path: join(dshHome, 'settings.json'), scope: 'user' as const }]),
-    { path: join(cwd, '.claude', 'settings.json'), scope: 'project' },
-    {
-      // Claude Code-parity: the *local* settings file is read from the git
-      // main checkout root (linked worktree) or git toplevel (subdirectory
-      // start); the project settings above stay at the launch cwd.
-      path: join(resolveLocalSettingsDir(cwd), '.claude', 'settings.local.json'),
-      scope: 'project',
-    },
+    ...userScopeOnly ? [] : [
+      { path: join(cwd, '.claude', 'settings.json'), scope: 'project' as const },
+      {
+        // Claude Code-parity: the *local* settings file is read from the git
+        // main checkout root (linked worktree) or git toplevel (subdirectory
+        // start); the project settings above stay at the launch cwd.
+        path: join(resolveLocalSettingsDir(cwd), '.claude', 'settings.local.json'),
+        scope: 'project' as const,
+      },
+    ],
   ]
   const state: Record<string, boolean> = {}
   let projectScoped = false
