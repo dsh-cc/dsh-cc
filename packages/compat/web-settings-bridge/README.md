@@ -3,7 +3,10 @@
 English | [中文](README.zh.md)
 
 Makes `~/.dsh/settings.json`'s `web.searchProvider` reach the `web` entry's config, so a search
-provider can be selected by editing a settings file — no plugin row, no code.
+provider can be selected by editing a settings file — no plugin row, no code. It also registers the
+web client's welcome-notice acknowledgement namespace on the settings cascade, so the browser
+welcome step can persist its acknowledgement instead of reporting
+"The acknowledgement could not be saved. Please try again.".
 
 ## Why this exists
 
@@ -13,6 +16,19 @@ be written and nothing would read it. The cascade also publishes only the five-l
 neither its document events nor `scope.watch` observe an edit masked by a higher-precedence source,
 so the merged document cannot distinguish a user edit from no edit at all. This bridge reads the raw
 user file instead.
+
+The same swap strands the browser settings surfaces that read and write through the settings
+service: the harness derives those namespaces from plugin Configs automatically, the cascade
+requires an explicit registration per namespace. The welcome notice is the one that surfaces
+visibly — its acknowledgement lives in the `ui-settings-general` namespace — so this bridge
+registers that namespace with a plain `z.object({ welcomeNoticeVersion: z.string() })` schema.
+Plain `z.string()`, deliberately not the harness variant's `z.string().volatile()`: the cascade
+never unwraps a Volatile cell on its serve path, so a volatile field would serve a cell object
+where the client string-compares the acknowledgement version, and the notice could never be
+dismissed. The registration tolerates the cc-lane mount-order race (the provider's async init
+settles during the preset mount sweep, so registration defers to its arrival) and a duplicate
+registration, and a stored section the schema rejects degrades to a log line instead of an escaped
+throw in the deferred callback.
 
 ## What it does
 
@@ -97,6 +113,7 @@ override to pin a selection instead.
 
 ## API
 
-`apply`, `name`, `inject`, `WebSettingsBridge`, `WebSettingsSchema`, `HomeOwnedError`, and the
+`apply`, `name`, `inject`, `WebSettingsBridge`, `WebSettingsSchema`, `HomeOwnedError`,
+`WELCOME_NOTICE_NAMESPACE`, `WelcomeNoticeSchema`, and the
 helpers `readSource`, `classify`, `ownsWebConfig`, `homeOwnsWebConfig`, `homeOwnsWebConfigSync`,
 `homePatchPath`.
