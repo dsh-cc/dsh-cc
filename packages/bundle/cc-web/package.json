@@ -1,6 +1,6 @@
 {
   "name": "@dsh-cc/bundle-web",
-  "version": "0.9.8-rc.2",
+  "version": "0.9.8-rc.3",
   "description": "Single-package web composition for dsh profiles: the Claude Code host-plane bundles (permissions + shell) as one installable bundle",
   "type": "module",
   "files": [
