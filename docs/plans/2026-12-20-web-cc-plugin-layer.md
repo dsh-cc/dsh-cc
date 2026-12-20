@@ -1,7 +1,7 @@
 # The CC plugin layer on the web lane
 
 - **Date**: 2026-12-20
-- **Status**: Rev 8 — folded from review rounds 1–7 (round 7: codex NO-GO 2×P1+4×P2; critic GO-WITH-CHANGES 1×P1+3×P2; grok GO-WITH-CONDITIONS 1×P1 — all folded); round-8 re-review pending
+- **Status**: Rev 9 — folded from review rounds 1–8 (round 8: codex NO-GO 1×P1+2×P2; critic GO-WITH-CONDITIONS 5×P2; grok GO-WITH-CONDITIONS 3×P2 — all folded); round-9 re-review pending
 - **Branch line**: `next` (harness pin `0.3.0-rc.4`)
 - **Deliverable**: one PR; no version bump (rides the next release)
 
@@ -131,9 +131,11 @@ launch-directory `.env` (harness `apps/cli/src/bin.ts:35-40`,
    (`ns/index.ts:277-284`) — a launch-dir `.claude/settings.json` would
    then surface values through a web-visible settings namespace. Spec:
    - **when `pluginSubagents` is disabled, `mountActorContractGate` is not
-     called at all** — no settings section is installed, `actor-contract`
-     stays unregistered on web (the gate's only consumer is the plugin
-     subagent provider, which v1 does not mount);
+     called at all** — `CcPluginMount.gate` (a required public property)
+     is a plain `new ActorContractGate()` carrying the fixed defaults
+     with no settings consumer (round-8 codex: preserve the nonoptional
+     return contract; test that the disabled branch installs no
+     settings section);
    - for mounts that DO install the gate (TUI; subagents enabled),
      `discoveryScope` is threaded through `CcPluginsService.mountOne()` →
      `mountCcPlugin` → the gate: `scope: 'user'` reads
@@ -270,6 +272,25 @@ the pinned harness checkout.
       durable section at the live overlay key (silent data hiding is the
       failure mode); tested with both unload orders after a
       watcher-introduced collision;
+    - **in-flight durable writes reserve their keys** (round-8 codex P1,
+      reproduced with the pinned Cordis runtime: a durable registration
+      starts `persist(ns, section)`; its owner unloads; an overlay acquires
+      the apparently-free key; the earlier persistence then completes and
+      `provider.ts:436` assigns `this.document[ns] = section`
+      unconditionally, bypassing `publish()`): namespace keys with
+      in-flight durable writes are **reserved until their document
+      assignment completes** and excluded from overlay allocation; a
+      deferred-persistence regression test covers owner disposal →
+      overlay acquisition → completion **without a watcher refresh**;
+    - **allocation checks the user layer only** (round-8 codex risk): for
+      `scope: 'user'` mounts, overlay key allocation considers durable
+      sections from the **user layers** — a launch-project section named
+      `plugin-example` (the cascade's project/local layers derive from
+      the launch dir) must never force suffix displacement on a user
+      plugin;
+    - **suffix stickiness** (round-8 critic): a relocated stack keeps its
+      suffix until fully disposed — it does not reclaim the base key when
+      the colliding durable section later disappears;
     - **suffix format** (round-7 critic): `-2`, `-3`, … — the first free
       integer appended to the sanitized name; deterministic across
       re-acquisition and reload; re-registration of the same manifest
@@ -313,8 +334,9 @@ the pinned harness checkout.
    (`Plugin command from <manifest.name>`); same normalization for
    whitespace-only descriptions and hints; commands whose body contains
    `$ARGUMENTS` but declare no hint get `input: { hint: 'arguments' }`.
-   Tests cover absent, blank and whitespace-only descriptions with
-   otherwise valid frontmatter.
+   Tests cover absent, YAML-null (unquoted empty
+   `description:` / `argument-hint:`), empty-string, and whitespace-only
+   descriptions with otherwise valid frontmatter.
 3. **`mountSkills` transactionality** (round-6 codex reproduced: a valid
    first skill and a malformed second — frontmatter parse exceptions
    escape `loadSkillFile` at `skills.ts:235-245`, `mountSkills` registers
@@ -368,7 +390,10 @@ v1).
    the pinned rc.4 dialect (`loadInclude` accepts an `includePath`).
 2. **Focused**: `pnpm typecheck` + `pnpm run build`; `CI=true vitest run
    packages/bundle/cc-web packages/compat/cc-plugin-loader
-   packages/settings/settings packages/bundle/cc-shell`.
+   packages/settings/settings packages/bundle/cc-shell
+   packages/skill/skill-claude-code` (round-8 critic: the parser tests
+   live in the skill-claude-code package — without it they sit outside
+   every gate the plan runs).
 3. **Live boot probe** (decisive): in-process `runProfile` boot of the web
    composition with **isolated `HOME`, `CLAUDE_CONFIG_DIR`, `DSH_HOME`, and
    cwd fixtures**, one fixture plugin declaring skill + bare command with
@@ -391,7 +416,9 @@ v1).
      (detached path); the no-hint `$ARGUMENTS` command executes through the
      **claim path with the fallback hint delivering substituted text**;
    - the settings overlay is readable through `describe()` and `get()` with
-     the exact `agent` value; actor-contract settings are unaffected;
+     the exact `agent` value; `actor-contract` is absent from `describe()`
+     on the web boot (round-8: the earlier "unaffected" phrasing was
+     vacuous — the operative assertion is namespace absence);
    - the hooks, MCP, rules and subagents components are **tally-skipped with
      the explicit disabled reason** (not loaded, not merely absent);
    - **zero mounted MCP servers** even with `.mcp.json` fixtures present in
@@ -425,11 +452,16 @@ v1).
    fixture's live components loaded across ≥10 boots.
 7. **Sentinel fixtures**: pre-provided recording `mcp`, `hooks` and
    `rules` seams must show **zero registrations** (the forced-skip proof);
-   the `subagents` sentinel instruments the **existing** native registry
-   via its provider-enumeration API (round-7 critic: name the observation
-   surface — a duplicate `subagents` provide is impossible in the stock
-   host realm, harness `reflect.ts:333-338`) and asserts no
-   fixture-specific provider registration; a unique `.clinerules` marker file seeds the launch
+   the `subagents` sentinel (round-8, all seats: rc.4 has **no provider
+   enumeration API** — `SubagentRuntime` exposes `registerProvider` and
+   `getProvider` only, `providers` is private,
+   `.harness-rc4/packages/subagent/subagent/src/index.ts:203,600-628`)
+   taps the `subagent/provider-added` event (subscribed before glue
+   activation, asserting zero fixture-specific emissions — catches
+   transient register-then-dispose) and asserts
+   `getProvider('<fixture scoped id>') === undefined` per fixture agent
+   id afterward; `ccPluginAgents` is not the subject (created only inside
+   `mountAgents`, which v1 skips); a unique `.clinerules` marker file seeds the launch
    directory so the foreign-rules absence check is falsifiable
    (`foreign-rules.ts` discovers lazily); symbol-identity assertions for
    the live names run in the main probe.
@@ -442,7 +474,12 @@ v1).
    observed), **both concurrent-owner unload orders plus same-fiber
    replacement** keep live overlays, stale disposer is a no-op, and a
    pre-registered `plugin-permissions` namespace forces suffix allocation
-   with value preservation.
+   with value preservation, a **watcher-introduced collision** relocates
+   the live stack (round-8 critic: the case must appear in this list,
+   not only in the component section), and the deferred-persistence
+   sequence (owner disposal → overlay acquisition → write completion
+   with no watcher refresh) never lands a durable section on a live
+   overlay key.
 9. **Dual-home precedence test**: distinct dsh and claude homes with
    independently enabled fixtures, asserting both legs mount and the
    documented precedence holds. Same-ID matrix cases (round-7 codex): a
