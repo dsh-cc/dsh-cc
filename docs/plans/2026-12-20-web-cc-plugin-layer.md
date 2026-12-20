@@ -1,7 +1,7 @@
 # The CC plugin layer on the web lane
 
 - **Date**: 2026-12-20
-- **Status**: Rev 10 — folded from review rounds 1–9 (round 9: codex NO-GO 2×P1+2×P2; critic GO 2×P2; grok GO-WITH-CONDITIONS 1×P1+1×P2 — all folded); round-10 re-review pending
+- **Status**: Rev 11 — folded from review rounds 1–10 (round 10: codex NO-GO 1×P1+2×P2; critic GO-WITH-CONDITIONS 1×P1+2×P2; grok GO-WITH-CONDITIONS 2×P2 — all folded); round-11 re-review pending
 - **Branch line**: `next` (harness pin `0.3.0-rc.4`)
 - **Deliverable**: one PR; no version bump (rides the next release)
 
@@ -307,13 +307,20 @@ the pinned harness checkout.
       stack and applied at **initial allocation, suffix selection, and
       every relocation**. The single occupancy predicate at all three
       points: **user-file + flag + policy layers, the raw-user occupancy
-      set, in-flight write reservations, and live registrations — never
-      project or local layers**. Overlay `describe()` entries **omit the
+      set, in-flight write reservations, and live registrations of a
+      different manifest identity — never project or local layers**
+      (round-10 critic: the predicate names identity discrimination so a
+      same-identity re-registration stacks, not suffixes). Overlay `describe()` entries **omit the
       `this.document[ns]` `user` field** (round-9 grok:
       `provider.ts:261-279` copies it into the descriptor today). A
       launch-dir `.claude/settings.json` section named `plugin-<fixture>`
       must NOT move the fixture's overlay key, at boot and across
-      unrelated reloads — pinned by an item-8 fixture;
+      unrelated reloads — pinned by an item-8 fixture that ALSO asserts
+      **descriptor isolation** (round-10 codex/grok: seed a
+      distinguishable project/local section at the overlay key; the
+      fixture's `describe()` entry — ordinary and redacted — has **no
+      own `user` field** before and after reload, while `get()` retains
+      the overlay value);
     - **suffix stickiness** (round-8 critic): a relocated stack keeps its
       suffix until fully disposed — it does not reclaim the base key when
       the colliding durable section later disappears; **after full
@@ -323,7 +330,8 @@ the pinned harness checkout.
     - **suffix format** (round-7 critic): `-2`, `-3`, … — the first free
       integer appended to the sanitized name; deterministic across
       re-acquisition and reload; re-registration of the same manifest
-      identity reuses its existing key;
+      identity reuses its existing key **while a live stack of that
+      identity exists** (round-10 critic);
    - **reload survival with correct ordering**: volatile registrations are
      **excluded from durable re-resolution** during `publish()`
      (`provider.ts:455-481`); the overlay's effective value is composed
@@ -344,13 +352,35 @@ the pinned harness checkout.
      loader's disposer contract is sync — `cc-plugin-loader/src/index.ts:198-207`);
      durable I/O stays serialized on the operations queue independently; a
      stale disposer is a no-op;
-   - **late durable consumers** (round-9 codex risk): a durable
-     registration attempted against a key a live overlay owns is
-     rejected by the same central write check (the read-only
-     enforcement), never silently attached — the
-     `installSectionSafe`-style reuse path (`ns/index.ts:283-293`)
-     must not let a late durable consumer read an overlay through its
-     expected namespace; tested in both arrival orders;
+   - **durable-consumer isolation** (round-10 codex P1, reproduced with
+     the real settings helpers and pinned Cordis; round-10 critic):
+     surviving durable readers must never adopt an overlay's value.
+     The A/B/C sequence: durable owner A registers `plugin-demo`;
+     consumers B and C attach through `registerNamespaceSafe` and
+     `installSectionSafe`; A unloads (registration gone, B and C alive);
+     an overlay acquires the now-free key — B and C must NOT resolve the
+     overlay's value. Mechanism:
+     - overlay registrations carry an **explicit volatile marker**;
+     - `registerNamespaceSafe`'s duplicate-as-read path and
+       `installSectionSafe`'s `settings.get(ns)`-resolved reuse branch
+       treat a live overlay key as **unowned for durable consumers**: the
+       attach is rejected with a **distinct error
+       `isDuplicateRegistration()` cannot swallow** (or skips the attach
+       with a warn, falling back to the caller's own entry) — never
+       `setSource(() => settings.get(ns))` against an overlay;
+     - every durable consumer read (memoized readers, fallback sources,
+       reacquisition) resolves through a **durable-only lookup** that
+       skips volatile registrations;
+     - a durable *registration* attempted against a live overlay key is
+       rejected by the same central check with the distinct error;
+     - both arrival orders and the A/B/C owner-disposal sequence are in
+       the regression suite;
+   - **partial-success writes** (round-10 codex risk:
+     `edit-user-section.ts:70-71` performs the atomic file write before
+     awaiting `reload()`, and the reload can fail reading another layer
+     while the user file already contains the section): the occupancy
+     set reflects the successful durable write even when the edit
+     promise rejects — a fault-injection test covers it;
    - the loader is unchanged.
 2. **Command description/hint normalization** — the shared frontmatter
    parser `parseCcFrontmatter` gains a `tolerateMissingDescription`
@@ -520,7 +550,12 @@ v1).
    not only in the component section), and the deferred-persistence
    sequence (owner disposal → overlay acquisition → write completion
    with no watcher refresh, in the assign and reject variants) never
-   lands a durable section on a live overlay key; the launch-dir
+   lands a durable section on a live overlay key; in the **reject
+   variant**, after the failed persist, dispose the temporarily
+   suffixed overlay and reacquire without a refresh, asserting the
+   **base key is reclaimed** (the reservation is actually gone — a
+   permanently-held reservation would keep suffixing); in the assign
+   variant, reacquisition still avoids the persisted key; the launch-dir
    `plugin-<fixture>` section never displaces the fixture's overlay key
    at boot or across reloads; and the **stickiness discrimination**
    (round-9 codex): after relocation, remove the colliding durable
