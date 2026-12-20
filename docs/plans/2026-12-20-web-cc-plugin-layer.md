@@ -1,7 +1,7 @@
 # The CC plugin layer on the web lane
 
 - **Date**: 2026-12-20
-- **Status**: Rev 11 — folded from review rounds 1–10 (round 10: codex NO-GO 1×P1+2×P2; critic GO-WITH-CONDITIONS 1×P1+2×P2; grok GO-WITH-CONDITIONS 2×P2 — all folded); round-11 re-review pending
+- **Status**: Rev 12 — folded from review rounds 1–11 (round 11: all three seats GO-WITH-CONDITIONS — codex 2×P2, critic 1×P1+2×P2, grok 1×P1+1×P2, all folded); round-12 re-review pending
 - **Branch line**: `next` (harness pin `0.3.0-rc.4`)
 - **Deliverable**: one PR; no version bump (rides the next release)
 
@@ -364,10 +364,22 @@ the pinned harness checkout.
      - `registerNamespaceSafe`'s duplicate-as-read path and
        `installSectionSafe`'s `settings.get(ns)`-resolved reuse branch
        treat a live overlay key as **unowned for durable consumers**: the
-       attach is rejected with a **distinct error
-       `isDuplicateRegistration()` cannot swallow** (or skips the attach
-       with a warn, falling back to the caller's own entry) — never
+       attach is **skipped with a warn, falling back to the caller's own
+       entry** (round-11 critic: warn-skip is the chosen variant,
+       matching the safe-helper philosophy; a thrown error here would
+       propagate into a mount path) — never
        `setSource(() => settings.get(ns))` against an overlay;
+     - **memoized readers never throw and never adopt** (round-11
+       critic/grok P1, codex P2): while a live volatile registration
+       holds the key, an already-attached durable reader returns
+       `undefined` (or its caller's own entry) on every read — it does
+       NOT attempt reacquisition (the self-healing `settings.register`
+       retry at `ns/index.ts:166-176` is suppressed while the volatile
+       registration holds the key, so the distinct error can never
+       rethrow into a hot read path), and it recovers automatically after
+       the overlay is disposed; the A/B/C test asserts both the fallback
+       and the recovery; the distinct error applies **only to a NEW
+       durable `register`/`installSection` call**;
      - every durable consumer read (memoized readers, fallback sources,
        reacquisition) resolves through a **durable-only lookup** that
        skips volatile registrations;
@@ -545,7 +557,12 @@ v1).
    observed), **both concurrent-owner unload orders plus same-fiber
    replacement** keep live overlays, stale disposer is a no-op, and a
    pre-registered `plugin-permissions` namespace forces suffix allocation
-   with value preservation, a **watcher-introduced collision** relocates
+   with value preservation, the Remote-mutate rejection is **attributed
+   to overlay protection** (round-11 codex: a valid mutation against the
+   live overlay's current revision is rejected with
+   `settings/rejected` carrying the overlay-specific read-only reason,
+   the resolved value and file bytes stay unchanged, and an equivalent
+   mutation against a writable control namespace succeeds), a **watcher-introduced collision** relocates
    the live stack (round-8 critic: the case must appear in this list,
    not only in the component section), and the deferred-persistence
    sequence (owner disposal → overlay acquisition → write completion
@@ -561,7 +578,13 @@ v1).
    (round-9 codex): after relocation, remove the colliding durable
    section, refresh, assert the surviving stack retains its suffix, then
    dispose every owner and verify a fresh acquisition reclaims the base
-   key.
+   key. The **A/B/C durable-consumer isolation sequence with both
+   arrival orders** and the **partial-success fault-injection test** are
+   part of this item's list (round-11 critic: they lived only in the
+   component section), and the launch-dir fixture asserts **descriptor
+   isolation** here too (round-11 grok): the overlay's `describe()` entry
+   — ordinary and redacted — carries no own `user` field before and after
+   reload, while `get()` retains the overlay value.
 9. **Dual-home precedence test**: distinct dsh and claude homes with
    independently enabled fixtures, asserting both legs mount and the
    documented precedence holds. Same-ID matrix cases (round-7 codex): a
