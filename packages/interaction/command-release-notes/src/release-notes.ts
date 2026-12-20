@@ -17,6 +17,23 @@
 /** The bundled changelog, newest section first. */
 export const CHANGELOG = `# Release notes
 
+## 0.9.8-rc.3 — the web welcome notice can be acknowledged again
+
+- **Acknowledgement namespace registered** — every cc lane swaps the harness
+  settings service for \`@dsh-cc/settings/cascade\`, which requires an explicit
+  registration per namespace, and the harness web client's welcome step reads
+  and writes \`ui-settings-general.welcomeNoticeVersion\` through it. No lane
+  registered that namespace, so the notice appeared and every acknowledgement
+  was refused ("The acknowledgement could not be saved. Please try again.").
+  \`@dsh-cc/web-settings-bridge\` now registers it with a plain
+  \`z.object({ welcomeNoticeVersion: z.string() })\` — not the harness
+  variant's \`volatile\` field, because the cascade serves the merged schema
+  verbatim and the client string-compares the version.
+- **Registration is guarded** — a settings service that has not settled yet
+  defers to the mount sweep, a duplicate registration is tolerated, and a
+  stored section the schema rejects degrades to a warning inside the deferred
+  callback instead of escaping into the plugin fiber.
+
 ## 0.9.8-rc.2 — the verified harness line moves to 0.3.0-rc.4
 
 - **Harness 0.3.0-rc.4** — the \`next\` line moves its pin from \`0.3.0-rc.2\`
