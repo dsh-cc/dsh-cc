@@ -30,6 +30,13 @@ export interface UserSectionEditDeps {
   isClosed: () => boolean
   /** Republish the re-merged document after a successful write. */
   reload: () => Promise<void>
+  /**
+   * Fires once the atomic write durably succeeded and BEFORE the reload runs:
+   * the caller's raw-user occupancy bookkeeping must reflect the write even
+   * when the reload below then rejects with the section already on disk
+   * (partial-success case, design 2026-12-20 § Component fixes 1).
+   */
+  onWritten?: (ns: SettingsNamespace) => void
 }
 
 /** Optimistic-retry bound, mirroring the persist path. */
@@ -68,6 +75,7 @@ export async function runUserSectionEdit(
       continue
     }
     await writeJsonAtomic(deps.path, { ...root, [ns]: next })
+    deps.onWritten?.(ns)
     await deps.reload()
     return
   }
