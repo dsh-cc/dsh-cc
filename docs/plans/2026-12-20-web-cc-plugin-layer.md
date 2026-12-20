@@ -1,7 +1,7 @@
 # The CC plugin layer on the web lane
 
 - **Date**: 2026-12-20
-- **Status**: Rev 7 — folded from review rounds 1–6 (round 6: codex NO-GO 4×P1+3×P2; critic GO-WITH-CHANGES 1×P1+3×P2; grok GO-WITH-CONDITIONS 1×P1+1×P2 — all folded); round-7 re-review pending
+- **Status**: Rev 8 — folded from review rounds 1–7 (round 7: codex NO-GO 2×P1+4×P2; critic GO-WITH-CHANGES 1×P1+3×P2; grok GO-WITH-CONDITIONS 1×P1 — all folded); round-8 re-review pending
 - **Branch line**: `next` (harness pin `0.3.0-rc.4`)
 - **Deliverable**: one PR; no version bump (rides the next release)
 
@@ -118,15 +118,31 @@ launch-directory `.env` (harness `apps/cli/src/bin.ts:35-40`,
      home's eligible records (round-6 critic; the tombstone is only the
      literal empty list `readMergedInstalled` emits, `discovery.ts:198-209`);
    - dual-home precedence preserved for eligible records.
-4. **Actor-contract gate — trusted-only reader for user-scope mounts**
-   (round-5 codex probe: with a user source and a launch-project source,
-   `trustedSection('actor-contract')` returns the user value but the gate's
-   regular `patterns()` read returns the launch-project value — the
-   cascade's project/local layers derive from the launch directory,
-   `settings/src/cascade/spec.ts:76-85`). In `scope: 'user'` mounts, the
-   loader's gate (`actor-contract-gate.ts:74-96`) reads its patterns
-   through `trustedSection('actor-contract')` (or fixed trusted defaults)
-   instead of the regular registered value; TUI behavior unchanged.
+4. **Actor-contract gate — not installed on web v1** (round-7, all three
+   seats; round-5 codex probe: with a user source and a launch-project
+   source, `trustedSection('actor-contract')` returns the user value but
+   the gate's regular `patterns()` read returns the launch-project value —
+   the cascade's project/local layers derive from the launch directory,
+   `settings/src/cascade/spec.ts:76-85`). Round-7 runtime probes (codex and
+   grok independently) showed `mountCcPlugin` calls
+   `mountActorContractGate(ctx)` **unconditionally**
+   (`cc-plugin-loader/src/index.ts:154-155`), and `installSectionSafe`
+   registers the `actor-contract` namespace into the web cascade
+   (`ns/index.ts:277-284`) — a launch-dir `.claude/settings.json` would
+   then surface values through a web-visible settings namespace. Spec:
+   - **when `pluginSubagents` is disabled, `mountActorContractGate` is not
+     called at all** — no settings section is installed, `actor-contract`
+     stays unregistered on web (the gate's only consumer is the plugin
+     subagent provider, which v1 does not mount);
+   - for mounts that DO install the gate (TUI; subagents enabled),
+     `discoveryScope` is threaded through `CcPluginsService.mountOne()` →
+     `mountCcPlugin` → the gate: `scope: 'user'` reads
+     `trustedSection('actor-contract')` (or fixed trusted defaults); TUI
+     mounts keep the regular merged reader;
+   - implementation sweep (round-7 critic): audit `mountCcPlugin` for
+     every unconditional per-mount side effect outside the component
+     list (the `probeSeams` ambient `ctx.get` lookups included) — none may
+     surface launch-dir-derived state on web; the probe asserts it.
 
 ### Mounting plane: host, not a web CC preset
 
@@ -238,11 +254,26 @@ the pinned harness checkout.
      preserved (`provider.ts:191,260-302`). An overlay namespace owns its
      own section: its `describe()` entry carries the passthrough schema and
      the overlay value only (never durable-file data — the suffix rule
-     above guarantees no durable section shares the key), so user-file
+     above plus the late-collision policy below keep no durable section
+     on a live overlay key), so user-file
      layers cannot override or hide a plugin overlay within its namespace,
      and the overlay cannot shadow user data outside it. **Excluded from
      `trustedSection()`** (trusted = user/flag/policy layers by definition,
      `trusted-section.ts:1-26`);
+    - **late durable collisions** (round-7 codex/critic): when `publish()`
+      or a watcher reload finds a durable section at a key a live overlay
+      stack occupies (a hand-edited user file can introduce one — the
+      `write()`/`editUserSection()` rejections stop API writes only), the
+      **entire live contribution stack relocates atomically to the next
+      free suffix before publication**, preserving its winning value and
+      identity-based disposers, and `publish()` **warns** about the
+      durable section at the live overlay key (silent data hiding is the
+      failure mode); tested with both unload orders after a
+      watcher-introduced collision;
+    - **suffix format** (round-7 critic): `-2`, `-3`, … — the first free
+      integer appended to the sanitized name; deterministic across
+      re-acquisition and reload; re-registration of the same manifest
+      identity reuses its existing key;
    - **reload survival with correct ordering**: volatile registrations are
      **excluded from durable re-resolution** during `publish()`
      (`provider.ts:455-481`); the overlay's effective value is composed
@@ -264,8 +295,16 @@ the pinned harness checkout.
      durable I/O stays serialized on the operations queue independently; a
      stale disposer is a no-op;
    - the loader is unchanged.
-2. **Command description/hint normalization** — the command frontmatter
-   parser must **tolerate an omitted `description`** (round-6 codex
+2. **Command description/hint normalization** — the shared frontmatter
+   parser `parseCcFrontmatter` gains a `tolerateMissingDescription`
+   option (round-7 critic: name the mechanism — no parser fork), used
+   only by the command path; skills keep the strict parser. The option
+   must cover **missing, YAML-null (unquoted empty), empty-string and
+   whitespace-only** descriptions and hints (round-7 codex: the document
+   parser returns `null` for an unquoted empty `description:` — the
+   `optionalString()` helper alone rejects that form); unrelated invalid
+   types are still rejected. The command path must **tolerate an omitted
+   `description`** (round-6 codex
    reproduced: `skill-claude-code/src/frontmatter.ts:76-80` requires
    description to be a string whenever frontmatter exists, so a command
    with `argument-hint` but no description throws before the fallback
@@ -284,7 +323,12 @@ the pinned harness checkout.
    surviving skill is invisible to `ccPlugins` bookkeeping until fiber
    unload): per-skill failures are caught and tallied individually;
    escaping failures roll back every registration the component already
-   made (the `agents.ts:395-400` pattern). Tests cover partial failure,
+   made (the `agents.ts:395-400` pattern). **Each skill's disposers are
+   staged locally and transferred to the component list only after that
+   skill fully succeeds** (round-7 codex: registration precedes
+   path-activator installation — an exception consumed by the per-skill
+   catch must still unwind that skill's own registrations). Tests cover
+   partial failure, an activator failure after successful registration,
    rescan and disposal against the real registry.
 4. **Disabled-component declarations skip validation** (round-6 codex:
    `manifest.ts:144-183` validates agent/rules/MCP declarations
@@ -337,7 +381,12 @@ v1).
      exercised through the **user-invocation path with its instruction
      body asserted** (round-6 codex: catalog listing filters
      user-invocable summaries only — the shipped mode skill is
-     `userInvocable: true, modelInvocable: false`);
+     `userInvocable: true, modelInvocable: false`); the shipped mode
+     plugin is seeded into the isolated installation records and the
+     resolved session skill's **provider is `cc-plugin-loader` with its
+     path inside that installation** (round-7 codex: the harness warns
+     and ignores duplicate runtime registrations, so provenance must be
+     asserted, not assumed);
    - the bare command registers and executes through `remote.commands`
      (detached path); the no-hint `$ARGUMENTS` command executes through the
      **claim path with the fallback hint delivering substituted text**;
@@ -363,8 +412,13 @@ v1).
    eligible user installation still mounts, discovery roots are unaffected
    by the `.env`, the hooks bridge service is absent (round-5 grok:
    "no A hooks" is unfalsifiable with the bridge gone — assert absence
-   instead), and launch-project `actor-contract` patterns cannot change
-   the assembled plugin persona (round-5 codex).
+   instead), and `actor-contract` is **absent from `describe()`** on the
+   web boot under the poisoned launch dir (round-7: the persona assertion
+   was unfalsifiable with subagents off — replaced by namespace absence);
+   the trusted-reader branch is verified at unit level (conflicting
+   user/launch-project patterns → gate `patterns()` equals the
+   `trustedSection` value or fixed defaults; a TUI-lane test asserts the
+   regular reader still sees the merged value).
 5. **Collision test**: a plugin shipping `commands/model.md` is
    tally-skipped; menu candidate generation does not throw.
 6. **Ordering determinism**: structural via inject; boot probe asserts the
@@ -372,9 +426,10 @@ v1).
 7. **Sentinel fixtures**: pre-provided recording `mcp`, `hooks` and
    `rules` seams must show **zero registrations** (the forced-skip proof);
    the `subagents` sentinel instruments the **existing** native registry
-   (a duplicate `subagents` provide is impossible in the stock host realm,
-   harness `reflect.ts:333-338`) and asserts no fixture-specific provider
-   registration; a unique `.clinerules` marker file seeds the launch
+   via its provider-enumeration API (round-7 critic: name the observation
+   surface — a duplicate `subagents` provide is impossible in the stock
+   host realm, harness `reflect.ts:333-338`) and asserts no
+   fixture-specific provider registration; a unique `.clinerules` marker file seeds the launch
    directory so the foreign-rules absence check is falsifiable
    (`foreign-rules.ts` discovers lazily); symbol-identity assertions for
    the live names run in the main probe.
@@ -390,7 +445,11 @@ v1).
    with value preservation.
 9. **Dual-home precedence test**: distinct dsh and claude homes with
    independently enabled fixtures, asserting both legs mount and the
-   documented precedence holds.
+   documented precedence holds. Same-ID matrix cases (round-7 codex): a
+   literal empty dsh list, a project-only dsh list, a relative-path-only
+   dsh list, and an eligible dsh record — each against an eligible
+   claude record with a distinguishable root (omitted-key vs
+   `undefined`-valued-key spread-merge discrimination included).
 10. **Real-profile probe**: `dsh web --no-open --port 0` against the updated
     composition; `dsh-cc-mode` appears in the session skill set.
 11. **Repo gates on the PR**: static set (incl. `check:readme` trio updates,
