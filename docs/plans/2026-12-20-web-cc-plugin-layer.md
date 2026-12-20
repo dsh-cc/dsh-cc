@@ -1,7 +1,7 @@
 # The CC plugin layer on the web lane
 
 - **Date**: 2026-12-20
-- **Status**: Rev 12 — folded from review rounds 1–11 (round 11: all three seats GO-WITH-CONDITIONS — codex 2×P2, critic 1×P1+2×P2, grok 1×P1+1×P2, all folded); round-12 re-review pending
+- **Status**: Rev 13 (FINAL) — three-seat GO at round 12 (critic GO, codex GO-WITH-CONDITIONS 1×P2, grok GO); final wording pins folded. Approved for implementation.
 - **Branch line**: `next` (harness pin `0.3.0-rc.4`)
 - **Deliverable**: one PR; no version bump (rides the next release)
 
@@ -367,7 +367,10 @@ the pinned harness checkout.
        attach is **skipped with a warn, falling back to the caller's own
        entry** (round-11 critic: warn-skip is the chosen variant,
        matching the safe-helper philosophy; a thrown error here would
-       propagate into a mount path) — never
+       propagate into a mount path; round-12 critic: the caller's own
+       entry applies to `installSectionSafe` only — `registerNamespaceSafe`
+       takes no entry parameter, so its fallback is the memoized reader
+       below) — never
        `setSource(() => settings.get(ns))` against an overlay;
      - **memoized readers never throw and never adopt** (round-11
        critic/grok P1, codex P2): while a live volatile registration
@@ -378,11 +381,22 @@ the pinned harness checkout.
        registration holds the key, so the distinct error can never
        rethrow into a hot read path), and it recovers automatically after
        the overlay is disposed; the A/B/C test asserts both the fallback
-       and the recovery; the distinct error applies **only to a NEW
+       and the recovery, with the recovery oracle pinned to a
+       **distinguishable durable value** (round-12 critic: after overlay
+       disposal B's reader reacquires and observes that value — not
+       merely a non-overlay one), in order (round-12 codex): C's
+       caller-entry fallback is asserted **before** B reacquires; exactly
+       one successful B reacquisition; C's subsequent durable read; and
+       C's `onChange` delivery on the next durable update
+       (callback-driven recovery is distinct from read-driven recovery);
+       the distinct error applies **only to a NEW
        durable `register`/`installSection` call**;
      - every durable consumer read (memoized readers, fallback sources,
        reacquisition) resolves through a **durable-only lookup** that
-       skips volatile registrations;
+       skips volatile registrations — including an `installSectionSafe`
+       source **already bound** before the overlay appeared (its
+       `setSource(() => settings.get(ns))` closure switches to the
+       durable-only lookup; round-12 grok residual);
      - a durable *registration* attempted against a live overlay key is
        rejected by the same central check with the distinct error;
      - both arrival orders and the A/B/C owner-disposal sequence are in
