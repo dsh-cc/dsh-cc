@@ -25,6 +25,7 @@
     "dsh": ">=0.3.0-rc.4"
   },
   "dependencies": {
+    "@dsh-cc/bundle-shell": "workspace:^",
     "@dsh-cc/claude-code-agents": "workspace:^",
     "@dsh-cc/command-permissions": "workspace:^",
     "@dsh-cc/hook-protocol": "workspace:^",

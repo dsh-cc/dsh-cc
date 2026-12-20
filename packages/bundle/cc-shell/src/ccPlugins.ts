@@ -13,15 +13,19 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import {
   discoverCcPluginRoots,
   mountCcPlugin,
   type CcPluginCommandInfo,
+  type DisabledComponents,
   type DiscoveredCcPlugin,
   type MountedPluginCommand,
   type PluginLoadReport,
   type ResolveModel,
 } from '@dsh-cc/plugin-loader'
+import type { SettingsProvider } from '@dsh-cc/settings'
 
 export type { CcPluginCommandInfo } from '@dsh-cc/plugin-loader'
 
@@ -55,6 +59,20 @@ export interface CcPluginsServiceOptions {
   readonly dshHome?: string
   /** Workspace used for project/local `enabledPlugins`; defaults to `process.cwd()`. */
   readonly cwd?: string
+  /**
+   * Discovery scope (design 2026-12-20-web-cc-plugin-layer § Trust boundary 3).
+   * `'user'` (web lane): user-scope-only discovery — the enabled merge reads
+   * only the user legs, homes resolve deterministically (`dshHomePath()` from
+   * the service and the `os.homedir()/.claude` literal; env overrides NOT
+   * consulted, closing the launch-`.env` `CLAUDE_CONFIG_DIR` vector), and
+   * every mount gets the scope-bound settings seam and the trusted-reader
+   * gate threading. Absent keeps today's launch-cwd-aware discovery.
+   */
+  readonly discoveryScope?: 'user'
+  /** Host-reserved bare command names, threaded to every mounted plugin. */
+  readonly reservedCommandNames?: readonly string[]
+  /** Forced component skips, threaded to every mounted plugin. */
+  readonly disabledComponents?: DisabledComponents
 }
 
 /** A tracked plugin mount's public summary. */
@@ -142,24 +160,61 @@ export class CcPluginsService {
     }, 'ccPlugins: clear host-realm publication on unload')
   }
 
-  /** Recompute discovery from the stored options (so rescan re-reads the cascade). */
+  /**
+   * The user-scope-bound settings seam: the loader's call shape stays
+   * `set(name, value)`; the `user` scope rides alongside into the provider's
+   * volatile acquisition so the scope-aware occupancy predicate applies at
+   * allocation, suffix selection, and relocation.
+   */
+  private scopeBoundSettingsSeam(): { set(name: string, value: Record<string, unknown>): () => void } | undefined {
+    const settings = this.ctx.get('settings') as SettingsProvider | undefined
+    if (settings === undefined || typeof settings.set !== 'function') return undefined
+    return { set: (name, value) => settings.set(name, value, { scope: 'user' }) }
+  }
+
+  /** Serial chain for {@link rescan}: concurrent rescans run one at a time, in call order. */
+  private rescanChain: Promise<unknown> = Promise.resolve()
   private discover(): DiscoveredCcPlugin[] {
+    const userScope = this.options.discoveryScope === 'user'
     return discoverCcPluginRoots({
       ...this.options.pluginDirs !== undefined ? { pluginDirs: this.options.pluginDirs } : {},
       ...this.options.claudeHome !== undefined ? { claudeHome: this.options.claudeHome } : {},
       ...this.options.dshHome !== undefined ? { dshHome: this.options.dshHome } : {},
       ...this.options.cwd !== undefined ? { cwd: this.options.cwd } : {},
+      // User-scope homes are deterministic and BOTH explicit (design § Trust
+      // boundary 3): dshHomePath() from the bootstrap-only service, and the
+      // os.homedir()/.claude literal — env overrides never consulted; the
+      // explicit pair also disarms the legacy claudeHome-as-dshHome fallback.
+      ...userScope ? {
+        claudeHome: join(homedir(), '.claude'),
+        dshHome: this.dshHomeRoot(),
+        scope: 'user' as const,
+      } : {},
       log: this.ctx.logger,
     })
+  }
+
+  /** The dsh home root via the bootstrap-only service (falls back to its own resolution when absent). */
+  private dshHomeRoot(): string {
+    const dshHomePath = this.ctx.get('dshHomePath') as ((...segments: string[]) => string) | undefined
+    if (typeof dshHomePath === 'function') return dshHomePath()
+    return this.options.dshHome ?? join(homedir(), '.dsh')
   }
 
   /** Mount one plugin root and track it; never throws (failures are logged). */
   private async mountOne(plugin: DiscoveredCcPlugin): Promise<MountResult> {
     try {
+      const userScope = this.options.discoveryScope === 'user'
       const mounted = await mountCcPlugin(this.ctx, {
         root: plugin.root,
         nameHint: plugin.nameHint,
         ...this.options.resolveModel !== undefined ? { resolveModel: this.options.resolveModel } : {},
+        ...userScope ? { discoveryScope: 'user' as const } : {},
+        ...this.options.reservedCommandNames !== undefined ? { reservedCommandNames: this.options.reservedCommandNames } : {},
+        ...this.options.disabledComponents !== undefined ? { disabledComponents: this.options.disabledComponents } : {},
+        // The scope rides the mount: the scope-bound settings seam wraps the
+        // provider's volatile set; the loader's two-arg call shape is unchanged.
+        ...userScope ? { seams: { settings: this.scopeBoundSettingsSeam() } } : {},
       })
       this.mounts.set(plugin.root, {
         root: plugin.root,
@@ -208,8 +263,24 @@ export class CcPluginsService {
    * and mount from the same roots. Individual failures are collected and the
    * remaining plugins still mount. The command table is rebuilt wholesale and
    * a `ccPlugins/change` event fires when the rescan settles.
+   *
+   * Serialized (design 2026-12-20 § Component fixes 5): concurrent rescans
+   * chain one behind another — a rescan's clear-and-rebuild never interleaves
+   * with a sibling's, so a `/reload-plugins` burst cannot double-mount or
+   * lose a disposal. Publication semantics stay as shipped (the intentional
+   * dual glue-instance composition is untouched).
    */
   async rescan(): Promise<CcPluginRescanError[]> {
+    const run = this.rescanChain.then(() => this.rescanOnce())
+    this.rescanChain = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
+  /** One clear-and-rebuild pass (see {@link rescan} for serialization). */
+  private async rescanOnce(): Promise<CcPluginRescanError[]> {
     const errors: CcPluginRescanError[] = []
     const tracked = Array.from(this.mounts.values()).reverse()
     this.mounts.clear()
