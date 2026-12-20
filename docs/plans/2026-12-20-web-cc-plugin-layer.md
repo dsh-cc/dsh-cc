@@ -1,201 +1,246 @@
 # The CC plugin layer on the web lane
 
 - **Date**: 2026-12-20
-- **Status**: Draft — three-seat review pending
+- **Status**: Rev 2 — folded from three-seat review round 1 (codex NO-GO: 2×P0, 7×P1; critic GO-WITH-CONDITIONS: 3×P1, 2×P2); re-review pending
 - **Branch line**: `next` (harness pin `0.3.0-rc.4`)
 - **Deliverable**: one PR; no version bump (rides the next release)
 
 ## Why
 
 A web profile that mounts `@dsh-cc/bundle-web` gets none of the Claude Code
-plugin layer. The operating-mode skill (`dsh-cc-mode`), the `/plugin`
-management surface, plugin-provided slash commands, subagent providers and
-hooks are all invisible in web sessions, while the same `enabledPlugins`
-entries (e.g. `dsh-cc-mode@dsh-cc: true` in `~/.dsh/settings.json`) work in
-the TUI lane. The root cause is compositional, verified at source level:
-
-- CC plugin discovery is owned by the `ccPlugins` service, produced by the
-  `cc-shell-glue` plugin (`packages/bundle/cc-shell/src/ccPlugins.ts:115`),
-  which mounts every installed ∩ enabled plugin through probed seams
-  (`packages/compat/cc-plugin-loader/src/index.ts:212-222`).
-- The glue is mounted by the **CC preset only**
-  (`packages/preset/cc/agent.shared.cordis.yml:509-510`), which the web lane
-  never composes: web sessions use the harness web-app presets
-  (`.harness-rc4/packages/bundle/web-app/presets/standard.patch.yml`, default
-  `standard` per `web-app/cordis.patch.yml:708-714`), and
-  `@dsh-cc/bundle-web`'s generated patch
-  (`packages/bundle/cc-web/cordis.patch.yml`) carries no glue row —
-  `scripts/generate-web-patch.mjs` unions only the cc-permissions and
-  cc-shell patch sources, and the glue is not a row in either.
+plugin layer. The operating-mode skill (`dsh-cc-mode`), plugin-provided slash
+commands, subagent providers, hooks and settings namespaces are all invisible
+in web sessions, while the same `enabledPlugins` entries work in the TUI lane.
+The root cause is compositional: CC plugin discovery is owned by the
+`ccPlugins` service produced by the `cc-shell-glue` plugin
+(`packages/bundle/cc-shell/src/ccPlugins.ts:115`), mounted by the CC preset
+only (`packages/preset/cc/agent.shared.cordis.yml:509-510`), and the web
+lane's generated patch carries no such row.
 
 ## Goals
 
-1. Web sessions on a `bundle-web` composition see the CC plugin layer:
-   plugin **skills** (including `dsh-cc-mode`), plugin **commands**
-   (bare-name, in the host command registry the web UI lists), subagent
-   **providers**, plugin **hooks**, and plugin **settings namespaces**.
-2. The TUI lane is untouched — no new rows in any TUI composition, no
-   double mount of the glue.
+1. Web sessions see the CC plugin layer at **user scope**: plugin skills
+   (including `dsh-cc-mode`), plugin commands (bare-name, host command
+   registry the web UI lists and executes), subagent providers, plugin hooks,
+   and plugin settings namespaces.
+2. The TUI lane is untouched — no new rows in any TUI composition.
 3. The generated-patch discipline is preserved: the web patch stays a
-   generated artifact with shape checks; the new rows are data, not
-   hand-edits to the output.
+   generated artifact with shape checks.
 
-## Non-goals
+## Non-goals (v1 scope cuts from review round 1)
 
-- Full CC-preset parity for web sessions (the ~25 CC slash commands, the
-  tool swaps, the `cc-services` per-session isolate realm). The host-plane
-  cc-web patch already provides the CC tool/settings/permission swaps;
-  this change adds only the plugin discovery layer.
-- Surfacing plugin MCP servers as first-class web fleet entries in the
-  harness `mcpManager`. The glue self-provides its own `mcp` seam and
-  mounts `@dsh-cc/mcp-client` instances for `.mcp.json` / plugin servers,
-  exactly as in the TUI lane; whether those tools render in a given web
-  agent is verified by probe and tolerated as degraded if not.
-- Editing the harness. Everything lands in the dsh-cc repo.
+- **`/plugin` management on web** — deferred. `command-plugin` registers
+  `/plugin` without an input descriptor (argument-bearing commands cannot be
+  claimed by the web composer, `packages/interaction/command-plugin/src/index.ts:65-75`
+  vs harness `ui-commands` claim rules), and `CcPluginManagerService` binds
+  project-scoped writes to `process.cwd()`
+  (`packages/bundle/cc-shell/src/ccPluginManager.ts:39-45`) — wrong
+  directory on a multi-workspace web server. Follow-up: input descriptors +
+  a workspace-aware manager.
+- **Project-scoped discovery on web** — deferred (see § Trust boundary).
+- **Browser skill-catalog invalidation on rescan** — moot while no web
+  surface can trigger a rescan; revisited with `/plugin`.
 
 ## Design
 
+### Trust boundary: user scope only
+
+A web server hosts sessions across many workspaces; process-level state must
+not let the server's launch directory govern any session. Four cwd-scoped
+surfaces are therefore pinned to user scope on the web row:
+
+1. **Hooks config**: the bridge row sets **no `configPath`**. The default is
+   `$DSH_HOME/hooks.json` via `dshHomePath`
+   (`packages/hooks/hooks-claude-code/src/index.ts:149`); a relative
+   `configPath` would resolve against the server launch cwd and apply one
+   repo's `hooks.json` to every session (the TUI row's
+   `configPath: hooks.json` is correct there because the launch cwd IS the
+   workspace — on web it is not). Hook *execution* already runs in the
+   session's cwd (`run-point.ts:81-112` uses `agent.session.header.cwd`).
+2. **Plugin discovery**: the glue gains a config knob `discoveryCwd` —
+   `null` means user scope only, implemented by running discovery with a
+   neutral empty scratch dir so the project/local `enabledPlugins` legs find
+   nothing (discovery options at
+   `packages/compat/cc-plugin-loader/src/discovery.ts:35-109`; the enabled
+   set still merges the claude-user and dsh-user legs). The web row sets
+   `discoveryCwd: null`.
+3. **`.mcp.json` documents**: the web row sets
+   `mcpConfigFiles: !!js [dshHomePath('.mcp.json')]` — the user-level file
+   only, never `process.cwd()/.mcp.json`
+   (`packages/mcp/mcp-config/src/paths.ts:47-58`). Plugin-declared inline
+   `mcpServers` still mount (they ride user-installed plugins).
+4. **Foreign rules**: the glue gains `foreignRules: boolean` (default
+   `true`); the web row sets `false`, skipping `mountForeignRulesSection`
+   (cwd-memoized prompt section, `foreign-rules.ts:187-208`).
+
 ### Mounting plane: host, not a web CC preset
 
-Every seam the glue probes exists **at host level** in the web lane, so the
+Every seam the glue probes exists at host level in the web lane, so the
 plugin layer mounts on the host plane (the cc-web patch), not inside a
 per-session preset:
 
 | Seam | Provider in the web lane | Level |
 | --- | --- | --- |
-| `skills` | base `skill` row (`.harness-rc4/.../base/cordis.patch.yml:328`) | host |
-| `commands` | base `commands` row (`base:342`); web UI lists/execute over Remote against it | host |
+| `skills` | base `skill` row (`base/cordis.patch.yml:328`) | host |
+| `commands` | base `commands` row (`base:342`); web UI lists/execute over `remote.commands` | host |
 | `subagents` | base `subagents` row (`base:384`) + cc-web `subagent` config | host |
 | `settings` | cc-web `settings-cc` cascade (`cc-web/cordis.patch.yml:6-10`) | host |
-| `hooks` | **new**: the `hooks-claude-code` bridge row (below) | host |
+| `hooks` | the `hooks-claude-code` bridge row (new) | host |
 | `mcp`, `rules` | self-provided by the glue when absent (`cc-shell/src/index.ts:122-147`) | host |
 
-This is also the sanctioned publication shape: `ccPlugins` is deliberately
-root-realm and register-if-absent (`ccPlugins.ts:130-142`), so a host-plane
-instance is the composition the code comments describe as "move to the host
-composition"; a hypothetical second instance (a tree composing both lanes)
-dedupes rather than collides.
-
-The rejected alternative — a web CC preset that copies
-`web-app/presets/standard.patch.yml` plus the `cc-services` group — is the
-architecturally heavier path: it duplicates the upstream preset surface
-(drift risk against the harness pin, no sharing mechanism upstream) and
-changes per-session composition for every web user. It stays the fallback
-if host-plane mounting is proven unworkable by review or probe.
+`ccPlugins` is deliberately root-realm and register-if-absent
+(`ccPlugins.ts:130-142`); host mounting is the sanctioned shape. The rejected
+alternative — a web CC preset duplicating `web-app/presets/standard.patch.yml`
+plus the `cc-services` group — duplicates the upstream preset surface with
+no sharing mechanism and changes per-session composition for every user; both
+review seats independently judged the rejection sound.
 
 ### New rows (via the generator, not hand-edits)
 
 `scripts/generate-web-patch.mjs` gains a third source: a hand-written,
-reviewed **web additions** file
-`packages/bundle/cc-web/web-additions.cordis.yml`, appended to the filtered
-union (after the shell source) with the same entry-YAML round-trip and the
-same loud shape checks. Rows, in one `- insert:` list, in this order:
+reviewed file `packages/bundle/cc-web/web-additions.cordis.yml`, appended to
+the filtered union (after the shell source) with the same entry-YAML
+round-trip and shape checks (the existing duplicate-id union check and
+exclusion matching operate on the two named sources and are untouched by an
+appended third — review-verified). Rows, in one `- insert:` list:
 
-1. `hooks-claude-code` — `name: '@dsh-cc/hooks-claude-code'`,
-   `config: { configPath: hooks.json }`. Provides the `hooks` seam
-   **unconditionally** (`packages/hooks/hooks-claude-code/src/index.ts:251`),
-   so plugin hooks mount even with no hooks config found at the cwd —
-   identical to the CC preset row
-   (`agent.shared.cordis.yml:499-505`). Its `inject = ['shell']` resolves
-   against the base `bash-sandbox` executor row (`base:268`), which the
-   web lane keeps (cc-web disables the `tool-bash` *consumer*, not the
-   executor).
-2. `cc-shell-glue` — `name: '@dsh-cc/bundle-shell'`. Mounts the
-   `CcPluginsService` + `ccPluginManager` + mcp/rules seams and runs
-   `mountAll()` (`cc-shell/src/index.ts:84-180`). Must sit **after** the
-   bridge: `mountAll` probes `ctx.get('hooks')` at boot
-   (`agent.shared.cordis.yml:491-498` documents the same constraint).
-3. `command-plugin` — `name: '@dsh-cc/command-plugin'`. Registers `/plugin`
-   into the host command registry; reads `ccPlugins`/`ccPluginManager`
-   (`packages/interaction/command-plugin/src/index.ts:37`), both provided by
-   row 2.
+1. `hooks-claude-code` — `name: '@dsh-cc/hooks-claude-code'`, **no config**.
+   Provides the `hooks` seam unconditionally
+   (`hooks-claude-code/src/index.ts:251`). Its `inject = ['shell']` resolves
+   against the base `bash-sandbox` executor row (`base:268`), which the web
+   lane keeps (cc-web disables the `tool-bash` consumer, not the executor) —
+   review-verified on both seats.
+2. `cc-shell-glue` — `name: '@dsh-cc/bundle-shell'`, with:
+   - `inject: [hooks, skills, commands, subagents, settings, systemPrompt, tools]`
+     — **deterministic ordering**. Loader entries inside one insert list
+     initialize concurrently (`EntryGroup.update` → `Promise.all`,
+     harness `vendor/loader/src/config/group.ts:93-102`); row order alone is
+     a race won only by import latency. Entry-level `inject` is a supported
+     loader option (harness `vendor/loader/src/index.ts:149-155`) and cordis
+     enforces the dependency (`fiber._checkImpl`). `mcp` and `rules` are
+     deliberately NOT injected: the glue self-provides them (circular).
+   - `config: { discoveryCwd: null, foreignRules: false,
+     mcpConfigFiles: !!js [dshHomePath('.mcp.json')],
+     reservedCommandNames: [model, file] }` (see § Trust boundary;
+     `reservedCommandNames` in § Command-name collisions).
 
-Fresh ids — none of `hooks-claude-code` / `cc-shell-glue` /
-`command-plugin` appears in the base or web-app patches (verified by grep),
-so no duplicate-loader-entry risk. The glue row uses the id
-`cc-shell-glue` (its plugin `name`, `cc-shell/src/index.ts:84`), matching
-the CC preset's row id for greppability.
+Both ids are fresh across the base/web-app/cc-shell/cc-permissions patches
+(grep-verified on both seats).
 
-### Realm analysis
+### Realm invariant (review round 1, critic finding 4)
 
-- `ccPlugins`: root-realm provide, register-if-absent, cleared on unload —
-  safe from any mounting fiber; host mounting is the least-restricted
-  shape.
-- `hooks` seam: entry-local `ctx.provide` from the bridge. At host level it
-  is visible to the glue (same realm) and to nothing else that could
-  collide — the web-app patch provides no `hooks` service (grep: only
-  `mcp-manager`/`mcp-account`, which provide `mcpManager`/`mcpAccounts`).
-- `hookRun`: root-realm provide by the bridge (`hooks-claude-code/src/index.ts:233-240`),
-  register-if-absent — no other web-lane provider exists.
-- `mcp`/`rules`: the glue provides them via awaited child plugins only when
-  absent; web provides neither name (the harness fleet service is
-  `mcpManager`, a different name and API).
+Sibling visibility of the bridge's entry-local `ctx.provide('hooks')` to the
+glue is NOT "same realm" — it is root-default isolate visibility: a provide
+of a name not isolated by any ancestor uses the root-default isolate symbol
+and is tree-visible (harness `vendor/cordis/src/reflect.ts:333-339`). The
+invariant to protect: **no ancestor of these rows may isolate `hooks`,
+`mcp`, or `rules`** — precisely the shape the TUI's `cc-services` realm uses.
+Pinned by the live-boot probe asserting the glue fiber resolves
+`ctx.get('hooks')` and plugin hooks load (not skipped).
 
-### Ordering
+### Command-name collisions (review round 1, codex finding 5)
 
-Bridge before glue, mirrored from the CC preset. Loader init order within
-one insert list is not guaranteed by the YAML row order alone; the design
-carries a live-boot verification (below) that asserts plugin hooks are
-**not** skipped in the boot tally, which is the observable consequence of
-the ordering holding. If the probe shows a race, the fallback is the
-loader's `await` entry option on the bridge row (documented in the loader
-surface, `vendor/loader/src/index.ts:68`) — decided by evidence, not
-preemptively.
+The web client throws when a browser-side contribution name collides with a
+host command (harness `ui-commands` `candidates()`,
+`packages/client/ui-commands/src/client/service.ts:226-249`) — a plugin
+shipping `commands/model.md` would break the whole slash menu. The glue
+gains `reservedCommandNames?: string[]` (default absent); plugin commands
+whose bare name is in the list are skipped with an explicit tally note. The
+web row sets the harness client's current contributions: `model`, `file`
+(browsers also contribute popup-backed names — the compose test re-derives
+the list from the pinned harness checkout and fails if the patch's list is
+stale).
+
+### Component fixes in shared code (benefit both lanes)
+
+1. **`SettingsCascade.set` (P0)** — the plugin loader's `SettingsSeam`
+   requires `set(name, value): () => void`
+   (`packages/compat/cc-plugin-loader/src/settings.ts:16-26`), but the
+   cascade exposes only `settled/editUserSection/getEnv/trustedSection`
+   (`packages/settings/settings/src/cascade/index.ts`) — so ANY plugin
+   declaring `settings.agent` throws at mount and the loader drops the whole
+   plugin (`cc-plugin-loader/src/index.ts:188-195` rethrows;
+   `ccPlugins.ts:157-178` catches and omits). This is a latent bug on the
+   TUI lane today (loader tests use synthetic `set` implementations, masking
+   it). Fix: implement `set` on the cascade as a **volatile in-memory
+   overlay** — plugin-scoped namespaces layered above user sections in the
+   composed read path (`describe` / `trustedSection`), disposer removes the
+   section; kebab-case namespace names (`plugin:<name>` collision-safe);
+   never persisted to user files.
+2. **Command description fallback** — the loader defaults a missing command
+   description to `''`
+   (`cc-plugin-loader/src/commands.ts:140-141`), which the harness command
+   registry rejects (`commands/src/index.ts:179-188` in harness) → plugin
+   dropped. Fix: fall back to a nonempty constant
+   (`Plugin command from <manifest.name>`).
+3. **Rescan serialization + single-owner guard (P1)** — `rescan()` clears and
+   rebuilds its tables with no lock (`ccPlugins.ts:212-229`); overlapping
+   rescans overwrite tracked disposers and can double-register hooks. Fix:
+   serialize mount cycles behind an in-flight promise chain. The
+   constructor's else-branch overwrites a different existing root registry
+   (`ccPlugins.ts:130-142`) — change to a loud failure (throw): one live
+   owner per root; sequential reloads still work (the unload effect clears
+   the slot first).
 
 ### Package dependencies
 
 `packages/bundle/cc-web/package.json` adds (all `workspace:^`):
-`@dsh-cc/hooks-claude-code`, `@dsh-cc/bundle-shell`,
-`@dsh-cc/command-plugin`. The lockfile gains those edges. `check:publish`
-passes because all three are workspace deps with compatible floors.
+`@dsh-cc/hooks-claude-code`, `@dsh-cc/bundle-shell`.
 
 ## Failure modes
 
-- **Boot cost**: the glue mounts every installed ∩ enabled plugin at boot
-  (~8 on a typical machine). The TUI lane already pays this; the web boot
-  smoke's budget must absorb it — the verification step re-runs
-  `smoke:web-boot` locally and watches the CI job.
-- **A broken plugin**: `mountCcPlugin` is best-effort per plugin and per
-  component (tallies, skipped counters, warns) — a bad plugin degrades,
-  never fails the boot.
-- **Ordering race** (bridge vs glue): observable as `hooks … skipped` in
-  the mount tally; mitigation per § Ordering.
-- **Upstream drift**: the additions file is dsh-cc-owned, so harness
-  changes to the web-app presets do not interact with it. The generator's
+- **Boot cost**: the glue mounts every installed ∩ enabled user plugin at
+  boot (TUI already pays this); the web boot smoke budget must absorb it.
+- **A broken plugin**: per-plugin, per-component best-effort tallies —
+  degrades, never fails the boot.
+- **Upstream drift**: the additions file is dsh-cc-owned; the generator's
   existing shape checks keep the union honest.
-- **README trio gate**: `packages/bundle/cc-web/README{,.zh,.i18n.yaml}`
-  must document the new capability (check:readme pins the records).
+- **Reserved-name list staleness**: caught by the compose test re-deriving
+  the list from the pinned harness.
 
 ## Verification plan
 
-1. **Generator**: `node scripts/generate-web-patch.mjs` regenerates the
-   committed artifact; `--check` green inside the existing static gates.
-   Extend `packages/bundle/cc-web/tests/generate-web-patch.spec.ts` and
-   `compose.spec.ts`: the additions rows are present, ordered
-   bridge → glue → command-plugin, ids fresh, and the round-trip is
-   byte-stable.
-2. **Focused build**: `pnpm typecheck` + `pnpm run build` green with the
-   new deps; `CI=true node_modules/.bin/vitest run packages/bundle/cc-web`
-   green.
-3. **Live boot probe** (the decisive gate, per the repo's probe discipline):
-   in-process `runProfile` boot of the web profile shape with an isolated
-   `DSH_HOME` carrying one known enabled plugin (a fixture plugin with one
-   skill + one command + one hook), then assert:
-   - `ctx.get('ccPlugins')` resolves and `list()` contains the fixture;
-   - the fixture's skill is present in the host skills registry;
-   - the fixture's command is present in the host command registry;
-   - the boot log carries no `did not activate` / `skipping profile
-     bundle` / `disabling profile plugin row` signature;
-   - the mount tally shows the fixture's hooks component **loaded**, not
-     skipped (the ordering assertion).
-4. **Real-profile probe** (user's actual `~/.dsh`): spawn
-   `dsh web --no-open --port 0` against the updated composition and verify
-   the boot line + `dsh-cc-mode` appears in the session skill set.
-5. **Repo gates on the PR**: static set (incl. `check:readme`, lockfile
-   guard), presubmit five checks green on GitHub.
+1. **Generator**: regenerate the committed artifact; the equality test in
+   `packages/bundle/cc-web/tests/generate-web-patch.spec.ts` pins the output
+   byte-for-byte (there is no `--check` flag — direct invocation writes;
+   the test is the check). Update the pinned entry count (two new rows) and
+   the two-source assertion to three sources. The generator resolves its
+   entry-YAML dialect via `ROOT/../deepseek-harness` — in a worktree that
+   resolves to the shared checkout, which may sit on a different line than
+   the branch pin; the implementation must drive generation through the
+   pinned rc.4 dialect (the exported `loadInclude` accepts an
+   `includePath`) and assert the two dialects produce identical output, or
+   fail loudly.
+2. **Focused**: `pnpm typecheck` + `pnpm run build`; `CI=true vitest run
+   packages/bundle/cc-web packages/compat/cc-plugin-loader
+   packages/settings/settings packages/bundle/cc-shell`.
+3. **Live boot probe** (decisive): in-process `runProfile` boot of the web
+   composition with **isolated `HOME`, `CLAUDE_CONFIG_DIR`, `DSH_HOME`, and
+   cwd fixtures**, one fixture plugin declaring **all five components**
+   (skill + command with description + hooks + `settings.agent` +
+   subagent), asserting:
+   - `ccPlugins.list()` contains the fixture; no `did not activate` /
+     `skipping profile bundle` / `disabling profile plugin row` signature;
+   - the skill appears in the session skill catalog;
+   - the command is registered **and executable** through the
+     `remote.commands` path (not just listed);
+   - the hook's side effect fires **exactly once**;
+   - the settings section is registered and readable through the cascade;
+   - the subagent provider resolves.
+4. **Two-workspace negative test**: project A with a root `hooks.json` and
+   project-local `enabledPlugins`; a session bound to project B must show
+   no A hooks and no A-only plugins (the cross-workspace release gate).
+5. **Collision test**: a plugin shipping `commands/model.md` is
+   tally-skipped; menu candidate generation does not throw.
+6. **Ordering determinism**: the inject list makes the dependency
+   structural; the boot probe additionally asserts the fixture's hooks
+   component is loaded (not skipped) across repeated boots (≥10).
+7. **Real-profile probe**: `dsh web --no-open --port 0` against the updated
+   composition; `dsh-cc-mode` appears in the session skill set.
+8. **Repo gates on the PR**: static set (incl. `check:readme` trio updates,
+   lockfile guard), presubmit five checks green on GitHub.
 
 ## Rollout
 
-Single PR to `next`. No settings migration, no version bump; web profiles
-pick the layer up on their next `bundle-web` update. Rollback = revert the
-PR; the rows are additive and self-contained.
+Single PR to `next`. No settings migration, no version bump. Rollback =
+revert; the rows are additive and self-contained.
