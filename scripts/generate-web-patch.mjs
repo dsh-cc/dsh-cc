@@ -26,8 +26,24 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** Expected harness entry-YAML dialect module (the repo-root `deepseek-harness` symlink — the branch pin). */
-export const INCLUDE_PATH = resolve(ROOT, 'deepseek-harness/vendor/include/lib/index.js')
+/**
+ * Expected harness entry-YAML dialect module, at the branch pin.
+ *
+ * Two layouts exist and both must work: a developer worktree carries a
+ * repo-root `deepseek-harness` SYMLINK to the pinned sibling, while CI checks
+ * the repository out one level down (`dsh-cc/`) with `deepseek-harness/`
+ * beside it — there is no repo-root symlink there. Prefer the in-repo
+ * symlink, fall back to the side-by-side checkout.
+ */
+const HARNESS_ROOT = ['deepseek-harness', '../deepseek-harness']
+  .map(relative => resolve(ROOT, relative))
+  .find(candidate => existsSync(join(candidate, 'vendor/include/lib/index.js')))
+
+/** The resolved dialect module path (throws at use time with both candidates when absent). */
+export const INCLUDE_PATH = join(
+  HARNESS_ROOT ?? resolve(ROOT, 'deepseek-harness'),
+  'vendor/include/lib/index.js',
+)
 
 /** Patch sources, in the order they are composed for the web profile. */
 export const SOURCES = {

@@ -7,14 +7,33 @@
 
  * The root must be the branch-pinned deepseek-harness `0.3.0-rc.4` checkout.
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { dirname, join, resolve } from 'node:path'
 
 /** The branch pin both suites drive generation and composition against. */
 export const HARNESS_PIN = '0.3.0-rc.4'
 
-/** Repo-root harness symlink target, as a file URL base. */
+// tests/ → cc-web → bundle → packages → repo root (four levels)
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
+
+/**
+ * Both supported layouts: a worktree's repo-root `deepseek-harness` symlink
+ * (the branch pin), then the side-by-side checkout CI provisions one level
+ * above the repository. The first candidate carrying the dialect module wins.
+ */
+const HARNESS_ROOT = [join(REPO_ROOT, 'deepseek-harness'), join(REPO_ROOT, '..', 'deepseek-harness')]
+  .find(candidate => existsSync(join(candidate, 'vendor/include/lib/index.js')))
+
+/** Harness root resolved as a file URL base. */
 export function harnessUrl(path: string): URL {
-  return new URL(`../../../../deepseek-harness/${path}`, import.meta.url)
+  if (HARNESS_ROOT === undefined) {
+    throw new Error(
+      'cc-web suites: no deepseek-harness checkout at the repo root or beside it '
+      + '(checked deepseek-harness/ and ../deepseek-harness)',
+    )
+  }
+  return pathToFileURL(join(HARNESS_ROOT, path))
 }
 
 /** The pinned checkout's declared version, verified per suite run. */
