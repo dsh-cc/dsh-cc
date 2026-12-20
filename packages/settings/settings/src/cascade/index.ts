@@ -27,7 +27,6 @@ import z from '@deepseek-ai/schemastery'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { SettingsProvider, type SettingsNamespace } from '../index.ts'
-import { volatileNamespaceMessage } from '../volatile.ts'
 import { mergeSettingsSection } from './merge.ts'
 import { reassembleTrustedAutoMode, reassembleTrustedKey, reassembleTrustedMcpToolClasses, TRUSTED_SOURCE_KEYS } from './trusted-scope.ts'
 import { isAccessDenied, isENOENT, isPlainObject, MAX_PERSIST_ATTEMPTS } from './shared-guards.ts'
@@ -35,7 +34,7 @@ import { coerceEnv, type EnvSettings } from './env.ts'
 import { applyOpsToSection, diffSections, readUserText, writeJsonAtomic } from './persist.ts'
 import { resolveWatchPaths, resolveWatchTuning, startWatchers, type WatchTuning } from './watcher.ts'
 import { applyCcKeyAliases } from './cc-key-aliases.ts'
-import { runUserSectionEdit, type UserSectionEdit } from './edit-user-section.ts'
+import { editCascadeUserSection, type UserSectionEdit } from './edit-user-section.ts'
 
 export { applyCcKeyAliases, CC_KEY_ALIASES } from './cc-key-aliases.ts'
 export { runUserSectionEdit, type UserSectionEdit } from './edit-user-section.ts'
@@ -293,17 +292,11 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
    * userSettings source.
    */
   editUserSection(ns: SettingsNamespace, edit: UserSectionEdit): Promise<void> {
-    // A live overlay namespace is read-only to every durable write path;
-    // thrown here so the caller's promise rejects, matching the write modes.
-    if (this.hasVolatileRegistration(ns)) {
-      return Promise.reject(new Error(volatileNamespaceMessage(ns)))
-    }
-    return this.enqueue(() => {
-      // Same in-flight reservation the provider's write path takes: an overlay
-      // acquired while this edit persists must suffix away from the user
-      // section the edit is about to land.
-      const release = this.reserveDurableWrite(ns)
-      return runUserSectionEdit({
+    return editCascadeUserSection({
+      enqueue: operation => this.enqueue(operation),
+      hasVolatileRegistration: key => this.hasVolatileRegistration(key),
+      reserveDurableWrite: key => this.reserveDurableWrite(key),
+      run: () => ({
         path: this.documentPath,
         parse: (path, text) => this.parse(path, text),
         isClosed: () => this.isClosed(),
@@ -312,26 +305,21 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
         // this point, so occupancy reflects the write even when reload()
         // below rejects and the edit promise fails outward.
         onWritten: editedNs => { this.rawUserOccupancy.add(editedNs) },
-      }, ns, edit).finally(release)
-    })
+      }),
+    }, ns, edit)
   }
 
   /**
    * The single scope-aware durable occupancy predicate for volatile overlay
    * allocation and relocation: user-file + flag + policy layers plus the
-   * raw-user occupancy set — never the merged document, whose project/local
-   * layers must not displace a user-scope overlay.
+   * raw-user occupancy set — never the merged document's project/local layers.
    */
   protected override volatileOccupied(key: SettingsNamespace): boolean {
     if (this.rawUserOccupancy.has(key)) return true
     return this.trustedLayerDocs.some(layer => Object.hasOwn(layer, key))
   }
 
-  /**
-   * At publish time the trusted layers and occupancy set were just refreshed
-   * by the `load()` that produced this document, so the regular predicate is
-   * the fresh one (late-collision rule for a hand-edited user file).
-   */
+  /** At publish the trusted layers and occupancy set were just refreshed by the producing load(), so the regular predicate is the fresh one. */
   protected override volatileLateCollision(_doc: Record<string, unknown>, key: SettingsNamespace): boolean {
     return this.volatileOccupied(key)
   }

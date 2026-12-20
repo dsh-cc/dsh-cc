@@ -11,6 +11,7 @@
  */
 
 import type { SettingsNamespace } from '../index.ts'
+import { volatileNamespaceMessage } from '../volatile.ts'
 import { readUserText, writeJsonAtomic } from './persist.ts'
 
 /**
@@ -19,6 +20,40 @@ import { readUserText, writeJsonAtomic } from './persist.ts'
  * returns the replacement section, or `undefined` to skip the write entirely.
  */
 export type UserSectionEdit = (rawSection: Record<string, unknown>) => Record<string, unknown> | undefined
+
+/** Cascade state the guarded edit entry needs (private-surface closures). */
+export interface CascadeEditDeps {
+  /** Build the atomic edit seams — called inside the queued task so misconfiguration rejects (never throws synchronously). */
+  run(): UserSectionEditDeps
+  /** Serial queue every durable file operation runs behind. */
+  enqueue<T>(operation: () => Promise<T>): Promise<T>
+  /** Volatile-overlay marker read (the read-only central check). */
+  hasVolatileRegistration(ns: SettingsNamespace): boolean
+  /** In-flight durable-write reservation against volatile allocation. */
+  reserveDurableWrite(ns: SettingsNamespace): () => void
+}
+
+/**
+ * The cascade's `editUserSection` entry point — the volatile guard, the
+ * in-flight reservation, and the partial-success occupancy mark wrapped
+ * around {@link runUserSectionEdit}. Semantics live with the class's
+ * private state through the delegated closures; lifted out so the cascade
+ * file stays under the 500-line gate (design 2026-12-20 § Component fixes 1).
+ */
+export function editCascadeUserSection(deps: CascadeEditDeps, ns: SettingsNamespace, edit: UserSectionEdit): Promise<void> {
+  // A live overlay namespace is read-only to every durable write path;
+  // rejected here so the caller's promise rejects, matching the write modes.
+  if (deps.hasVolatileRegistration(ns)) {
+    return Promise.reject(new Error(volatileNamespaceMessage(ns)))
+  }
+  return deps.enqueue(() => {
+    // Same in-flight reservation the provider's write path takes: an overlay
+    // acquired while this edit persists must suffix away from the user
+    // section the edit is about to land.
+    const release = deps.reserveDurableWrite(ns)
+    return runUserSectionEdit(deps.run(), ns, edit).finally(release)
+  })
+}
 
 /** Provider-provided seams: file location, loud parse, closed guard, republish. */
 export interface UserSectionEditDeps {

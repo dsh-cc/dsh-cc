@@ -25,6 +25,7 @@ import type { SettingsNamespace, SettingsUpdateSource } from './types.ts'
 import { duplicateRegistrationMessage, parseSettingsNamespace } from './namespace.ts'
 import type { SettingsNamespaceInput } from './namespace.ts'
 import { isPlainObject, isUnloading } from './contract.ts'
+import { configureFacade } from './configure.ts'
 import { resolveValue } from './contract.ts'
 import { describeRegistrations } from './describe.ts'
 import { mutateSettings, replaceSettings, updateSettings, type WriteDeps } from './write.ts'
@@ -45,12 +46,6 @@ declare module '@deepseek-ai/cordis' {
     settings: SettingsProvider
   }
 }
-
-/**
- * One-shot debug flag for the {@link SettingsProvider.configure} facade: the
- * semantic-gap note is logged once per process, not once per caller boot.
- */
-let configureNoted = false
 
 export abstract class SettingsProvider extends Service {
   private readonly registrations = new Map<SettingsNamespace, SettingsRegistration>()
@@ -138,30 +133,18 @@ export abstract class SettingsProvider extends Service {
 
   /**
    * NO-OP COMPATIBILITY FACADE (Q3 step 4 / G16 — the one deliberate addition
-   * to the vendored surface). Signature-compatible with the rc.2 harness
+   * to the vendored surface; see ./configure.ts for the full account).
+   * Signature-compatible with the rc.2 harness
    * `SettingsForms.configure(presentation, owner)` so the harness base rows
-   * that call `ctx.settings.configure({ auto }, fiber)` at boot
-   * (`agent-default-model`, `permission-presets`, `agent-preset-registry`)
-   * mount unchanged. INTENTIONAL SEMANTIC GAP: dsh-cc settings are the Claude
-   * Code JSON cascade, not rc.2 profile-patch forms — there are no
-   * auto-generated form pages, so a "presentation policy" has nothing to
-   * attach to. The facade accepts and ignores both arguments, returns a
-   * disposer, and logs once at debug. A harness surface needing the fuller
-   * `SettingsForms` API is a flagged integration item (plan Q3 step 6).
+   * that call `ctx.settings.configure({ auto }, fiber)` at boot mount
+   * unchanged; dsh-cc settings are the CC JSON cascade, not profile-patch
+   * forms, so a "presentation policy" has nothing to attach to.
    * @param presentation - rc.2 presentation policy; accepted and ignored.
    * @param owner - fiber the policy would belong to; accepted and ignored.
    * @returns a disposer (no-op), matching the rc.2 return shape.
    */
   configure(presentation: { auto?: boolean }, owner: Fiber = this.ctx.fiber): () => void {
-    void owner
-    if (!configureNoted) {
-      configureNoted = true
-      this.ctx.logger.debug(
-        'settings: configure({ auto: %s }) is a no-op — dsh-cc settings are the CC JSON cascade, not profile-patch forms',
-        String(presentation?.auto ?? true),
-      )
-    }
-    return () => undefined
+    return configureFacade(this.ctx, presentation, owner)
   }
 
   /**
