@@ -1,7 +1,7 @@
 # The CC plugin layer on the web lane
 
 - **Date**: 2026-12-20
-- **Status**: Rev 9 — folded from review rounds 1–8 (round 8: codex NO-GO 1×P1+2×P2; critic GO-WITH-CONDITIONS 5×P2; grok GO-WITH-CONDITIONS 3×P2 — all folded); round-9 re-review pending
+- **Status**: Rev 10 — folded from review rounds 1–9 (round 9: codex NO-GO 2×P1+2×P2; critic GO 2×P2; grok GO-WITH-CONDITIONS 1×P1+1×P2 — all folded); round-10 re-review pending
 - **Branch line**: `next` (harness pin `0.3.0-rc.4`)
 - **Deliverable**: one PR; no version bump (rides the next release)
 
@@ -278,19 +278,48 @@ the pinned harness checkout.
       the apparently-free key; the earlier persistence then completes and
       `provider.ts:436` assigns `this.document[ns] = section`
       unconditionally, bypassing `publish()`): namespace keys with
-      in-flight durable writes are **reserved until their document
-      assignment completes** and excluded from overlay allocation; a
-      deferred-persistence regression test covers owner disposal →
-      overlay acquisition → completion **without a watcher refresh**;
-    - **allocation checks the user layer only** (round-8 codex risk): for
-      `scope: 'user'` mounts, overlay key allocation considers durable
-      sections from the **user layers** — a launch-project section named
-      `plugin-example` (the cascade's project/local layers derive from
-      the launch dir) must never force suffix displacement on a user
-      plugin;
+      in-flight durable writes are **reserved until the write settles —
+      assignment OR rejection** (round-9 critic/grok: a rejected
+      `persist` never reaches the assignment; a reservation held forever
+      would permanently suffix-displace the name), and excluded from
+      overlay allocation; a deferred-persistence regression test covers
+      owner disposal → overlay acquisition → completion **without a
+      watcher refresh**, in both the assign and reject variants;
+    - **user-layer occupancy is tracked in a dedicated set** (round-9
+      codex P1, reproduced: after a successful user write the raw
+      user-layer cache stays stale until the next load, so an overlay
+      acquired after the reservation is released could claim the newly
+      persisted key): a **raw-user occupancy set** is maintained —
+      refreshed on every successful `load()`, and updated from the actual
+      durable write result before releasing a write reservation; overlay
+      allocation consults this set, never the merged document; a
+      write-completion → owner-disposal → overlay-acquisition test runs
+      without a watcher refresh;
+    - **one scope-aware occupancy predicate, everywhere** (round-9 codex
+      P1 + grok P1: the two-argument `SettingsSeam.set(name, value)`
+      carries no scope, and the unconditional late-relocation rule let a
+      launch-project `plugin-example` section displace a user stack to
+      `-2` at the next reload despite user-only allocation — the merged
+      document contains project/local layers, `cascade/index.ts:370-375`):
+      `CcPluginsService.mountOne()` supplies a **scope-bound settings
+      seam** to `mountCcPlugin` (the scope rides the mount, the loader's
+      call shape is unchanged); the scope is retained on the overlay
+      stack and applied at **initial allocation, suffix selection, and
+      every relocation**. The single occupancy predicate at all three
+      points: **user-file + flag + policy layers, the raw-user occupancy
+      set, in-flight write reservations, and live registrations — never
+      project or local layers**. Overlay `describe()` entries **omit the
+      `this.document[ns]` `user` field** (round-9 grok:
+      `provider.ts:261-279` copies it into the descriptor today). A
+      launch-dir `.claude/settings.json` section named `plugin-<fixture>`
+      must NOT move the fixture's overlay key, at boot and across
+      unrelated reloads — pinned by an item-8 fixture;
     - **suffix stickiness** (round-8 critic): a relocated stack keeps its
       suffix until fully disposed — it does not reclaim the base key when
-      the colliding durable section later disappears;
+      the colliding durable section later disappears; **after full
+      disposal, re-registration allocates afresh from the sanitized base
+      name** (round-9 critic: "reuses its existing key" applies to live
+      stacks only);
     - **suffix format** (round-7 critic): `-2`, `-3`, … — the first free
       integer appended to the sanitized name; deterministic across
       re-acquisition and reload; re-registration of the same manifest
@@ -315,6 +344,13 @@ the pinned harness checkout.
      loader's disposer contract is sync — `cc-plugin-loader/src/index.ts:198-207`);
      durable I/O stays serialized on the operations queue independently; a
      stale disposer is a no-op;
+   - **late durable consumers** (round-9 codex risk): a durable
+     registration attempted against a key a live overlay owns is
+     rejected by the same central write check (the read-only
+     enforcement), never silently attached — the
+     `installSectionSafe`-style reuse path (`ns/index.ts:283-293`)
+     must not let a late durable consumer read an overlay through its
+     expected namespace; tested in both arrival orders;
    - the loader is unchanged.
 2. **Command description/hint normalization** — the shared frontmatter
    parser `parseCcFrontmatter` gains a `tolerateMissingDescription`
@@ -446,8 +482,13 @@ v1).
    user/launch-project patterns → gate `patterns()` equals the
    `trustedSection` value or fixed defaults; a TUI-lane test asserts the
    regular reader still sees the merged value).
-5. **Collision test**: a plugin shipping `commands/model.md` is
-   tally-skipped; menu candidate generation does not throw.
+5. **Collision test** (round-9 codex: the skip must be attributable to
+   the reservation, not to any registration failure): a plugin shipping
+   `commands/model.md` is tally-skipped **with the explicit reserved-name
+   skip reason**; the **same valid command registers when the reservation
+   is disabled** (focused control); menu candidate generation does not
+   throw with the `model` and `file` browser contributions available in
+   the session.
 6. **Ordering determinism**: structural via inject; boot probe asserts the
    fixture's live components loaded across ≥10 boots.
 7. **Sentinel fixtures**: pre-provided recording `mcp`, `hooks` and
@@ -478,8 +519,14 @@ v1).
    the live stack (round-8 critic: the case must appear in this list,
    not only in the component section), and the deferred-persistence
    sequence (owner disposal → overlay acquisition → write completion
-   with no watcher refresh) never lands a durable section on a live
-   overlay key.
+   with no watcher refresh, in the assign and reject variants) never
+   lands a durable section on a live overlay key; the launch-dir
+   `plugin-<fixture>` section never displaces the fixture's overlay key
+   at boot or across reloads; and the **stickiness discrimination**
+   (round-9 codex): after relocation, remove the colliding durable
+   section, refresh, assert the surviving stack retains its suffix, then
+   dispose every owner and verify a fresh acquisition reclaims the base
+   key.
 9. **Dual-home precedence test**: distinct dsh and claude homes with
    independently enabled fixtures, asserting both legs mount and the
    documented precedence holds. Same-ID matrix cases (round-7 codex): a
