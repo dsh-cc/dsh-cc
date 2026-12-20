@@ -1,7 +1,7 @@
 # The CC plugin layer on the web lane
 
 - **Date**: 2026-12-20
-- **Status**: Rev 6 — folded from review rounds 1–5 (round 5: codex NO-GO 5×P1; critic NO-GO 1×P0+1×P1+2×P2; grok GO-WITH-CONDITIONS 1×P1+2×P2 — all folded); round-6 re-review pending
+- **Status**: Rev 7 — folded from review rounds 1–6 (round 6: codex NO-GO 4×P1+3×P2; critic GO-WITH-CHANGES 1×P1+3×P2; grok GO-WITH-CONDITIONS 1×P1+1×P2 — all folded); round-7 re-review pending
 - **Branch line**: `next` (harness pin `0.3.0-rc.4`)
 - **Deliverable**: one PR; no version bump (rides the next release)
 
@@ -24,9 +24,12 @@ lane's generated patch carries no such row.
    (bare-name, host command registry the web UI lists and executes), and
    plugin **settings namespaces** (read overlay). Every other component is
    explicitly off (§ Non-goals).
-2. The TUI lane is untouched — no new rows in any TUI composition, no
-   behavior change in the shipped dual-preset shape, no change to the
-   trusted-reader contract.
+2. The TUI lane's composition and defaults are unchanged — no new rows in
+   any TUI composition, no change to the shipped dual-preset shape, no
+   change to the trusted-reader contract — **except the enumerated shared
+   compatibility fixes** (§ Component fixes), which intentionally change
+   TUI behavior for the better: a settings-declaring plugin, whose entire
+   mount fails on the TUI today, mounts an overlay after the fix.
 3. The generated-patch discipline is preserved: the web patch stays a
    generated artifact with shape checks.
 
@@ -109,6 +112,11 @@ launch-directory `.env` (harness `apps/cli/src/bin.ts:35-40`,
      tombstone shadowing the claude list, `discovery.ts:198-209`);
    - **relative `installPath` records skipped with a warn**
      (`discovery.ts:302-311`);
+   - a home whose entry list survives record-level filtering with **zero
+     eligible records does NOT act as the empty-list tombstone** — it
+     yields "no eligible record" and selection falls through to the other
+     home's eligible records (round-6 critic; the tombstone is only the
+     literal empty list `readMergedInstalled` emits, `discovery.ts:198-209`);
    - dual-home precedence preserved for eligible records.
 4. **Actor-contract gate — trusted-only reader for user-scope mounts**
    (round-5 codex probe: with a user source and a launch-project source,
@@ -141,13 +149,15 @@ the filtered union **before the duplicate-ID scan**, with the same entry-YAML
 round-trip and shape checks. **One row**, in one `- insert:` list:
 
 1. `cc-shell-glue` — `name: '@dsh-cc/bundle-shell'`, with:
-   - `inject: [skills, commands, settings, systemPrompt]` — deterministic
-     ordering (round-2 codex delayed-bridge probe confirmed the mechanism).
-     `hooks`, `subagents`, `tools` and `mcp` are deliberately absent (no
-     consumer in the glue's remaining web surface; a pending unconsumed
-     fiber would hold the glue PENDING silently — round-2 grok's `tools`
-     finding generalizes). Every listed name has a live host provider on
-     the web lane (round-2 critic verified).
+   - `inject: [skills, commands, settings]` — deterministic ordering
+     (round-2 codex delayed-bridge probe confirmed the mechanism).
+     `hooks`, `subagents`, `tools`, `mcp` and `systemPrompt` are
+     deliberately absent (no consumer in the glue's remaining web surface
+     once rules are off — the rules-seam child was the last `systemPrompt`
+     reader; a pending unconsumed fiber would hold the glue PENDING
+     silently — round-2 grok's `tools` finding generalizes). Every listed
+     name has a live host provider on the web lane (round-2 critic
+     verified); the stock composition still provides `systemPrompt`.
    - `config`:
      - `discoveryScope: user` (§ Trust boundary);
      - `foreignRules: false`;
@@ -202,18 +212,36 @@ the pinned harness checkout.
    - **keying inside `set`**: namespace `plugin-<sanitized>` — manifest
      name lowercased, every non-`[a-z0-9]` run collapsed to `-`, matching
      `^[a-z][a-z0-9-]*$` (`settings/src/namespace.ts:13,37-39`);
-   - **ownership is stacked and reference-counted** (round-5 codex): live
-     contributions are tracked per registration — a same-name replacement
+   - **ownership is stacked and reference-counted** (round-5 codex; rules
+     completed in round 6): live contributions are tracked per
+     registration, each storing **its own value** — a same-name replacement
      adds its own contribution under the stable namespace; a disposer
-     removes only its own; the namespace frees when the count reaches
-     zero. Two concurrent owners (the shipped cc+vwa dual-preset shape, or
+     removes only its own; the namespace frees when the count reaches zero.
+     **The visible value is the most recently acquired surviving
+     contribution** (round-6 grok: a single stored slot passes the
+     equal-value dual-owner test and drops the survivor on the other unload
+     order). Two concurrent owners (the shipped cc+vwa dual-preset shape, or
      distinct installation roots with identical manifest names) never lose
-     each other's overlays, in either unload order;
+     each other's overlays, in either unload order. **Foreign-owner
+     suffixing is restored and completed** (round-6 codex): a volatile
+     registration suffixes away from (a) an existing volatile registration
+     of a **different manifest identity** (distinct manifests whose names
+     normalize to the same key, e.g. `foo.bar` and `foo-bar`, keep
+     independent namespaces) and (b) a **durable section or registration**
+     occupying the computed key — a volatile registration never attaches
+     stored data: overlay descriptors exclude durable `user` data, and
+     contributions stack only onto volatile registrations of the same
+     manifest identity;
    - **storage**: a `Map` outside the durable `document` and its `shadow`;
-   - **read visibility**: merged into `describe()` and `get()` — frozen
-     snapshots, detached values, descriptor redaction preserved
-     (`provider.ts:191,260-302`). **Excluded from `trustedSection()`**
-     (trusted = user/flag/policy layers by definition,
+   - **read visibility and descriptor shape**: merged into `describe()`
+     and `get()` — frozen snapshots, detached values, descriptor redaction
+     preserved (`provider.ts:191,260-302`). An overlay namespace owns its
+     own section: its `describe()` entry carries the passthrough schema and
+     the overlay value only (never durable-file data — the suffix rule
+     above guarantees no durable section shares the key), so user-file
+     layers cannot override or hide a plugin overlay within its namespace,
+     and the overlay cannot shadow user data outside it. **Excluded from
+     `trustedSection()`** (trusted = user/flag/policy layers by definition,
      `trusted-section.ts:1-26`);
    - **reload survival with correct ordering**: volatile registrations are
      **excluded from durable re-resolution** during `publish()`
@@ -236,11 +264,35 @@ the pinned harness checkout.
      durable I/O stays serialized on the operations queue independently; a
      stale disposer is a no-op;
    - the loader is unchanged.
-2. **Command description/hint normalization** — trim; nonempty fallback
-   description (`Plugin command from <manifest.name>`); same normalization
-   for whitespace-only hints; commands whose body contains `$ARGUMENTS` but
-   declare no hint get `input: { hint: 'arguments' }`.
-3. **Rescan serialization** — serialize `rescan()`'s clear-and-rebuild
+2. **Command description/hint normalization** — the command frontmatter
+   parser must **tolerate an omitted `description`** (round-6 codex
+   reproduced: `skill-claude-code/src/frontmatter.ts:76-80` requires
+   description to be a string whenever frontmatter exists, so a command
+   with `argument-hint` but no description throws before the fallback
+   applies — zero loaded, one failed; the tolerance is command-specific,
+   skills stay strict). Then: trim; nonempty fallback description
+   (`Plugin command from <manifest.name>`); same normalization for
+   whitespace-only descriptions and hints; commands whose body contains
+   `$ARGUMENTS` but declare no hint get `input: { hint: 'arguments' }`.
+   Tests cover absent, blank and whitespace-only descriptions with
+   otherwise valid frontmatter.
+3. **`mountSkills` transactionality** (round-6 codex reproduced: a valid
+   first skill and a malformed second — frontmatter parse exceptions
+   escape `loadSkillFile` at `skills.ts:235-245`, `mountSkills` registers
+   sequentially at `skills.ts:87-115`, the outer rollback at
+   `index.ts:190-195` cannot recall a partially completed mount, and the
+   surviving skill is invisible to `ccPlugins` bookkeeping until fiber
+   unload): per-skill failures are caught and tallied individually;
+   escaping failures roll back every registration the component already
+   made (the `agents.ts:395-400` pattern). Tests cover partial failure,
+   rescan and disposal against the real registry.
+4. **Disabled-component declarations skip validation** (round-6 codex:
+   `manifest.ts:144-183` validates agent/rules/MCP declarations
+   unconditionally, so a plugin with a usable skill plus an
+   unsupported-shape disabled declaration disappears entirely): in the
+   disabled path those declarations are not validated; valid enabled
+   components still mount. Tested with a malformed-declaration fixture.
+5. **Rescan serialization** — serialize `rescan()`'s clear-and-rebuild
    behind an in-flight promise chain (`ccPlugins.ts:212-229`). Publication
    semantics stay as shipped (the cc-tui dual-preset composition
    intentionally mounts two glue instances, `mcpSingleton.ts:4-14`).
@@ -281,7 +333,11 @@ v1).
    latter four to prove the forced skips), asserting:
    - `ccPlugins.list()` contains the fixture; no `did not activate` /
      `skipping profile bundle` / `disabling profile plugin row` signature;
-   - the skill appears in the session skill catalog;
+   - the skill appears in the session skill catalog AND `/dsh-cc-mode` is
+     exercised through the **user-invocation path with its instruction
+     body asserted** (round-6 codex: catalog listing filters
+     user-invocable summaries only — the shipped mode skill is
+     `userInvocable: true, modelInvocable: false`);
    - the bare command registers and executes through `remote.commands`
      (detached path); the no-hint `$ARGUMENTS` command executes through the
      **claim path with the fallback hint delivering substituted text**;
@@ -313,10 +369,15 @@ v1).
    tally-skipped; menu candidate generation does not throw.
 6. **Ordering determinism**: structural via inject; boot probe asserts the
    fixture's live components loaded across ≥10 boots.
-7. **Sentinel fixtures**: pre-provided recording `mcp`, `hooks`, `rules`
-   and `subagents` seams must show **zero registrations** (the forced-skip
-   proof); symbol-identity assertions for the live names run in the main
-   probe.
+7. **Sentinel fixtures**: pre-provided recording `mcp`, `hooks` and
+   `rules` seams must show **zero registrations** (the forced-skip proof);
+   the `subagents` sentinel instruments the **existing** native registry
+   (a duplicate `subagents` provide is impossible in the stock host realm,
+   harness `reflect.ts:333-338`) and asserts no fixture-specific provider
+   registration; a unique `.clinerules` marker file seeds the launch
+   directory so the foreign-rules absence check is falsifiable
+   (`foreign-rules.ts` discovers lazily); symbol-identity assertions for
+   the live names run in the main probe.
 8. **Shared-code regression**: TUI dual-preset composition (cc + vwa) still
    boots and mounts; glue-row config-change reload test asserting one
    surviving registry, no stale commands or descriptors; settings overlay
