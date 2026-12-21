@@ -12,7 +12,7 @@
  * @module
  */
 
-import type { CcPluginManifest, CcCommand, CcMcpServer, PluginFlavor } from './types.ts'
+import type { CcPluginManifest, CcCommand, CcMcpServer, DisabledComponents, PluginFlavor } from './types.ts'
 
 /** Extra flags the resolver threads in (not authored in plugin.json). */
 export interface ParsePluginManifestOptions {
@@ -22,6 +22,13 @@ export interface ParsePluginManifestOptions {
   readonly flavor?: PluginFlavor
   /** Resolution warnings to carry on the parsed manifest (S2 promotes to report). */
   readonly warnings?: readonly string[]
+  /**
+   * Forced component skips (design 2026-12-20 § Component fixes 4): a
+   * disabled component's declaration is NOT validated — an unsupported-shape
+   * disabled declaration cannot fail a manifest whose enabled components are
+   * valid. The declaration is tolerated as absent and a warning records it.
+   */
+  readonly disabledComponents?: DisabledComponents
 }
 
 /**
@@ -41,13 +48,30 @@ export function parsePluginManifest(
     throw new Error(`plugin ${source}: manifest must be a JSON object`)
   }
   const name = readName(raw['name'], source)
+  const disabledWarnings: string[] = []
+  const disabled = options.disabledComponents
+  const tolerate = <T>(flag: boolean | undefined, field: string, empty: T, parse: () => T): T => {
+    if (flag !== true) return parse()
+    try {
+      return parse()
+    } catch (error) {
+      disabledWarnings.push(`disabled component "${field}" declaration ignored: ${(error as Error).message}`)
+      return empty
+    }
+  }
   const commands = normalizeCommands(raw['commands'], name)
-  const agents = normalizeStringList(raw['agents'], name, 'agents')
+  const agents = tolerate(disabled?.subagents, 'agents', [], () => normalizeStringList(raw['agents'], name, 'agents'))
   const skills = normalizeStringList(raw['skills'], name, 'skills')
   // Cursor default-dir inference (plan §3.2 component conventions): an
   // undeclared `rules` still scans `rules/`, as with the implicit dirs.
-  const rules = normalizeRules(raw['rules'] ?? ((options.flavor ?? 'cc') === 'cursor' ? 'rules' : undefined), name)
-  const { mcpServers, mcpServersPath } = normalizeMcpServers(raw['mcpServers'], name)
+  const rules = tolerate(disabled?.rules, 'rules', [], () => normalizeRules(raw['rules'] ?? ((options.flavor ?? 'cc') === 'cursor' ? 'rules' : undefined), name))
+  const emptyMcp: { mcpServers: Readonly<Record<string, CcMcpServer>>; mcpServersPath?: string; mcpServersPaths?: string[] } = { mcpServers: {} }
+  const { mcpServers, mcpServersPath } = tolerate(
+    disabled?.mcp,
+    'mcpServers',
+    emptyMcp,
+    () => normalizeMcpServers(raw['mcpServers'], name),
+  )
   const settings = isRecord(raw['settings']) ? raw['settings'] : {}
   // Cursor-dialect tolerance warnings (plan §3.4): metadata fields are silently
   // tolerated, but these two degrade silently unless surfaced.
@@ -60,7 +84,7 @@ export function parsePluginManifest(
   return {
     name,
     flavor: options.flavor ?? 'cc',
-    warnings: [...options.warnings ?? [], ...dialectWarnings],
+    warnings: [...options.warnings ?? [], ...disabledWarnings, ...dialectWarnings],
     ...typeof raw['version'] === 'string' ? { version: raw['version'] } : {},
     ...typeof raw['description'] === 'string' ? { description: raw['description'] } : {},
     ...raw['author'] !== undefined ? { author: raw['author'] } : {},

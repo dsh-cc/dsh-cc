@@ -263,3 +263,129 @@ describe('mountSkills wiring', () => {
     }
   })
 })
+
+/**
+ * mountSkills transactionality (design 2026-12-20-web-cc-plugin-layer §
+ * Component fixes 3): per-skill failures are caught and tallied individually,
+ * each skill's disposers are staged locally (a failure after registration
+ * unwinds exactly that skill), and escaping failures roll back every
+ * registration the component already made.
+ */
+describe('mountSkills transactionality (web plugin layer)', () => {
+  /** A live skill-registry double whose disposers genuinely unregister. */
+  function liveSkillsSeam(): { seam: { register: (d: unknown) => () => void }; live: () => string[] } {
+    const liveSet = new Set<string>()
+    return {
+      seam: {
+        register: (d: unknown) => {
+          const name = (d as { name: string }).name
+          liveSet.add(name)
+          return () => { liveSet.delete(name) }
+        },
+      },
+      live: () => [...liveSet].sort(),
+    }
+  }
+
+  it('a malformed second skill is tallied individually; the valid first skill stays mounted', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeSkill(root, 'good-skill', { name: 'good-skill', description: 'fine' })
+      // description must be a string: numeric fails the STRICT skill parse.
+      await writeFileAt(root, 'skills/bad-skill/SKILL.md', '---\nname: bad-skill\ndescription: 42\n---\n\nbody\n')
+      const ctx = makeContext()
+      const { seam, live } = liveSkillsSeam()
+      const { tally, disposers } = await mountSkills({ ctx, pluginRoot: root, manifest: manifest(), skills: seam, subagentsPresent: true })
+      const result = tally.result()
+      expect(result.failed).toBe(1)
+      expect(result.reasons.some(reason => reason.includes('bad-skill'))).toBe(true)
+      expect(live()).toEqual(['good-skill'])
+      expect(disposers).toHaveLength(2) // the surviving skill: registration + activator
+      for (const disposeOne of disposers) disposeOne()
+      expect(live()).toEqual([])
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('an activator failure after successful registration unwinds only that skill', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      // First skill has no paths: its activator is the no-op and never calls ctx.on.
+      await writeSkill(root, 'pathless', { name: 'pathless', description: 'no paths' })
+      await writeSkill(root, 'pathed', { name: 'pathed', description: 'with paths', paths: ['src/**/*.ts'] })
+      const ctx = {
+        on: () => { throw new Error('fs/observed registry exploded') },
+      } as never
+      const { seam, live } = liveSkillsSeam()
+      const { tally, disposers } = await mountSkills({ ctx, pluginRoot: root, manifest: manifest(), skills: seam, subagentsPresent: true })
+      const result = tally.result()
+      expect(result.loaded).toBe(1)
+      expect(result.failed).toBe(1)
+      expect(result.reasons.some(reason => reason.includes('pathed') && reason.includes('fs/observed'))).toBe(true)
+      // The pathless skill's registration survived; the pathed skill left none behind.
+      expect(live()).toEqual(['pathless'])
+      expect(disposers).toHaveLength(2) // registration + (no-op) activator
+      disposers[0]!()
+      expect(live()).toEqual([])
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('an escaping failure rolls back every registration the component already made', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeSkill(root, 'first-skill', { name: 'first-skill', description: 'x' })
+      await writeSkill(root, 'second-skill', { name: 'second-skill', description: 'x', paths: ['src/**/*.ts'] })
+      const liveSet = new Set<string>()
+      // Skill 2 registers fine (second call), then fails at the activator;
+      // its staged unwind's disposer throws too, so the failure escapes the
+      // per-skill catch and the component rolls back EVERY earlier mount.
+      const ctx = {
+        on: () => { throw new Error('fs/observed registry exploded') },
+      } as never
+      const explodingRegister = (d: unknown) => {
+        const name = (d as { name: string }).name
+        liveSet.add(name)
+        return () => {
+          liveSet.delete(name)
+          if (name === 'second-skill') throw new Error('unwind exploded')
+        }
+      }
+      await expect(mountSkills({
+        ctx,
+        pluginRoot: root,
+        manifest: manifest(),
+        skills: { register: explodingRegister },
+        subagentsPresent: true,
+      })).rejects.toThrow('unwind exploded')
+      expect(liveSet.size).toBe(0)
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('disposal after a clean mount fully clears the registry (rescan discipline)', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeSkill(root, 'one-skill', { name: 'one-skill', description: 'x' })
+      await writeSkill(root, 'two-skill', { name: 'two-skill', description: 'x' })
+      const ctx = makeContext()
+      const { seam, live } = liveSkillsSeam()
+      const mount = await mountSkills({ ctx, pluginRoot: root, manifest: manifest(), skills: seam, subagentsPresent: true })
+      expect(live()).toEqual(['one-skill', 'two-skill'])
+      for (const disposeOne of mount.disposers) disposeOne()
+      expect(live()).toEqual([])
+      const remount = await mountSkills({ ctx, pluginRoot: root, manifest: manifest(), skills: seam, subagentsPresent: true })
+      expect(live()).toEqual(['one-skill', 'two-skill'])
+      expect(remount.tally.result().loaded).toBe(2)
+    } finally {
+      await dispose()
+    }
+  })
+
+  function live() {
+    return undefined
+  }
+})

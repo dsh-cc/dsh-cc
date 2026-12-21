@@ -123,6 +123,25 @@ export type PluginFlavor = 'cc' | 'cursor'
 /** The six component kinds a plugin can contribute. */
 export type ComponentKind = 'commands' | 'agents' | 'skills' | 'hooks' | 'mcpServers' | 'settings' | 'rules'
 
+/**
+ * Forced component skips (design 2026-12-20-web-cc-plugin-layer §
+ * disabledComponents): a `true` flag forces the component to a tally-skip
+ * with the explicit disabled reason BEFORE any seam probing, and relaxes
+ * manifest validation for that component's declaration (a malformed disabled
+ * declaration cannot sink an otherwise usable plugin). Absent flags keep
+ * today's behavior exactly (TUI unchanged).
+ */
+export interface DisabledComponents {
+  /** Forced skip for inline `mcpServers` (absent seam = today's skip). */
+  readonly mcp?: boolean
+  /** Forced skip for `hooks`. */
+  readonly hooks?: boolean
+  /** Forced skip for `agents` (also disarms the actor-contract gate). */
+  readonly subagents?: boolean
+  /** Forced skip for `rules`. */
+  readonly rules?: boolean
+}
+
 /** Per-component load outcome counts and reasons for a mount. */
 export interface ComponentResult {
   /** The component kind this result describes. */
