@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 2 — folded from review round 1 (codex NO-GO 4×P0+1×P1+2×P2; critic GO-WITH-CHANGES 4×P1+4×P2 — all folded; grok seat absent this round: bridge balance exhausted, to be retried); round-2 re-review pending
+- **Status**: Rev 3 — folded from review rounds 1-2 (round 2: codex NO-GO 3×P0+residues; critic GO-WITH-CONDITIONS 1×P0+2×P1+3×P2 — all folded; grok seat absent both rounds); round-3 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -145,34 +145,59 @@ The `cc-services` group inside the shared body already mounts
 glue row's config knobs (`agent.shared.cordis.yml:509-510` carries none
 today) gain a **web block** via a new include-time mechanism:
 
-#### 1a. Lane-varying rows live in the lane wrappers, not the shared body
+#### 1a. Lane-varying config rides the web wrapper's include patches; the rows STAY in `cc-services`
 
-**Round-1 ruling (codex P0-3, critic P1-3)**: two rows of the shared
-body's `cc-services` group are lane-configured by nature, and one of
-them carries launch-directory authority. They move OUT of
-`agent.shared.cordis.yml` and into each lane's wrapper:
+**Round-2 ruling (codex P0, reproduced with the pinned Cordis runtime
+and the real `leakedServices()` audit)**: moving the two rows out of the
+`cc-services` group breaks the preset-service isolation audit —
+`cc-shell-glue` and `hooks-claude-code` publish `hookBridgeStatus`,
+`hooks`, `mcp` and `rules` through the group's **isolate realm**, and a
+bare wrapper-level mount publishes them at preset scope, so
+`mountPreset()` rejects the tree and the browser filters the broken
+definition from the selector. The fork also loses the bridge's shared
+access to the isolated `ccModelRoutes`. **Both rows stay in
+`agent.shared.cordis.yml`'s `cc-services` group, exactly as today.**
 
-- `cc-shell-glue` — the TUI wrapper (`agent.cordis.yml`) mounts it bare
-  (today's defaults, TUI unchanged); the web wrapper
-  (`agent.web.cordis.yml`) mounts it with the web knobs:
-  `discoveryScope: user` (user-scope-only discovery — the web trust
-  boundary from #502; the TUI keeps full-cascade discovery by NOT
-  setting the knob) and `reservedCommandNames: [model, file]`.
-  Everything else is ON on both lanes — after the fixes below, the web
-  lane needs no disabled component knobs at all, and the five `false`
-  knobs from #502's bundle row disappear with the row.
-- `hooks-claude-code` — the TUI wrapper keeps today's row including
-  `configPath: hooks.json` (relative → resolved against the session
-  workspace per §2, never the process cwd); the web wrapper mounts the
-  row **without `configPath`** (plugin-declared and settings-driven
-  hooks only), so no server launch-directory file can contribute hook
-  commands on web.
+Lane differences are delivered by the **web wrapper's include patches**
+(the include plugin's `Config.patches?: PatchOptions[]`,
+`vendor/include/src/index.ts:189,459` — verified: `applyPatches`
+supports overriding a nested row's config while retaining the enclosing
+group and its isolate realm):
 
-With `cc-shell-glue` gone from the shared body, the duplicate-ID concern
-inverts: the TUI mounts the row once (wrapper), web once (wrapper), and
-the generator's **static** assertion (not the patch-row duplicate scan,
-which cannot see preset-body rows — round-1 critic) pins that the web
-bundle patch carries no `cc-shell-glue` insert.
+- a patch on `cc-shell-glue`: config → `{ discoveryScope: user,
+  foreignRules: false, reservedCommandNames: [model, file] }`.
+  `discoveryScope: user` is the #502 web trust boundary (the TUI keeps
+  full-cascade discovery by NOT patching); `reservedCommandNames` keeps
+  the browser collision guard; **`foreignRules: false` is the ONE
+  disabled knob that survives** (round-2 codex P0 / critic P0: with it
+  absent, `mountForeignRulesSection` reads `process.cwd()`
+  (`foreign-rules.ts:200`) and renders cline/windsurf/copilot files
+  from the server launch directory into every CC-mode session's prompt —
+  the exact leak this plan's own Non-goals keeps closed). Everything
+  else is ON on both lanes: the four component knobs from #502's bundle
+  row (`pluginMcp`, `pluginRules`, `pluginManager`, `pluginHooks`,
+  `pluginSubagents`) disappear with the row.
+- a patch on `hooks-claude-code`: config → **`configPath` omitted**
+  (plugin-declared and settings-driven hooks only on web, so no server
+  launch-directory file can contribute hook commands). The TUI keeps
+  today's row untouched — including `configPath: hooks.json`, which
+  resolves against the **process cwd at activation on the TUI, today's
+  deliberate semantics, unchanged by this design** (round-2 critic P2:
+  §2 fixes hook *execution*, not the config-file read; no false
+  parenthetical).
+- the patched glue row keeps its `inject: [skills, commands, settings]`
+  list from #502 (deterministic mount ordering over live host providers
+  — round-2 critic P2: dropping it silently changes mount-order
+  semantics; the patch overrides config only).
+
+The TUI wrapper (`agent.cordis.yml`) and the VWA wrapper
+(`agent.vwa.cordis.yml`) carry **no patches** — both lanes' presets
+mount the shared body unchanged (round-2 codex: the Rev-2 fork would
+have silently dropped both rows from VWA; keeping the rows in place
+fixes that too). The generator's **static** assertion (not the
+patch-row duplicate scan, which cannot see preset-body rows — round-1
+critic) pins that the web bundle patch carries no `cc-shell-glue`
+insert.
 
 **Mode boundary, stated honestly (round-1 codex P0-1 / critic P1-1)**:
 the harness registry **eagerly loads every declared preset tree at
@@ -241,6 +266,14 @@ workspace), expense-class on web.
    `process.cwd()` fallbacks (`payloads.ts:45-54,126-131`) resolve the
    same session workspace or omit the field — one decision point in
    `runPoint`, not per payload.
+5. **The worktree seam resolves its policy from the payload workspace**
+   (round-2 codex): the worktree invocation carries a workspace in its
+   payload (`tool-git-worktree/src/hooks.ts:22-35,69-71`); the bridge
+   forwards it as BOTH the hook workdir and the sandbox policy root
+   (`sandboxPolicy.resolve({ session })` where the session is the
+   invoking session; a payload workspace with no session skips with the
+   warn), never the deployment default at `process.cwd()`
+   (`sandbox-policy/src/index.ts:224-249`).
 
 **Tests**: a dispatch double asserting (a) `session/disposed` hook cwd ==
 the disposed session's header cwd (≠ process cwd), (b) the sandbox policy
@@ -346,19 +379,31 @@ are NOT the whole story):
    provenance is excluded. It exposes `get(name)` and a
    `record()`-shaped view for call sites that currently pass a
    `Record<string, string | undefined>`.
-2. That lookup replaces **every** `process.env` read in the MCP path —
-   all six identified sites: the glue's five
-   (`cc-shell/src/index.ts:100,128-137,181-220,235-274`), the loader's
-   own `substituteEnv`/`collectUnresolvedVars`
-   (`cc-plugin-loader/src/mcp.ts:62-66,86-120` — the plugin-inline
+2. That lookup replaces **every** ambient read in the MCP and
+   plugin-discovery path — all eight identified sites (round-2 critic
+   P1-3 + codex): the glue's direct reads (`cc-shell/src/index.ts:265`,
+   `mcpSeam.ts:69`), the loader's `substituteEnv`/`collectUnresolvedVars`
+   (`cc-plugin-loader/src/mcp.ts:102,120` — the plugin-inline
    `mcpServers` path this design itself enables; the lookup is threaded
    through `mountMcp`'s options), the stdio transports'
    `scrubbedParentEnv()` base (`mcp-client/src/transport.ts:22-29,
-   74-77` — filtered base env, not the materialized `process.env`), the
-   default config-path resolution's ambient `CLAUDE_CONFIG_DIR`
-   (`mcp-config/src/paths.ts:47-57`), and Cursor-flavor variable
-   interpolation/validation (`cc-plugin-loader/src/mcp.ts` cursor
-   prep, which interpolates before reaching the seam).
+   74-77` — filtered base env, not the materialized `process.env`),
+   the default config-path resolution's ambient `CLAUDE_CONFIG_DIR`
+   (`mcp-config/src/paths.ts:47-57`), Cursor-flavor variable
+   interpolation/validation (the cursor prep in the same loader file,
+   which interpolates before reaching the seam), the
+   **plugin-discovery home** (`resolveClaudeHome()` at
+   `cc-plugin-loader/src/discovery.ts:142` reads ambient
+   `CLAUDE_CONFIG_DIR` — a launch-`.env` value there redirects which
+   plugins load, hence the whole mounted surface; the lookup threads
+   into `resolveClaudeHome` and the plugin-manager's `claudeHome`
+   resolution), and the **MCP SDK's own default inheritance**
+   (`@modelcontextprotocol/sdk` stdio merges `getDefaultEnvironment()` —
+   which independently reads `process.env` (`TERM`, `USER`, `LOGNAME`
+   on POSIX) — with the supplied env; round-2 codex reproduced the
+   bypass with a real child probe. The transport constructs the final
+   spawn environment explicitly, accounting for the SDK's default merge,
+   so excluded provenance never re-enters through the SDK).
 3. `mcpConfigFiles` explicit lists and plugin-inline `mcpServers`
    (plugin-root declared, workspace-independent) are enabled on web.
 4. The launch-dir `.mcp.json` loop runs against the filtered lookup
@@ -370,11 +415,13 @@ are NOT the whole story):
 `mcpServers` entry** (round-1 critic: via `.mcp.json` the old test stayed
 green while the loader path leaked): a launch `.env` var does NOT reach
 the server's expanded env (HTTP headers/URLs AND the child process's
-observed environment), while a `user-env`-provenance var does; (b) a
+observed environment — including an **SDK-inherited variable such as
+`TERM`**, round-2 codex), while a `user-env`-provenance var does; (b) a
 plugin-declared `mcpServers` entry mounts on web (the fixture from
 #502's probe, now expected loaded, not skipped); (c) `mcpConfigFiles`
 explicit list mounts; (d) an ambient `CLAUDE_CONFIG_DIR` set by the
-launch `.env` does not redirect config-path discovery.
+launch `.env` redirects **neither config-path discovery nor plugin
+discovery** (the discovery-home leg is the round-2 addition).
 
 ### 5. Fix: plugin rules and `/plugin` management
 
@@ -402,11 +449,38 @@ launch `.env` does not redirect config-path discovery.
   subcommands expose their option schema through the same
   `remote.commands` channel the mode's other commands use).
 
+**Launch-directory consumers beyond the glue (round-2 codex P0-3)** —
+three more shared-body surfaces read `process.cwd()` or launch-relative
+paths and must be web-scoped:
+
+- **Saved workflow commands** (`core/tool-workflow/src/index.ts:118`,
+  `commands.ts:208-229,312-336`): discovered from `process.cwd()` at
+  preset activation with project entries outranking user entries — on
+  web, discovery is **user-only** (the launch directory contributes
+  nothing), and the project leg resolves per-session when a session
+  workspace is present.
+- **`/learn`** (`session/command-learn/src/index.ts:151-167`): selects
+  project history and writes project memory via `process.cwd()` — the
+  command binds to the **invoking session's workspace** (the same
+  per-call threading as `/plugin`).
+- **Output styles** (`compat/cc-prompt-extras/src/output-styles.ts:
+  90-95,115-140`): discovery includes a launch-relative project
+  directory — on web, **user-only**.
+
+**`/plugin` installation selection (round-2 codex residue)**: the
+per-call `cwd` threads through the seam's selection paths too — an
+install/record lookup scoped `project` resolves against the invoking
+session's workspace, and **a write with no resolvable workspace is
+REFUSED with a warn, not fallen back to the launch dir**.
+
 **Tests**: (a) a plugin with `rules/` renders its text in an assembled
 web prompt's `cc:plugin-rules` section; (b) a `/plugin` project-scope
 install invoked from a session bound to workspace W writes W's records
 (not `process.cwd()`'s) — two sessions, two workspaces, disjoint
-records; (c) the web command palette lists `/plugin` with descriptors.
+records; (c) the web command palette lists `/plugin` with descriptors;
+(d) a launch-dir saved-workflow file and a launch-dir output style are
+NOT visible to a CC-mode web session, while the user-level entries
+are; (e) `/learn` from a W-bound session reads and writes W's history.
 
 ### 6. Bundle-level cleanup from #502
 
@@ -435,9 +509,14 @@ services, root-mounted MCP connections and their tools) is the
 operator's surface, documented above. The #502 probe
 (`scripts/web-cc-layer-probe.mjs`) is retargeted to boot the preset and
 asserts the same ten groups with the forced skips now **expected
-loaded**, plus the admission-boundary assertions (a standard-admitted
-session's visible skill catalog, command list and tool schema carry no
-CC-plugin surfaces).
+loaded**, plus the admission-boundary assertions, **scoped explicitly**
+(round-2 critic P1: a root-mounted MCP server's tools appear in every
+session's schema by design — the boundary leg runs the fixture WITHOUT
+`mcpServers` declarations and asserts the standard-admitted session's
+visible skill catalog, command list and tool schema carry no CC-plugin
+surfaces; a separate leg WITH an `mcpServers` fixture counts the
+root-mounted names as the documented process-scope residue instead of
+asserting their absence).
 
 ## Failure modes
 
