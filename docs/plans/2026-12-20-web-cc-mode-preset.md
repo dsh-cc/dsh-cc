@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 7 — folded from review rounds 1-6 (round 6: codex NO-GO 2×P0+1×P1, both reproduced on a mock Git runner; critic GO-WITH-CONDITIONS 2×P1+3×P2 — all folded; grok seat absent throughout); round-7 re-review pending
+- **Status**: Rev 8 — RE-SCOPED after round 7 (codex NO-GO 3×P0+7×P1+1×P2; critic GO-WITH-CONDITIONS 1×P1+2×P2): the worktree lifecycle protocol moves to a named follow-up and the web CC preset gates `tool-git-worktree` OFF (it was never one of the five component classes — it rode in on the shared body, and seven rounds established its ownership defects span four independent TUI removal implementations); the in-scope findings are folded. grok seat absent throughout; round-8 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -30,9 +30,10 @@ live inside the mode, matching the TUI's architecture (there,
 
 1. A selectable **CC mode** on the web profile: an
    `@deepseek-ai/dsh-agent-preset` row (`id: cc`, `name: CC mode`,
-   `order: 5`) whose body composes the CC surface. The registry default
-   stays `standard` — the mode is opt-in, exactly as the shipped TUI row
-   makes `cc` opt-in over the TUI default.
+   `order: 5`) whose body composes the CC surface. The web registry
+   default stays `standard` (round-7 codex P2 citation fix: the TUI's
+   registry sets `default: cc` — the mode is the TUI's default there,
+   not opt-in; on web it is opt-in).
 2. The five defect classes fixed at their roots, in this repository where
    the defect lives, so web inherits them as capabilities:
    - **plugin hooks**: session-carrying hook events run in the session
@@ -69,6 +70,27 @@ live inside the mode, matching the TUI's architecture (there,
   as shipped in #502.
 - **VWA mode on web** — follows once CC mode lands; the body wrapper is
   the same pattern.
+- **The worktree tool on web (round-8 re-scope)** — `tool-git-worktree`
+  is gated OFF in the web preset (a wrapper patch, like `foreignRules`:
+  the row gains `disabled: true` semantics through the include patch
+  mechanism). It is NOT one of the five component classes this design
+  fixes; it rode in on the shared body, and rounds 3-7 established
+  that its ownership defects span **four independent removal
+  implementations** (direct tools, Task isolation, the TUI exit driver,
+  and the launcher sweep — `driver-run-local.ts:114,175-204,432-460`,
+  `worktree-exit.ts:244-315` sends an empty session id and
+  force-removes; branch ownership is reset-blind through
+  `git worktree add -B` at `bootstrap.mjs:358-380`,
+  `worktree.ts:93-112`; the ownership record sits in writable Git
+  metadata with no independent trust anchor). Gating it OFF on web is
+  strictly safer than shipping the current process-global ownership on
+  a multi-session server. The ownership protocol accumulated in this
+  document's §2 item 6 (session-keyed ownership, exclusive path
+  reservation, Task session threading, launcher sweep/named-reuse
+  integration, persisted records, restart semantics) is the SEED SPEC
+  for that follow-up, which must land it across all four
+  implementations and re-enable the tool on web. The TUI keeps the
+  tool with today's behavior (its defects are pre-existing there).
 
 ## Design
 
@@ -131,6 +153,10 @@ the shared body carries the patches:
       - id: cc-output-styles
         config:
           projectDiscovery: user-only
+      # Round-8 re-scope: the worktree tool is OFF on web until the
+      # ownership-protocol follow-up lands (see Non-goals).
+      - id: tool-git-worktree
+        disabled: true
 - id: persona
   name: '@deepseek-ai/dsh-persona'
   config:
@@ -323,7 +349,10 @@ workspace), expense-class on web.
    between an unowned worktree and default removal (round-4 codex P0:
    absent hook outputs are interpreted as default removal).
 6. **Worktree ownership is session-keyed with an exclusive path
-   reservation** (round-3 codex P0 + round-4 codex P1):
+   reservation** — [DEFERRED to the follow-up by the round-8 re-scope;
+   the text below is the seed spec for that PR, kept verbatim; on THIS
+   design's web lane the tool is gated OFF and none of it ships here]
+   (round-3 codex P0 + round-4 codex P1):
    `tool-git-worktree` keeps one process-wide `currentSession`
    (`worktree.ts:205-225`) and `ExitWorktree` can release the lock, run
    removal hooks and force-remove the worktree and its branch
@@ -428,9 +457,21 @@ workspace), expense-class on web.
    `dispatch.ts:139`) carries that constructed record, and the bash
    executor's layered `ENV_OVERRIDES + spec.env + dshEnv` merge
    resolves `spec.env` from it (never a raw `process.env` pass-through).
+   **Tombstones for excluded ambient names** (round-7 codex P0,
+   verified on the pinned runtime: `childEnv()` at
+   `subprocess-local/src/spawn.ts:36-53` starts from
+   `scrubbedParentEnv()` and overlays the supplied overrides — a name
+   merely OMITTED from the overrides is retained from the ambient
+   parent; only an explicit `undefined` tombstone removes it): for
+   every ambient name the filtered lookup EXCLUDES, the constructed
+   env carries that key as an explicit `undefined` tombstone (and the
+   `dshEnv` base layer, `runner-launch.ts:300-308`, is likewise derived
+   from the filtered lookup — never raw `process.env`, round-7 critic
+   P2). The harness's own secret-scrubbing policy is retained.
    Test: a launch-`.env`-poisoned variable does NOT reach the hook
-   child's observed environment, while a `user-env`-provenance variable
-   does.
+   child's observed environment (through BOTH the normal and the
+   sandboxed execution paths — round-7 codex), while a
+   `user-env`-provenance variable does.
 
 **Tests** (round-4 critic P1: the moved-workspace case is the fold's
 core scenario and must be pinned): a dispatch double asserting (a)
@@ -491,11 +532,21 @@ surface has no working consumer on either lane.
    `SubagentsSeam` no longer needs `registerProvider`/`startActivation`
    faces in the loader, and the loader's devDependency edge on the
    subagent seam shape shrinks accordingly.
-3. The actor-contract gate stays: the Task tool already applies
-   `applyActorContract` + `actorContractPatterns(ctx)` at dispatch
-   (`tool.ts:388-397`), so plugin agents keep their gated persona.
-   With no provider to arm, `mountActorContractGate`'s settings-section
-   install becomes the sole gate feed — unchanged from today's TUI.
+3. The actor-contract gate stays — **threaded to the gate that
+   actually dispatches** (round-7 codex P1: there are TWO gate feeds —
+   the loader's trusted reader
+   (`cc-plugin-loader/src/actor-contract-gate.ts:124-140`) and Task's
+   own gate (`subagent/task/src/index.ts:293`, its
+   `actor-contract-gate.ts:79-101` uses ordinary settings
+   registration; `tool.ts:388-392` reads THAT one — a conflicting
+   launch-project setting could still influence the web plugin-agent
+   persona through it). The Task gate's reader gains the same
+   trusted-section mode the loader's uses (user/flag/policy layers
+   only — the same `trustedSection` idiom), while the TUI keeps the
+   merged-settings behavior. Test: conflicting user/launch-project
+   patterns against the resulting child persona on web (the
+   launch-project value is ignored) and on TUI (the merged value
+   applies).
 4. The `subagent/provider-added` catalog listener and the
    `isPluginAgentProvider` structural guard in `plugin-agents.ts` are
    updated: the guard's provider-payload path is dead (no providers
@@ -510,6 +561,18 @@ subagent catalog's `system-prompt/change` fires today only from
 With no providers registered, the loader emits `system-prompt/change`
 whenever a `ccPluginAgents` record is added or removed, so mounting or
 unmounting a plugin still invalidates the catalog section.
+**Owner-specific catalog handles** (round-7 codex P1): with the
+provider surface gone, the `getProvider()` duplicate preflight can no
+longer detect two plugins contributing the same scoped id — the
+shared root registry's unconditional `Map.set`/`Map.delete`
+(`agents.ts:235-254,278-289,360-389`) would let either owner's
+disposal erase the survivor (the CC and VWA presets standing-mount
+together can both contribute definitions). Catalog registrations
+carry owner-specific handles: a colliding id from a second owner is
+REFUSED with a named error (not silently overwritten), disposal is
+identity-checked (one owner's disposer never removes another's
+entry), and the test covers both unload orders and a rescan with CC
+and VWA mounted together.
 
 **Why removal rather than repair**: an external provider that wraps a
 local activation cannot satisfy the manager's
@@ -596,11 +659,19 @@ green while the loader path leaked): a launch `.env` var does NOT reach
 the server's expanded env (HTTP headers/URLs AND the child process's
 observed environment — including an **SDK-inherited variable such as
 `TERM`**, round-2 codex), while a `user-env`-provenance var does; (b) a
-plugin-declared `mcpServers` entry mounts on web (the fixture from
-#502's probe, now expected loaded, not skipped); (c) `mcpConfigFiles`
-explicit list mounts; (d) an ambient `CLAUDE_CONFIG_DIR` set by the
+plugin-declared `mcpServers` entry mounts on web **with a FUNCTIONING
+fixture** (round-7 codex P1: the #502 probe's `process.exit(0)`
+command exits before any tool call — the loaded tally increments even
+on a no-op or failed activation, `mcp.ts:63-67` +
+`mcpSeam.ts:71-105`; the fixture serves a callable sentinel tool and
+the probe asserts the tool is VISIBLE and EXECUTED under the admitted
+preset, exercising plugin-inline and file-backed servers
+independently); (c) `mcpConfigFiles` explicit list mounts with the
+same function check; (d) an ambient `CLAUDE_CONFIG_DIR` set by the
 launch `.env` redirects **neither config-path discovery nor plugin
-discovery** (the discovery-home leg is the round-2 addition).
+discovery** (the discovery-home leg is the round-2 addition); (e) the
+hooks sentinel uses an OBSERVABLE command (a file append, not `true`)
+and the rules marker is a valid `.mdc` file (`rules.ts:94-115`).
 
 ### 5. Fix: plugin rules and `/plugin` management
 
@@ -625,11 +696,18 @@ discovery** (the discovery-home leg is the round-2 addition).
   missing-cwd-to-`process.cwd()` default
   (`compat/cc-plugin-manager/src/index.ts:105-113`) is REMOVED — a
   missing workspace is never reconstructed by the manager (round-5
-  codex). The `/plugin` command's input descriptors:
-  the command surface gains the descriptor metadata the web command
-  palette renders (`CcPluginCommandInfo` already carries it; the manager
-  subcommands expose their option schema through the same
-  `remote.commands` channel the mode's other commands use).
+  codex). The `/plugin` command's input descriptors (round-7 codex P2
+  sharpened): the browser command palette claims a NON-BARE command
+  only when it carries an input descriptor
+  (`client/ui-commands/src/client/service.ts:359-363`); the harness
+  command surface exposes a free-form `hint` and optional attachment
+  capability, NOT a structured options schema
+  (`interaction/commands/src/types.ts:19-30`). The fix therefore
+  ships CONCRETE descriptor text per `/plugin` subcommand (name,
+  argument-hint naming the expected arguments — the channel the
+  palette actually renders), and the test exercises a real browser
+  claim and a `/plugin install <id>` dispatch end to end, not a
+  schema-shaped promise.
 
 **Launch-directory consumers beyond the glue (round-2 codex P0-3)** —
 three more shared-body surfaces read `process.cwd()` or launch-relative
@@ -737,7 +815,24 @@ codex P1 + critic P2):
   re-deriving content identity from the marketplace source;
 - **cross-process publish**: the destination publish is atomic
   (temp-dir + rename), so two manager processes racing to publish the
-  same (id, version) converge on one entry.
+  same (id, version) converge on one entry. **Cross-process state
+  transaction** (round-7 codex P1: the mutation queue is per-instance,
+  `index.ts:118-126`; `install.ts:199-215` builds the new record array
+  from an earlier snapshot and `state-store.ts:35-41` atomically
+  replaces one JSON file — two processes can read, append different
+  workspace records, and overwrite each other): installation state
+  mutations take a cross-process lock file (the same temp+rename
+  discipline on the lock), and removal/repair preflights re-check
+  references INSIDE the lock;
+- **boot-time integrity** (round-7 codex P1): the integrity check is
+  not confined to `update` — rescan-time discovery validates each
+  mounted record's cache digest and reports a mismatch loudly (a
+  corrupted entry never silently executes at boot);
+- **symlink materialization** (round-7 codex P1): the cache copy
+  dereferences symlinks (or REFUSES unsupported links —
+  `install.ts:139-143` currently copies recursively without a
+  dereference flag, so a retained link can observe later source
+  changes); the digest is computed over the materialized bytes.
 Tests: a same-ID/same-version project install against a mounted user
 installation does not change the user plugin's files or behavior
 (byte-compare plus a post-install rescan executing the ORIGINAL
@@ -809,10 +904,13 @@ asserting their absence).
 1. **Generator**: committed artifact byte-equality (existing suite);
    entry count updated (the bundle row is replaced by the preset row);
    a **static assertion** that the web bundle patch carries no
-   `cc-shell-glue` insert (round-1 critic: the patch-row duplicate scan
-   cannot see preset-body rows). `packages/preset/cc/package.json`
-   `files:` gains `agent.web.cordis.yml` — without it a registry install
-   of `@dsh-cc/preset-cc` cannot ship the web body and the include path
+   `cc-shell-glue` insert (round-1 critic + round-7 codex P2: the
+   patch-row duplicate scan can never see preset-body rows —
+   `generate-web-patch.mjs:204-220` scans patch rows only — so the
+   guard is the static assertion, stated as such everywhere).
+   `packages/preset/cc/package.json` `files:` gains
+   `agent.web.cordis.yml` — without it a registry install of
+   `@dsh-cc/preset-cc` cannot ship the web body and the include path
    fails (round-1 critic P2).
 2. **Focused suites**: settings / plugin-loader / skill-loader /
    cc-shell / cc-web / hooks-claude-code / subagent-task / mcp-config /
