@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 4 — folded from review rounds 1-3 (round 3: codex NO-GO 3×P0; critic NO-GO 1×P0+2×P1+1×P2 — the round-3 P0s were this document's own §1↔§1a contradiction plus two newly-found defects; all folded; grok seat restored after re-login); round-4 re-review pending
+- **Status**: Rev 5 — folded from review rounds 1-4 (round 4: codex NO-GO 4×P0+3×P1, wrapper mechanism runtime-verified; critic GO-WITH-CONDITIONS 2×P1+1×P1+1×P2 — all folded; grok seat absent r1-r4: bridge balance exhausted); round-5 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -56,11 +56,15 @@ live inside the mode, matching the TUI's architecture (there,
   process-scoped (one connection pool per server); per-workspace servers
   need connection isolation upstream. The launch-directory `.mcp.json`
   stays the server operator's surface, now with provenance-filtered env.
-- **Foreign rules (cline/windsurf/copilot files) on web** — the prompt
-  section API has no per-session context (the section callback is
-  context-free); enabling launch-cwd rules on a multi-workspace server is
-  the exact leak #502 closed. Requires an upstream per-session section
-  hook; documented as the boundary.
+- **Foreign rules (cline/windsurf/copilot files) on web** — stays OFF
+  for scope, not feasibility (round-4 critic P1 factual correction: the
+  pinned harness DOES pass `AssembleContext.session` to section `text`
+  callbacks — `core/system-prompt/src/index.ts:53-63,787` — so a
+  per-session foreign-rules section IS implementable). The scope cut
+  holds on trust grounds: launch-cwd rules on a multi-workspace server
+  remain the leak #502 closed, and per-session resolution of
+  cline/windsurf files from each session's workspace is follow-up work
+  (the same per-session mechanism §2.6 uses for the worktree section).
 - **Project-scoped or per-workspace plugin discovery** — user scope only,
   as shipped in #502.
 - **VWA mode on web** — follows once CC mode lands; the body wrapper is
@@ -119,6 +123,14 @@ the shared body carries the patches:
           discoveryScope: user
           foreignRules: false
           reservedCommandNames: [model, file]
+      # Round-4 codex P0: the two launch-dir consumers' web scopes ride
+      # THIS wrapper too — without them the rows keep launch-dir discovery.
+      - id: tool-workflow-cc
+        config:
+          projectDiscovery: user-only
+      - id: cc-output-styles
+        config:
+          projectDiscovery: user-only
 - id: persona
   name: '@deepseek-ai/dsh-persona'
   config:
@@ -196,18 +208,21 @@ group and its isolate realm):
   else is ON on both lanes: the four component knobs from #502's bundle
   row (`pluginMcp`, `pluginRules`, `pluginManager`, `pluginHooks`,
   `pluginSubagents`) disappear with the row.
-- a patch on `hooks-claude-code`: config → **`configPath` omitted**
-  (plugin-declared and settings-driven hooks only on web, so no server
-  launch-directory file can contribute hook commands). The TUI keeps
+- a patch on `hooks-claude-code`: `config: {}` (round-4 critic P2 —
+  the explicit empty object, not a merely-omitted key, which would
+  retain `configPath`). Web hook sources are plugin declarations and
+  settings only — see §2 item 7 for the bridge's own remaining ambient
+  sources (round-4 codex P1). The TUI keeps
   today's row untouched — including `configPath: hooks.json`, which
   resolves against the **process cwd at activation on the TUI, today's
   deliberate semantics, unchanged by this design** (round-2 critic P2:
   §2 fixes hook *execution*, not the config-file read; no false
   parenthetical).
-- the patched glue row keeps its `inject: [skills, commands, settings]`
-  list from #502 (deterministic mount ordering over live host providers
-  — round-2 critic P2: dropping it silently changes mount-order
-  semantics; the patch overrides config only).
+- the patched glue row's `inject` list is §1's six-item list (round-4
+  critic P1: this section's older three-item residue is deleted — §1 is
+  the only shape; the probe asserts the glue entry is **not PENDING**
+  after the web tree settles, pinning that every named inject seam is
+  actually provided).
 
 The TUI wrapper (`agent.cordis.yml`) and the VWA wrapper
 (`agent.vwa.cordis.yml`) carry **no patches** — both lanes' presets
@@ -297,27 +312,79 @@ workspace), expense-class on web.
    policy from session state, not a payload root,
    `sandbox-policy/src/index.ts:118-123,224-249`); the payload
    workspace is the hook workdir only after the **ownership check**
-   below passes, never the deployment default at `process.cwd()`.
-6. **Worktree ownership is session-keyed** (round-3 codex P0 — a NEW
-   defect, both lanes): `tool-git-worktree` keeps one process-wide
-   `currentSession` (`worktree.ts:205-225`) and `ExitWorktree` can
-   release the lock, run removal hooks and force-remove the worktree
-   and its branch (`src/index.ts:99-107,363-376,407-438`), so on web a
-   session B can operate on session A's recorded worktree. The fix:
-   ownership keyed by the **live Session** (entering records the
-   session identity; prompt injection reads only the entering session's
-   record), and **ownership is verified before every exit, hook and Git
-   operation** (the Git executor threads the session-bound policy,
-   `src/exec.ts:79-88`). Tests: interleaved sessions — B's enter/exit
-   on A's worktree is refused with an explicit error, and a prohibited
-   cross-session removal never reaches the branch delete.
+   below passes, never the deployment default at `process.cwd()`. The
+   skip-on-miss path is ordered AFTER item 6's ownership gate: a
+   session-less invocation is refused by the tool before any hook
+   dispatch, so a skipped bridge hook is never the only thing standing
+   between an unowned worktree and default removal (round-4 codex P0:
+   absent hook outputs are interpreted as default removal).
+6. **Worktree ownership is session-keyed with an exclusive path
+   reservation** (round-3 codex P0 + round-4 codex P1):
+   `tool-git-worktree` keeps one process-wide `currentSession`
+   (`worktree.ts:205-225`) and `ExitWorktree` can release the lock, run
+   removal hooks and force-remove the worktree and its branch
+   (`src/index.ts:99-107,363-376,407-438`), so on web a session B can
+   operate on session A's recorded worktree. The fix:
+   - ownership keyed by the **live Session** PLUS an **exclusive
+     canonical-path reservation**: the reservation is acquired
+     transactionally at the start of every entry path (the three
+     adoption paths at `src/index.ts:188-192,254-258,303-308` — two
+     sessions racing before either records ownership cannot both win),
+     with rollback on failed moves and release on disposal and resume;
+   - prompt injection reads only the entering session's record, through
+     the per-session section mechanism (`AssembleContext.session`,
+     `core/system-prompt/src/index.ts:53-63,787` — converting
+     `registerWorktreeCwdContext`'s context-free closure to a
+     `(context) => context.session ? lookup(...) : ''` callback);
+   - **ownership is verified before every exit, hook and Git
+     operation** (the Git executor threads the session-bound policy,
+     `src/exec.ts:79-88`, and stops pinning the header cwd — `exec.ts:
+     31-35` — following the live projection instead);
+   - **Task isolation carries its owning Session** (round-4 codex P0:
+     both Task callers supply EMPTY session ids
+     (`subagent/task/src/worktree-isolation.ts:210-217,261-266`), and
+     absent hook outputs are interpreted as DEFAULT REMOVAL
+     (`hooks.ts:99-108` then `worktree-isolation.ts:267-283`
+     force-removes and deletes the branch). Task creation and
+     settlement thread the actual parent Session — available before
+     creation at `worktree-isolation.ts:375-377` — so the hook path
+     distinguishes "authorization unavailable" (preserve the tree,
+     warn) from "no hooks" (today's default removal), and a plugin's
+     veto/replacement hook survives);
+   - tests: interleaved sessions (B's enter/exit on A's worktree
+     refused with an explicit error; a prohibited cross-session removal
+     never reaches the branch delete); racing adoption (the loser
+     refuses); Task isolation with a veto hook preserves the tree, and
+     with a replacement hook runs the replaced script.
 
-**Tests**: a dispatch double asserting (a) `session/disposed` hook cwd ==
-the disposed session's header cwd (≠ process cwd), (b) the sandbox policy
-resolved with the session (allow W2 write, deny W1 write), (c) TUI
-unchanged: an agent-carrying dispatch resolves the same workdir as
-today, (d) the worktree seam's payload workspace is forwarded as the
-hook workdir.
+7. **The bridge's own ambient sources** (round-4 codex P1): with
+   `config: {}` the bridge defaults `configPath` to
+   `$DSH_HOME/hooks.json` (`hooks-claude-code/src/index.ts:143-149,
+   168-173`) — on web this is the **server operator's DSH home**, an
+   authorized source (the operator controls it like the launch-dir
+   `.mcp.json`), so it stays, documented here; the bridge's behavioral
+   env reads (`turn-safety.ts:28-30`, `continuation.ts:44`,
+   `error-streak.ts:27-29` — stop/continuation/error limits) resolve
+   through the SAME provenance-filtered lookup as §4, with
+   poisoned-environment regression tests.
+
+**Tests** (round-4 critic P1: the moved-workspace case is the fold's
+core scenario and must be pinned): a dispatch double asserting (a)
+`session/disposed` hook cwd == **the session's live projection value**
+(== header cwd only when no move occurred; ≠ process cwd), (b) the
+sandbox policy resolved with the session (allow W2 write, deny W1
+write), (b2) **a session that performed a `workspace-root/change`
+after start**: hook cwd AND sandbox root follow the MOVED workspace —
+an implementation that kept header-cwd-first fails this test, (c) TUI
+unchanged for never-moved sessions: an agent-carrying dispatch
+resolves the same workdir as today, (d) the worktree seam: payload
+workspace as hook workdir after the ownership check, with the effective
+policy verified to authorize the operation (round-4 codex P1:
+ownership alone does not grant write to a distinct root — temporary
+grants or refusal), a hook during cleanup preserved when authorization
+cannot be established (`workingDirectory.get()` coalescing an absent
+projection to the deployment dir must not read as an assigned
+workspace).
 
 ### 3. Fix: plugin subagents — one harness-owned child lifecycle
 
@@ -508,7 +575,16 @@ paths and must be web-scoped:
   activation) or `'per-session'` (project entries resolve and register
   lazily through the session workspace at first invocation, disposed
   with the session); the TUI keeps today's activation-time behavior
-  (the default).
+  (the default). **The knob governs EXECUTION, not just listing**
+  (round-4 codex P0: `commands.ts:261-274` dispatches by name and
+  `launch.ts:70-96,153-154` re-resolves that name project-first — a
+  user-level command could advertise one script and execute a
+  different same-name project script): under `user-only`, named
+  execution resolves through the SAME user-only set, and the selected
+  entry carries its source identity through dispatch so a later
+  same-name project entry cannot shadow it. Tests: same-name user,
+  launch-directory and session-project scripts with distinguishable
+  execution results — the user entry wins on web in all three.
 - **`/learn`** (`session/command-learn/src/index.ts:151-167`): selects
   project history and writes project memory via `process.cwd()` — the
   command binds to the **invoking session's workspace** (the same
@@ -520,11 +596,22 @@ paths and must be web-scoped:
   patch (round-3 critic P1: name the knob and the patch, not just the
   policy).
 
-**`/plugin` installation selection (round-2 codex residue)**: the
-per-call `cwd` threads through the seam's selection paths too — an
-install/record lookup scoped `project` resolves against the invoking
-session's workspace, and **a write with no resolvable workspace is
-REFUSED with a warn, not fallen back to the launch dir**.
+**`/plugin` unified workspace authority (round-2/4 codex)**: the
+per-call `cwd` threads through the seam's selection paths too, with
+**one derivation everywhere** (round-4 codex P0: the earlier
+invocation-handler text still extracted the header cwd and fell back
+to the launch dir, contradicting the refuse rule): live projection
+first (the header cwd is only its initial value), and **a write with
+no resolvable workspace is REFUSED with a warn — no launch-dir
+fallback anywhere**. Record selection (update/uninstall currently
+pick the first matching scope, `update.ts:41`, `uninstall.ts:52`)
+selects by canonical plugin ID + scope + **workspace** (the record's
+`projectPath`, `install.ts:210-212`), preserving the shared mutation
+queue; relative marketplace sources resolve against the invoking
+workspace, not the process dir (`marketplace.ts:94-96,239`). Tests:
+same-ID operations across two workspaces (disjoint), a mid-session
+workspace move (the moved workspace's records are selected), and a
+missing workspace (refused).
 
 **Tests**: (a) a plugin with `rules/` renders its text in an assembled
 web prompt's `cc:plugin-rules` section; (b) a `/plugin` project-scope
