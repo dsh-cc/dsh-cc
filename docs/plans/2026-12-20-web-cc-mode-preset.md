@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 3 — folded from review rounds 1-2 (round 2: codex NO-GO 3×P0+residues; critic GO-WITH-CONDITIONS 1×P0+2×P1+3×P2 — all folded; grok seat absent both rounds); round-3 re-review pending
+- **Status**: Rev 4 — folded from review rounds 1-3 (round 3: codex NO-GO 3×P0; critic NO-GO 1×P0+2×P1+1×P2 — the round-3 P0s were this document's own §1↔§1a contradiction plus two newly-found defects; all folded; grok seat restored after re-login); round-4 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -98,14 +98,27 @@ already mounts it with `default: standard`
 duplicate id. The web default stays `standard`.
 
 **Body** — new file `packages/preset/cc/agent.web.cordis.yml`, the web
-wrapper (the same thin-wrapper pattern as `agent.cordis.yml`; the two
-lane-varying rows from §1a are mounted here, with the web knobs):
+wrapper. THE ONLY SHAPE (round-3 codex/critic: the round-2 fork and the
+round-3 stale example both superseded): the two lane-varying rows stay
+in the shared body's `cc-services` group; the web wrapper's include of
+the shared body carries the patches:
 
 ```yaml
 - id: cc-shared
   name: '@deepseek-ai/cordis-plugin-include'
   config:
     path: ./agent.shared.cordis.yml
+    patches:
+      # Round-3 critic P2: `config: {}` is an EXPLICIT empty config — a
+      # patch that merely omits the key would retain configPath.
+      - id: hooks-claude-code
+        config: {}
+      - id: cc-shell-glue
+        inject: [skills, commands, settings, hooks, systemPrompt, subagents]
+        config:
+          discoveryScope: user
+          foreignRules: false
+          reservedCommandNames: [model, file]
 - id: persona
   name: '@deepseek-ai/dsh-persona'
   config:
@@ -114,22 +127,26 @@ lane-varying rows from §1a are mounted here, with the web knobs):
       directory is {{cwd}}.
 - id: command-preset
   name: '@dsh-cc/command-preset'
-- id: cc-shell-glue
-  name: '@dsh-cc/bundle-shell'
-  config:
-    discoveryScope: user
-    reservedCommandNames: [model, file]
-- id: hooks-claude-code
-  name: '@dsh-cc/hooks-claude-code'
-  # No configPath on web: hook sources are plugin declarations and
-  # settings, never a server launch-directory file (§1a).
 ```
 
-The TUI wrapper (`agent.cordis.yml`) gains its own `cc-shell-glue` row
-(bare — today's defaults) and the `hooks-claude-code` row **moves there
-from the shared body**, keeping its `configPath: hooks.json` (resolved
-against the session workspace per §2). The shared body's `cc-services`
-group loses exactly these two children.
+Notes on the patches (both verified against the pinned include runtime,
+`vendor/include/src/patch.ts:120-170`, and the isolation audit at
+`agent-preset-registry/src/mount.ts:209-213`): a non-insert patch
+overrides only the named keys on the nested row — the enclosing
+`cc-services` group, its isolate realm and its child order are
+retained; `inject` is supplied by the patch (the shared body's bare row
+carries none; #502's bundle row carried `[skills, commands, settings]`
+for deterministic ordering — in the preset tree the glue additionally
+needs `hooks`, `systemPrompt` and `subagents` readiness, because the
+loader probes seams at mount time (`cc-plugin-loader/src/index.ts:
+264-270`) and provider removal does NOT remove the loader's dependency
+on the `subagents` seam for `getProvider` duplicate preflight and the
+Task catalog); `config: {}` on the hooks row deletes `configPath`
+(web hook sources are plugin declarations and settings only).
+
+The TUI wrapper (`agent.cordis.yml`) and the VWA wrapper
+(`agent.vwa.cordis.yml`) are **unchanged** — no patches, the shared body
+mounts as today on both lanes.
 
 The shared body (`agent.shared.cordis.yml`, 1049 lines) is mounted
 **as-is**: its rows are lane-agnostic harness plugins (tools, planning,
@@ -148,7 +165,8 @@ today) gain a **web block** via a new include-time mechanism:
 #### 1a. Lane-varying config rides the web wrapper's include patches; the rows STAY in `cc-services`
 
 **Round-2 ruling (codex P0, reproduced with the pinned Cordis runtime
-and the real `leakedServices()` audit)**: moving the two rows out of the
+and the real `leakedServices()` audit; round-3 codex re-verified the
+patch mechanism in both patch orders)**: moving the two rows out of the
 `cc-services` group breaks the preset-service isolation audit —
 `cc-shell-glue` and `hooks-claude-code` publish `hookBridgeStatus`,
 `hooks`, `mcp` and `rules` through the group's **isolate realm**, and a
@@ -156,7 +174,8 @@ bare wrapper-level mount publishes them at preset scope, so
 `mountPreset()` rejects the tree and the browser filters the broken
 definition from the selector. The fork also loses the bridge's shared
 access to the isolated `ccModelRoutes`. **Both rows stay in
-`agent.shared.cordis.yml`'s `cc-services` group, exactly as today.**
+`agent.shared.cordis.yml`'s `cc-services` group, exactly as today; the
+operative YAML is §1's wrapper above — the only shape.**
 
 Lane differences are delivered by the **web wrapper's include patches**
 (the include plugin's `Config.patches?: PatchOptions[]`,
@@ -234,11 +253,13 @@ workspace), expense-class on web.
 `hook-protocol` runner):
 
 1. `runPoint`'s opts gain `session?: Session`; the workdir derivation
-   becomes `opts.agent?.session.header.cwd ?? opts.session?.header.cwd`,
-   and `CLAUDE_PROJECT_DIR` (`config.projectDir ?? workdir`) follows it.
-   The **live** workspace (the working-directory service,
-   `working-directory/src/index.ts:129-175`) is consulted after the
-   header cwd, so a mid-session workspace move is honored.
+   is **live-projection-first** (round-3 codex P0: the header cwd is
+   only the projection's INITIAL value, and a populated header can mask
+   a later `workspace-root/change` move —
+   `working-directory/src/index.ts:129-132,157-175`): the live
+   working-directory projection resolves first; the header cwd is the
+   fallback only when no live projection exists; `CLAUDE_PROJECT_DIR`
+   (`config.projectDir ?? workdir`) follows it.
 2. **The session is carried through the whole executor path, not just
    the cwd** (round-1 codex P0-2): `dispatchHook` forwards the session
    to the protocol runner, and the runner's executor resolution calls
@@ -266,14 +287,30 @@ workspace), expense-class on web.
    `process.cwd()` fallbacks (`payloads.ts:45-54,126-131`) resolve the
    same session workspace or omit the field — one decision point in
    `runPoint`, not per payload.
-5. **The worktree seam resolves its policy from the payload workspace**
-   (round-2 codex): the worktree invocation carries a workspace in its
-   payload (`tool-git-worktree/src/hooks.ts:22-35,69-71`); the bridge
-   forwards it as BOTH the hook workdir and the sandbox policy root
-   (`sandboxPolicy.resolve({ session })` where the session is the
-   invoking session; a payload workspace with no session skips with the
-   warn), never the deployment default at `process.cwd()`
-   (`sandbox-policy/src/index.ts:224-249`).
+5. **The worktree seam** (round-2/3 codex): the worktree invocation
+   carries a workspace and a **string session ID** in its payload
+   (`tool-git-worktree/src/hooks.ts:22-35,69-71`; task isolation even
+   supplies an empty ID, `subagent/task/src/worktree-isolation.ts:
+   210-212,261-263`). The bridge resolves the **live Session by ID**
+   (a miss or an empty ID skips the hook with the warn — the payload
+   workspace never rides `sandboxPolicy.resolve`, whose API derives
+   policy from session state, not a payload root,
+   `sandbox-policy/src/index.ts:118-123,224-249`); the payload
+   workspace is the hook workdir only after the **ownership check**
+   below passes, never the deployment default at `process.cwd()`.
+6. **Worktree ownership is session-keyed** (round-3 codex P0 — a NEW
+   defect, both lanes): `tool-git-worktree` keeps one process-wide
+   `currentSession` (`worktree.ts:205-225`) and `ExitWorktree` can
+   release the lock, run removal hooks and force-remove the worktree
+   and its branch (`src/index.ts:99-107,363-376,407-438`), so on web a
+   session B can operate on session A's recorded worktree. The fix:
+   ownership keyed by the **live Session** (entering records the
+   session identity; prompt injection reads only the entering session's
+   record), and **ownership is verified before every exit, hook and Git
+   operation** (the Git executor threads the session-bound policy,
+   `src/exec.ts:79-88`). Tests: interleaved sessions — B's enter/exit
+   on A's worktree is refused with an explicit error, and a prohibited
+   cross-session removal never reaches the branch delete.
 
 **Tests**: a dispatch double asserting (a) `session/disposed` hook cwd ==
 the disposed session's header cwd (≠ process cwd), (b) the sandbox policy
@@ -399,11 +436,19 @@ are NOT the whole story):
    into `resolveClaudeHome` and the plugin-manager's `claudeHome`
    resolution), and the **MCP SDK's own default inheritance**
    (`@modelcontextprotocol/sdk` stdio merges `getDefaultEnvironment()` —
-   which independently reads `process.env` (`TERM`, `USER`, `LOGNAME`
-   on POSIX) — with the supplied env; round-2 codex reproduced the
-   bypass with a real child probe. The transport constructs the final
-   spawn environment explicitly, accounting for the SDK's default merge,
-   so excluded provenance never re-enters through the SDK).
+   which independently reads `process.env` (`HOME`, `LOGNAME`, `PATH`,
+   `SHELL`, `TERM`, `USER` on POSIX; the SDK owns the spawn, so only an
+   explicit key override can exclude — round-2 codex reproduced the
+   bypass with a real child probe; round-3 critic P1: an undefined miss
+   leaves the merge to the SDK and the poisoned value re-enters). The
+   transport enumerates the SDK's default-inherited names per platform
+   and supplies **each explicitly from the filtered lookup**; a lookup
+   miss supplies the empty string with a debug log (a poisoned ambient
+   value never re-enters); `PATH`-class names are asserted present in
+   the allowed layers before any spawn (a hard failure otherwise —
+   never an empty `PATH`); the poisoning test asserts the
+   **child-observed value of every default-inherited name** equals the
+   filtered expectation).
 3. `mcpConfigFiles` explicit lists and plugin-inline `mcpServers`
    (plugin-root declared, workspace-independent) are enabled on web.
 4. The launch-dir `.mcp.json` loop runs against the filtered lookup
@@ -455,17 +500,25 @@ paths and must be web-scoped:
 
 - **Saved workflow commands** (`core/tool-workflow/src/index.ts:118`,
   `commands.ts:208-229,312-336`): discovered from `process.cwd()` at
-  preset activation with project entries outranking user entries — on
-  web, discovery is **user-only** (the launch directory contributes
-  nothing), and the project leg resolves per-session when a session
-  workspace is present.
+  preset activation — which is session-less (the registry awaits
+  `activate()` at registration), so the project leg needs a real
+  channel, not a "when a session is present" hope (round-3 critic P1):
+  the row's config gains a `projectDiscovery` knob — `'user-only'`
+  (the web patch's value: the launch directory contributes nothing at
+  activation) or `'per-session'` (project entries resolve and register
+  lazily through the session workspace at first invocation, disposed
+  with the session); the TUI keeps today's activation-time behavior
+  (the default).
 - **`/learn`** (`session/command-learn/src/index.ts:151-167`): selects
   project history and writes project memory via `process.cwd()` — the
   command binds to the **invoking session's workspace** (the same
   per-call threading as `/plugin`).
 - **Output styles** (`compat/cc-prompt-extras/src/output-styles.ts:
   90-95,115-140`): discovery includes a launch-relative project
-  directory — on web, **user-only**.
+  directory — on web, **user-only**, carried by the same
+  `projectDiscovery`-style knob on the row's config via the include
+  patch (round-3 critic P1: name the knob and the patch, not just the
+  policy).
 
 **`/plugin` installation selection (round-2 codex residue)**: the
 per-call `cwd` threads through the seam's selection paths too — an
