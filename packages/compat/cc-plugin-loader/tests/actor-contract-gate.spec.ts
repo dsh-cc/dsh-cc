@@ -11,6 +11,10 @@
  */
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { SettingsCascadeProvider } from '@dsh-cc/settings/cascade'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   ACTOR_CONTRACT_NAMESPACE,
   DEFAULT_ACTOR_CONTRACT_MODELS,
@@ -20,7 +24,7 @@ import {
 } from '../src/actor-contract-gate.ts'
 import { mountAgents } from '../src/agents.ts'
 import { mountCcPlugin } from '../src/index.ts'
-import { tempPluginRoot, writeFileAt } from './helpers.ts'
+import { tempPluginRoot, writeFileAt, makeContext } from './helpers.ts'
 import type { ActorContractGate } from '../src/actor-contract-gate.ts'
 
 /** A marked definition body; the sentinel identifies the gated block content. */
@@ -216,6 +220,102 @@ describe('mountCcPlugin wiring', () => {
       await seam.providers[0]!.start({})
       expect(promptOf(seam.specs, 1)).toContain('NO-USER-IDENTITY-SENTINEL')
       mount.dispose()
+    } finally {
+      await dispose()
+    }
+  })
+})
+
+/**
+ * Trusted-reader branch of the gate (design 2026-12-20-web-cc-plugin-layer §
+ * Trust boundary 4 and verification plan item 4): with `discoveryScope: 'user'`
+ * the gate reads `trustedSection('actor-contract')` (or the fixed trusted
+ * defaults) and installs NO settings section; the regular merged reader stays
+ * for scope-free (TUI) mounts.
+ */
+describe('mountActorContractGate discoveryScope (web plugin layer)', () => {
+  async function bootCascadeWithLayers(docs: { user?: unknown; project?: unknown }): Promise<{ ctx: Context; provider: SettingsCascadeProvider; dispose(): Promise<void> }> {
+    const dir = await mkdtemp(join(tmpdir(), 'actor-gate-cascade-'))
+    const write = async (name: string, doc: unknown): Promise<string> => {
+      const path = join(dir, name)
+      await mkdir(join(path, '..'), { recursive: true })
+      await writeFile(path, JSON.stringify(doc ?? {}))
+      return path
+    }
+    const missing = (name: string) => join(dir, `missing-${name}.json`)
+    const ctx = makeContext()
+    const fiber = ctx.plugin(SettingsCascadeProvider, {
+      projectDir: dir,
+      dshHome: dir,
+      userSettingsPath: docs.user === undefined ? missing('user') : await write('user.json', docs.user),
+      projectSettingsPath: docs.project === undefined ? missing('project') : await write('project.json', docs.project),
+      localSettingsPath: missing('local'),
+      flagSettingsPath: missing('flag'),
+      flagSettingsInline: null,
+      policy: { remoteSettings: {}, systemPath: missing('policy-system'), userPath: missing('policy-user') },
+      watch: { stabilityThresholdMs: 10000, pollIntervalMs: 10000 },
+    })
+    await fiber
+    return {
+      ctx,
+      provider: ctx.get('settings') as SettingsCascadeProvider,
+      dispose: async () => {
+        await fiber.dispose()
+        await rm(dir, { recursive: true, force: true })
+      },
+    }
+  }
+
+  it("scope 'user': conflicting launch-project patterns lose to the trusted user value; no section is installed", async () => {
+    const { ctx, provider, dispose } = await bootCascadeWithLayers({
+      user: { 'actor-contract': { models: ['user-model-*'] } },
+      project: { 'actor-contract': { models: ['project-poison-*'] } },
+    })
+    try {
+      const gate = mountActorContractGate(ctx, { discoveryScope: 'user' })
+      await new Promise(resolvePromise => setTimeout(resolvePromise, 10))
+      expect(gate.patterns()).toEqual(['user-model-*'])
+      // The web lane promise: no actor-contract namespace appears at all.
+      expect(provider.describe().some(entry => entry.ns === ACTOR_CONTRACT_NAMESPACE)).toBe(false)
+    } finally {
+      await dispose()
+    }
+  })
+
+  it("scope 'user' falls back to the fixed trusted defaults when no trusted layer carries the key", async () => {
+    const { ctx, provider, dispose } = await bootCascadeWithLayers({
+      user: {},
+      project: { 'actor-contract': { models: ['project-poison-*'] } },
+    })
+    try {
+      const gate = mountActorContractGate(ctx, { discoveryScope: 'user' })
+      await new Promise(resolvePromise => setTimeout(resolvePromise, 10))
+      expect(gate.patterns()).toEqual(DEFAULT_ACTOR_CONTRACT_MODELS)
+      expect(provider.describe().some(entry => entry.ns === ACTOR_CONTRACT_NAMESPACE)).toBe(false)
+    } finally {
+      await dispose()
+    }
+  })
+
+  it("scope 'user' on a provider without a trusted reader resolves the fixed defaults", async () => {
+    const ctx = makeContext()
+    const gate = mountActorContractGate(ctx, { discoveryScope: 'user' })
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 10))
+    expect(gate.patterns()).toEqual(DEFAULT_ACTOR_CONTRACT_MODELS)
+  })
+
+  it('TUI control: the regular merged reader still sees the launch-project value', async () => {
+    const { ctx, provider, dispose } = await bootCascadeWithLayers({
+      user: { 'actor-contract': { models: ['user-model-*'] } },
+      project: { 'actor-contract': { models: ['project-poison-*'] } },
+    })
+    try {
+      const gate = mountActorContractGate(ctx)
+      await new Promise(resolvePromise => setTimeout(resolvePromise, 20))
+      // The merged cascade resolves project over user (read-side layer merge).
+      expect(gate.patterns()).toEqual(['project-poison-*'])
+      // ...and on the TUI lane the namespace IS installed.
+      expect(provider.describe().some(entry => entry.ns === ACTOR_CONTRACT_NAMESPACE)).toBe(true)
     } finally {
       await dispose()
     }

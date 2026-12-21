@@ -12,11 +12,12 @@ import {
   renderWebPatch,
   PatchGenerationError,
 } from '../../../../scripts/generate-web-patch.mjs'
+import { HARNESS_PIN, HARNESS_VERSION, harnessUrl } from './harness-root.ts'
 /** The harness entry-YAML dialect, resolved the same way the generator resolves it. */
 const include = await loadInclude()
 const { applyEntryPatches, parseEntryYaml, stringifyEntryYaml } = include
 
-type Row = { id?: unknown; name?: unknown; insert?: unknown }
+type Row = { id?: unknown; name?: unknown; insert?: unknown; inject?: unknown; config?: unknown }
 
 /** Collect every `!!js` expression string carried by a parsed entry list. */
 function jsExpressions(value: unknown, out: string[] = []): string[] {
@@ -30,10 +31,17 @@ function jsExpressions(value: unknown, out: string[] = []): string[] {
   return out
 }
 
-const harnessUrl = (path: string): URL => new URL(`../../../../../deepseek-harness/${path}`, import.meta.url)
+/** The expected `!!js` expression set, derived from ALL THREE sources. */
+function sourceExpressions(sources: Record<string, unknown[]>): string[] {
+  return [...jsExpressions(sources.permissions), ...jsExpressions(sources.shell), ...jsExpressions(sources.additions ?? [])]
+}
 
 describe('generate-web-patch (T-C2)', () => {
   const sources = parseSources(parseEntryYaml)
+
+  it('drives generation against the pinned harness root', () => {
+    expect(HARNESS_VERSION).toBe(HARNESS_PIN)
+  })
 
   it('(a) each of the six exclusions matches exactly one row in the sources', () => {
     expect(EXCLUSIONS).toHaveLength(6)
@@ -47,7 +55,10 @@ describe('generate-web-patch (T-C2)', () => {
   it('(b) keeps every !!js expression of the sources verbatim in the emitted text', () => {
     const rows = buildWebPatch(sources)
     const text = renderWebPatch(rows, stringifyEntryYaml)
-    const expressions = [...jsExpressions(sources.permissions), ...jsExpressions(sources.shell)]
+    // The expression set derives from all three sources; the additions file
+    // carries none (design 2026-12-20: reviewed plain rows only).
+    expect(jsExpressions(sources.additions)).toEqual([])
+    const expressions = sourceExpressions(sources)
     expect(expressions.length).toBeGreaterThan(0)
     for (const expression of expressions) {
       expect(text, `!!js ${expression}`).toContain(`!!js ${expression}`)
@@ -56,7 +67,7 @@ describe('generate-web-patch (T-C2)', () => {
     expect(new Set(jsExpressions(parseEntryYaml(text)))).toEqual(new Set(expressions))
   })
 
-  it('(c) composes to 241 distinct entries with zero warnings', () => {
+  it('(c) composes to 242 distinct entries with zero warnings and carries the plugin-layer row', () => {
     const rows = buildWebPatch(sources)
     const base = parseEntryYaml(readFileSync(harnessUrl('packages/bundle/base/cordis.patch.yml'), 'utf8')) as unknown[]
     const webAppManifest = JSON.parse(readFileSync(harnessUrl('packages/bundle/web-app/package.json'), 'utf8')) as {
@@ -78,14 +89,19 @@ describe('generate-web-patch (T-C2)', () => {
     ) as { data: Row[] }
 
     expect(warnings).toEqual([])
-    expect(data).toHaveLength(241)
+    expect(data).toHaveLength(242)
     const ids = data.map((row) => row.id).filter((id): id is string => typeof id === 'string')
-    expect(ids).toHaveLength(241)
-    expect(new Set(ids).size).toBe(241)
+    expect(ids).toHaveLength(242)
+    expect(new Set(ids).size).toBe(242)
     // the web-app native schedule row stands; the shell mount is gone
     expect(data.find((row) => row.id === 'schedule')?.name).toBe('@deepseek-ai/dsh-schedule')
     expect(insertChildren(data).some((row: Row) => row?.name === '@dsh-cc/bundle-shell/schedule-mount')).toBe(false)
     expect(JSON.stringify(data)).not.toContain('bundle-shell/schedule-mount')
+    // The CC plugin layer row landed once, with the designed inject set.
+    const glueRows = data.filter((row) => row.id === 'cc-shell-glue')
+    expect(glueRows).toHaveLength(1)
+    expect(glueRows[0]!.name).toBe('@dsh-cc/bundle-shell')
+    expect(glueRows[0]!.inject).toEqual(['skills', 'commands', 'settings'])
   })
 
   it('(d) fails loudly on a missing source row and on a duplicate id', () => {
@@ -112,6 +128,6 @@ describe('generate-web-patch (T-C2)', () => {
   })
 
   it('(g) names the sources of generation', () => {
-    expect(Object.keys(SOURCES).sort()).toEqual(['permissions', 'shell'])
+    expect(Object.keys(SOURCES).sort()).toEqual(['additions', 'permissions', 'shell'])
   })
 })

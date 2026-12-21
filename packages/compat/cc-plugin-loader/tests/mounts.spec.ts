@@ -636,3 +636,119 @@ describe('mountCommands against the real harness CommandRuntime', () => {
     expect(ctx.commands.find(fakeAgent, 'rescue')?.handler).toBeDefined()
   })
 })
+
+/**
+ * Command mounting normalization and reservations (design
+ * 2026-12-20-web-cc-plugin-layer § Command-name collisions + § Component
+ * fixes 2): reservedNames skip before registration with an attributable
+ * reason, the tolerant frontmatter parse keeps description-less commands
+ * mountable, and `$ARGUMENTS` bodies without a declared hint get the
+ * arguments hint.
+ */
+describe('mountCommands normalization and reservedNames (web plugin layer)', () => {
+  const seamPushing = (defs: Array<unknown>) => ({
+    register: (d: unknown) => { defs.push(d); return () => {} },
+  })
+
+  it('a reserved bare name is tally-skipped before registration with the explicit reason', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'commands/model.md', '---\ndescription: the model picker\n---\n\nShow the model.\n')
+      await writeFileAt(root, 'commands/free.md', '---\ndescription: free\n---\n\nBody.\n')
+      const manifest = parsePluginManifest({
+        name: 'p',
+        commands: { model: { source: 'commands/model.md' }, free: { source: 'commands/free.md' } },
+      }, 'p')
+      const defs: Array<{ name: string }> = []
+      const { tally, mounted } = mountCommands({
+        pluginRoot: root,
+        manifest,
+        commands: seamPushing(defs),
+        reservedNames: ['model', 'file'],
+      })
+      expect(defs.map(d => d.name)).toEqual(['free'])
+      expect(mounted.map(m => m.info.name)).toEqual(['p:free'])
+      const result = tally.result()
+      expect(result.skipped).toBe(1)
+      expect(result.failed).toBe(0)
+      expect(result.reasons.some(reason => reason.includes('"model"') && reason.includes('reserved'))).toBe(true)
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('the same valid command registers when the reservation is disabled (control)', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'commands/model.md', '---\ndescription: the model picker\n---\n\nShow the model.\n')
+      const manifest = parsePluginManifest({ name: 'p', commands: { model: { source: 'commands/model.md' } } }, 'p')
+      const defs: Array<{ name: string }> = []
+      const { tally } = mountCommands({ pluginRoot: root, manifest, commands: seamPushing(defs) })
+      expect(tally.result().loaded).toBe(1)
+      expect(defs.map(d => d.name)).toEqual(['model'])
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('a command with argument-hint but no description mounts with the fallback description', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'commands/nohint.md', '---\nargument-hint: "[query]"\n---\n\nSummarize $ARGUMENTS.\n')
+      const manifest = parsePluginManifest({ name: 'p', commands: { nohint: { source: 'commands/nohint.md' } } }, 'p')
+      const defs: Array<{ name: string; description: string; input?: { hint: string } }> = []
+      const { tally, mounted } = mountCommands({ pluginRoot: root, manifest, commands: seamPushing(defs) })
+      expect(tally.result().loaded).toBe(1)
+      expect(tally.result().failed).toBe(0)
+      expect(defs[0]?.description).toBe('Plugin command from p')
+      expect(defs[0]?.input).toEqual({ hint: '[query]' })
+      expect(mounted[0]?.info.description).toBe('Plugin command from p')
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('YAML-null and whitespace-only descriptions normalize to the fallback; $ARGUMENTS gets the hint', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'commands/nulldesc.md', '---\ndescription:\nargument-hint:\n---\n\nRead $ARGUMENTS aloud.\n')
+      await writeFileAt(root, 'commands/blankdesc.md', '---\ndescription: "   "\n---\n\nNo args here.\n')
+      const manifest = parsePluginManifest({
+        name: 'p',
+        commands: { nulldesc: { source: 'commands/nulldesc.md' }, blankdesc: { source: 'commands/blankdesc.md' } },
+      }, 'p')
+      const defs: Array<{ name: string; description: string; input?: { hint: string } }> = []
+      const { tally } = mountCommands({ pluginRoot: root, manifest, commands: seamPushing(defs) })
+      expect(tally.result().loaded).toBe(2)
+      const nulldesc = defs.find(d => d.name === 'nulldesc')!
+      expect(nulldesc.description).toBe('Plugin command from p')
+      expect(nulldesc.input).toEqual({ hint: 'arguments' })
+      const blankdesc = defs.find(d => d.name === 'blankdesc')!
+      expect(blankdesc.description).toBe('Plugin command from p')
+      expect(blankdesc.input).toBeUndefined()
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('a valid description is trimmed; an unrelated invalid type still fails the command', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'commands/spaced.md', '---\ndescription: "  trim me  "\n---\n\nBody.\n')
+      await writeFileAt(root, 'commands/badtype.md', '---\ndescription: 42\n---\n\nBody.\n')
+      const manifest = parsePluginManifest({
+        name: 'p',
+        commands: { spaced: { source: 'commands/spaced.md' }, badtype: { source: 'commands/badtype.md' } },
+      }, 'p')
+      const defs: Array<{ name: string; description: string }> = []
+      const { tally } = mountCommands({ pluginRoot: root, manifest, commands: seamPushing(defs) })
+      expect(defs.map(d => d.name)).toEqual(['spaced'])
+      expect(defs[0]?.description).toBe('trim me')
+      const result = tally.result()
+      expect(result.failed).toBe(1)
+      expect(result.reasons.some(reason => reason.includes('badtype'))).toBe(true)
+    } finally {
+      await dispose()
+    }
+  })
+})

@@ -34,7 +34,7 @@ import { coerceEnv, type EnvSettings } from './env.ts'
 import { applyOpsToSection, diffSections, readUserText, writeJsonAtomic } from './persist.ts'
 import { resolveWatchPaths, resolveWatchTuning, startWatchers, type WatchTuning } from './watcher.ts'
 import { applyCcKeyAliases } from './cc-key-aliases.ts'
-import { runUserSectionEdit, type UserSectionEdit } from './edit-user-section.ts'
+import { editCascadeUserSection, type UserSectionEdit } from './edit-user-section.ts'
 
 export { applyCcKeyAliases, CC_KEY_ALIASES } from './cc-key-aliases.ts'
 export { runUserSectionEdit, type UserSectionEdit } from './edit-user-section.ts'
@@ -117,6 +117,14 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
    * published document moves — set at the end of a successful `load()`.
    */
   private trustedLayerDocs: readonly Record<string, unknown>[] = []
+  /**
+   * Raw-user occupancy set: the namespace keys the USER settings file carries,
+   * as of the last successful `load()` plus every durable write result since.
+   * Volatile overlay allocation consults this fresh view — never the merged
+   * document and never the raw user layer cache, which stays stale between a
+   * successful user write and the next load.
+   */
+  private rawUserOccupancy: Set<string> = new Set()
   /**
    * Mirror of exactly what we last published to the seam via `load()`, and what
    * persist has durably stored. Invariant: shadow moves only when the seam's
@@ -266,6 +274,10 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
       }
       await writeJsonAtomic(path, updated)
       this.shadow[ns] = structuredClone(section)
+      // The durable write result MUST feed overlay occupancy before the write
+      // reservation releases: an owner disposed right after this point must
+      // leave the key claimed for the overlay allocation that follows.
+      this.rawUserOccupancy.add(ns)
       return
     }
     throw lastError ?? new Error(`settings-cascade: persist at ${path} exhausted ${MAX_PERSIST_ATTEMPTS} optimistic-retry attempts`)
@@ -280,12 +292,36 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
    * userSettings source.
    */
   editUserSection(ns: SettingsNamespace, edit: UserSectionEdit): Promise<void> {
-    return this.enqueue(() => runUserSectionEdit({
-      path: this.documentPath,
-      parse: (path, text) => this.parse(path, text),
-      isClosed: () => this.isClosed(),
-      reload: async () => { this.publish(await this.load()) },
-    }, ns, edit))
+    return editCascadeUserSection({
+      enqueue: operation => this.enqueue(operation),
+      hasVolatileRegistration: key => this.hasVolatileRegistration(key),
+      reserveDurableWrite: key => this.reserveDurableWrite(key),
+      run: () => ({
+        path: this.documentPath,
+        parse: (path, text) => this.parse(path, text),
+        isClosed: () => this.isClosed(),
+        reload: async () => { this.publish(await this.load()) },
+        // Partial-success accounting: the file already holds the section by
+        // this point, so occupancy reflects the write even when reload()
+        // below rejects and the edit promise fails outward.
+        onWritten: editedNs => { this.rawUserOccupancy.add(editedNs) },
+      }),
+    }, ns, edit)
+  }
+
+  /**
+   * The single scope-aware durable occupancy predicate for volatile overlay
+   * allocation and relocation: user-file + flag + policy layers plus the
+   * raw-user occupancy set — never the merged document's project/local layers.
+   */
+  protected override volatileOccupied(key: SettingsNamespace): boolean {
+    if (this.rawUserOccupancy.has(key)) return true
+    return this.trustedLayerDocs.some(layer => Object.hasOwn(layer, key))
+  }
+
+  /** At publish the trusted layers and occupancy set were just refreshed by the producing load(), so the regular predicate is the fresh one. */
+  protected override volatileLateCollision(_doc: Record<string, unknown>, key: SettingsNamespace): boolean {
+    return this.volatileOccupied(key)
   }
 
   /** Every concrete settings FILE path worth watching (see {@link resolveWatchPaths}). */
@@ -392,6 +428,9 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
     // Retain the raw trusted layers for {@link trustedSection} — after the
     // alias application, so the trusted view moves only with the document.
     this.trustedLayerDocs = trustedLayers
+    // Refresh raw-user occupancy with the load: post-write markings fold back
+    // into the layer picture, and sections the user removed leave the set.
+    this.rawUserOccupancy = new Set(Object.keys(user))
     return document
   }
 
