@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 13 (final) — folded from round 12 (codex NO-GO 1×P0; critic NO-GO 1×P0+2×P1+2×P2 on the superseded Rev 12, all folded). Goal 0's ENFORCEMENT was rejected on reproduction (the session controller substitutes the deployment directory BEFORE the agent exists, so no in-repo pre-default observation point exists): the rule is replaced by an honest, testable statement — every web surface resolves the SESSION's committed workspace (which may legitimately be the deployment default when the client omitted one; that is the session's own truth, not a cross-session leak), and the invariant that matters — no surface reads the PROCESS cwd instead of the session's workspace — stays enforced. Also: the glue keeps `pluginManager: false`; a dangling sentence fragment removed; the status line corrected (it still said Rev 11). grok seat absent (balance); round-13 re-review pending
+- **Status**: Rev 14 — folded from round 13 (codex NO-GO 2×P1; critic GO-WITH-CHANGES 1×P1+2×P2 — the two seats converged on the same two defects: the ordinary-hook contract still demanded an "explicitly assigned" workspace after Goal 0 accepted the committed deployment default, and Goal 0's surface list over-claimed deliberately user-only surfaces as workspace-dependent). Both folded, plus the §5 suppression parenthetical re-based on genuine absence, the §1a glue enumeration aligned with §1's YAML, and the loader's user-mode ambient `process.cwd()` read required to stop. grok seat absent (balance); round-14 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -44,20 +44,45 @@ live inside the mode, matching the TUI's architecture (there,
    What this design guarantees instead, and can test: a web session's
    workspace is whatever the harness committed — the deployment default
    when the client omitted one — and that value is the SESSION's own
-   truth, not a cross-session leak. Every surface this document touches
-   (hooks, sandbox policy, Task discovery, resume pins, `/learn`, saved
-   workflows, output styles, plugin discovery) resolves THAT value and
-   never the process cwd. A server operator who needs sessions confined
-   to specific workspaces gives clients explicit workspaces; dsh-cc does
-   not add a second confining layer it cannot enforce, and says so here
-   rather than shipping a guard that silently cannot work.
+   truth, not a cross-session leak.
+
+   The surfaces split into two groups, and the tests differ accordingly
+   (round-13 codex + critic: the earlier single list over-claimed — it
+   made deliberately user-only surfaces look workspace-dependent):
+
+   - **Workspace-resolving** — plugin hooks, the sandbox policy behind
+     them, Task definition discovery + catalog + resume-pin capture, and
+     `/learn`. These resolve the session's committed workspace, follow a
+     mid-flight move, and skip (with a warn) only on genuinely absent
+     state.
+   - **User-only by design** — plugin discovery (`discoveryScope: user`),
+     saved workflow commands and output styles (`projectDiscovery:
+     user-only`). On web these read user-level roots only and are
+     cwd-free: the project leg contributes nothing, so no workspace
+     value can enter them. Their invariant is the vacuous one — they
+     never read the process cwd because they read no project root at
+     all. **The loader's own user-mode path must stop evaluating
+     `process.cwd()` as well** (round-13 codex: `cc-plugin-loader/src/
+     discovery.ts:121` computes `options.cwd ?? process.cwd()` even when
+     the mode is user-only; the value has no project-selection effect
+     today, but on a server it is an ambient read with no consumer —
+     pass an explicit `undefined` in user mode and assert it).
+
+   A server operator who needs sessions confined to specific workspaces
+   gives clients explicit workspaces; dsh-cc does not add a second
+   confining layer it cannot enforce, and says so here rather than
+   shipping a guard that silently cannot work.
+
    Tests: (a) two sessions with DIFFERENT explicit workspaces on one
-   server — hooks, sandbox, Task discovery and resume pins each resolve
-   their own; (b) one session created with NO location field — every
-   surface resolves the deployment default consistently (the same
-   directory the harness put in the header), and no surface reads a
-   DIFFERENT process-level value; (c) a session that moves to W2
-   mid-flight — every surface follows the live projection.
+   server — the workspace-resolving surfaces each resolve their own and
+   never each other's; (b) one session created with NO location field —
+   the workspace-resolving surfaces all resolve the SAME committed
+   deployment default the harness put in the header, and no surface
+   reads a different process-level value; (c) a session that moves to
+   W2 mid-flight — the workspace-resolving surfaces follow the live
+   projection; (d) the user-only surfaces ignore a poisoned launch
+   directory entirely (no project root is consulted, including the
+   loader's `options.cwd ?? process.cwd()` path).
 1. A selectable **CC mode** on the web profile: an
    `@deepseek-ai/dsh-agent-preset` row (`id: cc`, `name: CC mode`,
    `order: 5`) whose body composes the CC surface. The web registry
@@ -66,8 +91,10 @@ live inside the mode, matching the TUI's architecture (there,
    not opt-in; on web it is opt-in).
 2. The five defect classes fixed at their roots, in this repository where
    the defect lives, so web inherits them as capabilities:
-   - **plugin hooks**: session-carrying hook events run in the session
-     workspace, never the server's launch directory;
+   - **plugin hooks**: session-carrying hook events run in the SESSION's
+     committed workspace — which is the deployment default when the
+     client omitted a location (Goal 0) — and never in an unrelated
+     process-level directory;
    - **plugin subagents**: delegation to a plugin agent works through one
      harness-owned child lifecycle, preserving task, persona and
      restrictions, on BOTH lanes (the TUI shares this defect);
@@ -296,7 +323,9 @@ supports overriding a nested row's config while retaining the enclosing
 group and its isolate realm):
 
 - a patch on `cc-shell-glue`: config → `{ discoveryScope: user,
-  foreignRules: false, reservedCommandNames: [model, file] }`.
+  foreignRules: false, pluginManager: false, reservedCommandNames:
+  [model, file] }` (round-13 critic: the §1a enumeration had drifted
+  from §1's YAML, which is the only shape).
   `discoveryScope: user` is the #502 web trust boundary (the TUI keeps
   full-cascade discovery by NOT patching); `reservedCommandNames` keeps
   the browser collision guard; **`foreignRules: false` is the ONE
@@ -402,23 +431,30 @@ workspace), expense-class on web.
    skip would recreate the round-9 destructive regression even with
    the invocation site untouched). That route runs byte-identically to
    today on both lanes; the follow-up owns it.
-4. **No workspace assigned means no ordinary hook** (round-10 codex
-   P1: live-projection-first is not enough — the harness coalesces an
-   ABSENT projection to the deployment default
-   (`working-directory/src/index.ts:119,127-132,163-164`) and the
-   sandbox policy reads the same coalescing service
-   (`sandbox-policy/src/index.ts:242-245`), so cwd and sandbox can
-   agree perfectly while both point at the server launch directory).
-   Ordinary web hook execution therefore requires an **explicitly
-   assigned** workspace, resolved through the non-coalescing idiom the
-   repository already ships (`workspace/session-cwd/src/api.ts:47-62`);
-   when none is assigned the hook is SKIPPED with a warn and the
-   waterfall proceeds. The payload constructors' `process.cwd()`
-   fallbacks (`payloads.ts:45-54,126-131`) resolve the same
-   non-coalescing value or omit the field — one decision point in
-   `runPoint`, not per payload. Test: an unassigned session against a
-   launch directory holding a marker file never dispatches; an assigned
-   one does, in its own workspace.
+4. **An ordinary hook runs in the session's COMMITTED workspace;
+   it is skipped only when the session or its workspace is genuinely
+   ABSENT** (round-13 codex P1 + critic: the round-10 text demanded an
+   "explicitly assigned" workspace, which Goal 0 no longer distinguishes
+   — a session created without a location field has the deployment
+   default COMMITTED in its header, and that committed value IS its
+   workspace). Ordinary web hook execution resolves the workspace
+   through the non-coalescing idiom (`workspace/session-cwd/src/
+   api.ts:47-62`), which returns the committed directory — never a
+   second process-level fallback. Skip-with-warn is reserved for
+   genuinely absent state: no session at all (the defensive branch
+   above) or a null projection with no committed header value. The
+   payload constructors' `process.cwd()` fallbacks (`payloads.ts:
+   45-54,126-131`) resolve the same non-coalescing value or omit the
+   field — one decision point in `runPoint`, not per payload.
+   **cwd-inequality assertions are qualified to DISTINCT-workspace
+   fixtures** (round-13 codex: asserting `cwd != process.cwd()` is
+   meaningless when the session's committed workspace legitimately IS
+   the deployment default). Tests: (i) a session created with no
+   location field dispatches in the committed deployment default (the
+   default-session POSITIVE case, matching Goal 0 test (b)); (ii) a
+   session with a genuinely null projection and no header value skips
+   with the warn; (iii) two distinct-workspace sessions each dispatch
+   in their own, and neither sees the other's marker file.
 5. [DEFERRED WITH ITEMS 6-7] **The worktree seam ships NOTHING in this PR** (round-9 codex P0 +
    critic P1, found independently: the earlier "empty-ID skips with a
    warn" text was a **destructive TUI regression** — today an
@@ -905,7 +941,13 @@ an unassigned session falls through to the LAUNCH directory). The
 `discoveryWorkspace: live`: discovery and catalog generation resolve
 the live working-directory projection first, and **suppress the
 project leg entirely when no workspace is assigned** (a server session
-never inherits the launch directory's `.claude/agents`). **Project
+never inherits a DIFFERENT workspace's agents). Under Goal 0 a session
+whose committed workspace IS the deployment default resolves that
+directory's agents as its own — the suppression keys on a genuinely
+ABSENT workspace (null projection, no header value), not on "the
+workspace happens to equal the deployment default" (round-13 critic:
+the older parenthetical was true only under the deleted refusal rule).
+**Project
 discovery is bounded to the authorized workspace root on web**
 (round-11 codex P1: the loader walks UPWARD to the filesystem root and
 gives project definitions precedence over user ones —
