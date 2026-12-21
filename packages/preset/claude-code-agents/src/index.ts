@@ -27,6 +27,15 @@ export interface LoadOptions {
    * lets a harness with a non-default home point it at the right layer.
    */
   readonly userDir?: string
+  /**
+   * Bound the project layer's upward ascent at this directory (inclusive —
+   * the bound is checked, its parents are not). Design
+   * 2026-12-20-web-cc-mode-preset §5 `discoveryWorkspace: live`: the web lane
+   * bounds the project leg at the resolved workspace root so a nested
+   * workspace never walks past its authorized root to an ancestor's
+   * definitions. Absent: walk to the filesystem root (today's behavior).
+   */
+  readonly projectAscentBound?: string
 }
 
 /**
@@ -46,7 +55,11 @@ export async function loadClaudeCodeAgents(
   options: LoadOptions = {},
 ): Promise<AgentDefinition[]> {
   const userDir = options.userDir ?? join(homedir(), '.claude', 'agents')
-  return await discoverAgents(root, userDir)
+  return await discoverAgents(
+    root,
+    userDir,
+    options.projectAscentBound === undefined ? undefined : { projectAscentBound: options.projectAscentBound },
+  )
 }
 
 export * from './types.ts'

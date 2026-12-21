@@ -21,6 +21,14 @@ import type { AgentDefinition } from '@dsh-cc/claude-code-agents'
 export interface AgentRegistryOptions {
   /** Override the user `.claude/agents` layer (hermetic tests). */
   userDir?: string
+  /**
+   * `discoveryWorkspace: 'live'` (design 2026-12-20-web-cc-mode-preset §5):
+   * the project layer's upward ascent is BOUNDED at the queried workspace
+   * root — a nested workspace with no local `.claude/agents` never inherits
+   * an ancestor's (the launch directory's) definitions. Absent = today's
+   * walk to the filesystem root (TUI unchanged).
+   */
+  discoveryWorkspace?: 'live'
 }
 
 /**
@@ -35,7 +43,8 @@ export class AgentRegistry {
 
   /**
    * Ensure the definitions for one workspace root are loaded (once).
-   * @param root - the session workspace (the project layer root).
+   * @param root - the session workspace (the project layer root; also the
+   *   ascent bound when `discoveryWorkspace: 'live'` is configured).
    * @returns the merged definition map (project shadows user), or an empty map.
    */
   ensure(root: string): Promise<ReadonlyMap<string, AgentDefinition>> {
@@ -43,6 +52,7 @@ export class AgentRegistry {
     if (pending === undefined) {
       pending = loadClaudeCodeAgents(root, {
         ...this.options.userDir !== undefined ? { userDir: this.options.userDir } : {},
+        ...this.options.discoveryWorkspace === 'live' ? { projectAscentBound: root } : {},
       }).then(defs => {
         const map = new Map<string, AgentDefinition>()
         for (const def of defs) map.set(def.agentType, def)

@@ -40,7 +40,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { AgentDefinition } from '@dsh-cc/claude-code-agents'
 import { defineTool } from '@dsh-cc/tools'
-import { cwdOf } from '@dsh-cc/memory'
 import type { ModelRoutes } from '@dsh-cc/model-aliases'
 import { applyActorContract, classifyEphemeral, gateCandidates } from '@dsh-cc/claude-code-agents'
 import { resolveSpawnEffort, toAgentOptions } from '@dsh-cc/model-aliases'
@@ -61,12 +60,13 @@ import {
   wantsBackground,
   type SubagentsLike,
 } from './background-start.ts'
-import { dispatchEphemeral, EPHEMERAL_BACKGROUND_REJECT, EPHEMERAL_WORKTREE_REJECT, settle } from './ephemeral-dispatch.ts'
+import { dispatchEphemeral, EPHEMERAL_BACKGROUND_REJECT, EPHEMERAL_WORKTREE_REJECT, WORKTREE_ISOLATION_REFUSED, settle } from './ephemeral-dispatch.ts'
 import {
   dispatchWorktreeIsolation,
   mountWorktreeIsolation,
   SubagentWorktreeRegistry,
 } from './worktree-isolation.ts'
+import { resolveLiveDiscoveryWorkspace, type DiscoveryWorkspaceMode } from './discovery-workspace.ts'
 
 export {
   MAX_LIVE_CONTINUABLE_CHILDREN,
@@ -94,6 +94,7 @@ export {
   EPHEMERAL_PIN_IGNORED_NOTICE,
   EPHEMERAL_PROMOTION_NOTICE,
   EPHEMERAL_WORKTREE_REJECT,
+  WORKTREE_ISOLATION_REFUSED,
 } from './ephemeral-dispatch.ts'
 
 /**
@@ -129,6 +130,29 @@ interface TaskArgs {
 }
 
 /**
+ * The web-only Task policies, threaded from `TaskPluginConfig` (design
+ * 2026-12-20-web-cc-mode-preset §1/§5; absent = today's TUI behavior):
+ */
+export interface TaskToolOptions {
+  /**
+   * `'refuse'`: ANY resolved definition declaring `isolation: worktree`
+   * (plugin, project and user sources alike) is refused at dispatch BEFORE
+   * tool preloading or any Git activity, with the
+   * {@linkcode WORKTREE_ISOLATION_REFUSED} wording class. The ephemeral
+   * rejection stays as-is.
+   */
+  readonly worktreeIsolation?: 'refuse'
+  /**
+   * `'live'`: definition discovery and the resume-pin capture resolve ONE
+   * non-coalescing live workspace (the session's committed working-directory
+   * projection), never `header.cwd ?? process.cwd()`. When no workspace is
+   * assigned the file layer is suppressed entirely (discovery subject has no
+   * workspace to read).
+   */
+  readonly discoveryWorkspace?: DiscoveryWorkspaceMode
+}
+
+/**
  * Register the Task tool.
  * @param ctx - the plug context.
  * @param registry - the per-workspace definition cache.
@@ -143,6 +167,7 @@ export function registerTaskTool(
   pluginIndex: PluginAgentIndex = new PluginAgentIndex(ctx),
   /** §3.4: the one-shot ledger, armed as the TTL reaper's kill log. */
   reaperLedger?: EphemeralReaperLedger,
+  options: TaskToolOptions = {},
 ): (() => void) | undefined {
   const tools = ctx.get('tools') as {
     register(def: unknown): () => void
@@ -263,12 +288,23 @@ export function registerTaskTool(
       const disposals = continuableDisposalsOf(ctx)
 
       const type = args.subagent_type?.trim()
+      // `discoveryWorkspace: live'` (design §5): ONE resolution per dispatch —
+      // definition discovery, the catalog and the resume-pin capture all ride
+      // it. `null` is the genuinely-absent marker (a committed workspace is
+      // missing entirely; the file layer and the pin capture are suppressed —
+      // never the launch directory). Absent config: no field, today's
+      // `cwdOf(parent)` fallback in the capture unchanged.
+      const workspace = resolveLiveDiscoveryWorkspace(ctx, agent, options.discoveryWorkspace === 'live')
+      const captureWorkspace = options.discoveryWorkspace === 'live'
+        ? workspace.cwd ?? null
+        : undefined
       const base = {
         label: args.description,
         prompt: [{ type: 'text' as const, text: args.prompt }],
         parent: agent,
         signal: exec.signal,
         maxDepth: DEFAULT_MAX_DEPTH,
+        ...(captureWorkspace === undefined ? {} : { captureWorkspace }),
       }
 
       const disabled = backgroundTasksDisabled()
@@ -292,7 +328,9 @@ export function registerTaskTool(
         }
         // rc.5 flat spec: label/signal never ride inside a spread — destructure
         // them out of `base`, spread the request rest (prompt/parent/maxDepth).
-        const { label, signal, ...forkRequest } = base
+        // `captureWorkspace` is capture-only metadata: stripped with the
+        // envelope so it can never reach an activation spec.
+        const { label, signal, captureWorkspace: _captureMetadata, ...forkRequest } = base
         const activation = await seam.startActivation({
           provider: FORK_SENTINEL,
           label,
@@ -317,15 +355,24 @@ export function registerTaskTool(
         }
       }
 
-      const root = cwdOf(agent)
-      let definition = await registry.resolve(root, type)
+      // The discovery root rides the SAME resolution the pin capture got (one
+      // live workspace per dispatch). Under `discoveryWorkspace: live` a
+      // genuinely-absent workspace suppresses the file layer ENTIRELY: a
+      // server session never inherits a DIFFERENT workspace's (the launch
+      // directory's) agents. Absent config: `cwdOf(agent)`, as today.
+      const root = workspace.cwd
+      let definition = root === undefined
+        ? undefined
+        : await registry.resolve(root, type)
       if (definition === undefined) {
         // Fall through to the seam's plugin agents (exact scoped-id match).
         // Builtin providers are excluded by the index's structural guard.
         definition = pluginIndex.resolve(type)
       }
       if (definition === undefined) {
-        const fileTypes = (await registry.list(root)).map(def => def.agentType)
+        const fileTypes = root === undefined
+          ? []
+          : (await registry.list(root)).map(def => def.agentType)
         const pluginIds = pluginIndex.knownIds()
         const available = [...fileTypes, ...pluginIds].join(', ')
         throw new Error(
@@ -344,6 +391,14 @@ export function registerTaskTool(
       const dispatchDefinition = async (definition: AgentDefinition): Promise<
         Awaited<ReturnType<typeof collectForeground>> | Awaited<ReturnType<typeof startBackground>>
       > => {
+        // `worktreeIsolation: refuse` (design §5 boundary, web lane): ANY
+        // resolved definition declaring `isolation: worktree` — plugin, project
+        // or user source — is refused HERE, before tool preloading or any Git
+        // activity, with the EPHEMERAL_WORKTREE_REJECT wording class. Absent
+        // config: today's dispatch (the TUI keeps the isolated lane).
+        if (options.worktreeIsolation === 'refuse' && definition.isolation === 'worktree') {
+          throw new Error(WORKTREE_ISOLATION_REFUSED)
+        }
         const routes = ctx.get('ccModelRoutes') as ModelRoutes | undefined
         const route = routes?.resolve(definition.model)
         // Precedence: resolver-resolved effort ($level suffix / alias target)
