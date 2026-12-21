@@ -17,6 +17,8 @@ User-facing `/learn` command: distills recurring failure→success corrections f
 
 Memory writes are wholesale-regenerated per run inside a marker-delimited managed block (`<!-- dsh-cc:learn:start -->` … `end`) owned entirely by `/learn`; the topic-file description stays stable so the pointer line does not churn between runs.
 
+"Current project" is the **invoking session's workspace**, resolved once per invocation through `@dsh-cc/session-cwd` (`getSessionCwd`) — never `process.cwd()`, which on a web/API host is the launch directory rather than the session's tree. History selection, the memory writeback, and the promotion path's claimant lookup (`skills.list({ cwd, scope: invocation.agent })`) all use that one workspace, so a promotion is assessed against the same tree its memory lands in.
+
 ## Composition
 
 The plugin injects `commands`, `fs`, and `skills`; it also picks up `settings` when the host provides that service. A custom app mounts its owner plus this plugin:

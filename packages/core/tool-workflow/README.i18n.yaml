@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm check:readme --write
-README.md: 8c44cd44c2bd6b27f9eda46e60b8c5e88e0d2609
-README.zh.md: 3d33d80495dcec231621544becc0f453a44eb450
+README.md: 52a4572adab97c62e7660783112196108ec0242f
+README.zh.md: e6759547fec83d8623afff8d72b76872410f099f
