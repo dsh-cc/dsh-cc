@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 15 — folded from round 14 (critic GO 3×P2; codex NO-GO 3×P1 — all three codex items were real stale-text/scope defects: the Goals still promised five repaired classes including `/plugin` writes, §1a still implied `command-plugin` mounts on web, the root-service list still published `ccPluginManager`, the worktree deferral accidentally swept in the in-scope bridge environment fix, and `/learn`'s promotion path had a second `process.cwd()` read). All folded; critic's three P2 wording items also folded. grok seat absent (balance); round-15 re-review pending
+- **Status**: Rev 16 — folded from round 15 (critic GO 1×P2; codex NO-GO 1×P1+2×P2 — the P1 was a reproduced MCP admission-boundary error: plugin-inline servers are GLUE-context scoped (CC sees and executes, standard reports unknown tool) while only the launch-dir file-backed servers are root-mounted; the doc said both were server-wide). Folded with a three-leg probe spec, plus the four residual P2s ("items 6-7" -> item 6, the unqualified cwd-inequality parenthetical, the stale refuse-rule cross-reference, and the agentless projections-registry context). grok seat absent (balance); round-16 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -382,9 +382,17 @@ mounts, zero users required), and several CC surfaces deliberately
 escape preset scope: `ccPlugins` / `ccPluginAgents` / `hookRun` publish
 through the **root** (`ccPluginManager` is NOT among them on web — the
 glue's `pluginManager: false` skips its construction entirely,
-`cc-shell/src/index.ts:154-167`; round-14 codex P1), and file/plugin-backed MCP
-clients mount under the **root** (`mcpSingleton.ts:78-103`), registering
-tools and skills server-wide. The boundary therefore holds at
+`cc-shell/src/index.ts:154-167`; round-14 codex P1). **MCP splits in
+two, and the split decides visibility** (round-15 codex P1, reproduced
+with the real seam + the rc.4 scoped tool registry): the CONNECTION
+registry is shared process-wide (`mcpSingleton.ts:78-103`), but
+TOOL/SKILL REGISTRATION follows the mounting context —
+plugin-inline `mcpServers` mount through the GLUE context
+(`cc-shell/src/index.ts:177`, `mcpSeam.ts:60-61,97-98`) and are
+therefore **preset-scoped** (visible and executable in a CC session,
+unknown tool in a standard session), while the launch-dir `.mcp.json`
+file-backed servers are explicitly root-mounted
+(`cc-shell/src/index.ts:269`) and ARE server-wide. The boundary therefore holds at
 **admission scope** — a session admitted under `standard` sees none of
 the cc tree's scoped registrations (skills, commands, prompt sections,
 the Task plugin-agent catalog) — while **process scope is the server
@@ -451,7 +459,13 @@ workspace), expense-class on web.
    workspace). Ordinary web hook execution resolves the workspace
    through the non-coalescing idiom (`workspace/session-cwd/src/
    api.ts:47-62`), which returns the committed directory — never a
-   second process-level fallback. Skip-with-warn is reserved for
+   second process-level fallback. The facade is AGENT-shaped today
+   (`resolveSessionCwd(agent)` needs an `Agent` for realm context) while
+   the agentless sites hold a `Session`; the underlying `stateOf(session,
+   key)` is session-shaped, so the agentless path reaches the projections
+   registry through the bridge's own mount context and reads the same
+   state — the implementer must NOT invent a second resolution path
+   (round-14/15 critic). Skip-with-warn is reserved for
    genuinely absent state: no session at all (the defensive branch
    above) or a null projection with no committed header value. The
    payload constructors' `process.cwd()` fallbacks (`payloads.ts:
@@ -477,7 +491,7 @@ workspace), expense-class on web.
    bridge with a mock shell). The entire worktree seam rework
    (live-Session-by-ID resolution, ownership-gated payload workdir,
    authorization-unavailable result) moves to the follow-up with
-   items 6-7. In THIS PR the bridge's worktree invocations run exactly
+   item 6 — NOT item 7 (round-14/15 codex: items 7-8 SHIP). In THIS PR the bridge's worktree invocations run exactly
    as today on BOTH lanes — no code change on that path — and the web
    lane cannot reach it with a live tree at stake because the tool row
    is disabled and Task refuses worktree isolation for every
@@ -624,7 +638,9 @@ workspace), expense-class on web.
 [SHIPS] **Tests** (round-4 critic P1: the moved-workspace case is the
 fold's core scenario and must be pinned): a dispatch double asserting (a)
 `session/disposed` hook cwd == **the session's live projection value**
-(== header cwd only when no move occurred; ≠ process cwd), (b) the
+(== header cwd only when no move occurred; the ≠ process-cwd inequality
+holds only in a DISTINCT-workspace fixture — round-14/15 critic: the
+default-session positive case is test (i) of item 4), (b) the
 sandbox policy resolved with the session (allow W2 write, deny W1
 write), (b2) **a session that performed a `workspace-root/change`
 after start**: hook cwd AND sandbox root follow the MOVED workspace —
@@ -1007,7 +1023,10 @@ authority (round-2/4 codex):
 per-call `cwd` threads through the seam's selection paths too, with
 **one derivation everywhere** (round-4 codex P0: the earlier
 invocation-handler text still extracted the header cwd and fell back
-to the launch dir, contradicting the refuse rule): live projection
+to the launch dir — the workspace-refusal rule this block states
+below; the document-wide "refuse a session's admission" rule was
+deleted in rounds 12-13 and no longer exists, round-15 critic/codex):
+live projection
 first (the header cwd is only its initial value), and **a write with
 no resolvable workspace is REFUSED with a warn — no launch-dir
 fallback anywhere**. Record selection (update/uninstall currently
@@ -1177,14 +1196,20 @@ admitted CC-mode session's tool schema **lacks the worktree tool**
 (round-8 critic P2: the gate's central safety claim is otherwise a
 green-capable omission — a patch regression re-enabling the row would
 pass every listed gate) and that the `isolation: worktree` fixture
-agent is refused with the named error — **scoped explicitly**
-(round-2 critic P1: a root-mounted MCP server's tools appear in every
-session's schema by design — the boundary leg runs the fixture WITHOUT
-`mcpServers` declarations and asserts the standard-admitted session's
-visible skill catalog, command list and tool schema carry no CC-plugin
-surfaces; a separate leg WITH an `mcpServers` fixture counts the
-root-mounted names as the documented process-scope residue instead of
-asserting their absence).
+agent is refused with the named error — **scoped explicitly**, and the
+MCP leg now asserts the FOUR outcomes the mounting contexts imply
+(round-15 codex P1, reproduced; round-2 critic's earlier "root-mounted
+residue" framing was wrong for the inline case): the boundary leg (no
+`mcpServers`) asserts the standard-admitted session's visible skill
+catalog, command list and tool schema carry no CC-plugin scoped
+surfaces; a second leg with a **plugin-inline** `mcpServers` fixture
+and DISTINCT sentinel tool names asserts plugin-inline tools are
+visible AND EXECUTED in the CC session and reported as an UNKNOWN TOOL
+in the standard session (glue-context scoped); a third leg with a
+**file-backed** launch-dir `.mcp.json` asserts its tools are visible and
+executed in BOTH admissions (root-mounted — the documented
+process-scope residue). Three legs, distinct sentinel names, no shared
+expectation.
 
 ## Failure modes
 
