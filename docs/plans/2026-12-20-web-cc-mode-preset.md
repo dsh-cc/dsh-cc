@@ -28,28 +28,36 @@ live inside the mode, matching the TUI's architecture (there,
 
 ## Goals
 
-0. **CC mode requires an explicitly assigned workspace** (round-11 codex
-   P0 + critic; the one rule that closes every workspace-dependent
-   surface at once). The web server defaults a session's workspace to
-   the LAUNCH DIRECTORY when the client omits one
-   (`api/session-controller/src/index.ts:127`, persisted into the header
-   at `agent.ts:439-451`) and the working-directory service then
-   commits that deployment default as a real `workspace-root/change`
-   (`working-directory/src/index.ts:187-198`, called from
-   `skill-catalog.ts:49-50`) — so "no workspace assigned" is
-   indistinguishable from "assigned the launch directory" AFTER
-   admission, by construction. CC mode checks EXACTLY ONCE, at
-   admission, through the pre-default resolver (`resolveSessionCwd()`:
-   `undefined` before the default is committed): a session with no
-   explicit workspace may run `standard` but CC mode is REFUSED with a
-   named error telling the operator to create the session with an
-   explicit workspace. The same guard feeds every downstream surface
-   (§2 hooks, §5 discovery, `/learn`, saved workflows, output styles),
-   so none of them needs its own launch-directory heuristic. Test: a
-   Remote session created without either location field is refused CC
-   mode, and the same session after `WorkingDirectoryService.ensure()`
-   still cannot enter CC mode (the guard reads the pre-default value,
-   never the post-default one).
+0. **Every web surface resolves the SESSION's committed workspace,
+   never the process cwd** (round-12 codex P0 removed the earlier,
+   stronger rule: an admission-time "explicit workspace" guard has NO
+   in-repo observation point — the session controller resolves
+   `workspace?.path ?? request.cwd ?? defaultCwd` BEFORE the agent
+   exists (`api/session-controller/src/commands.ts:119-141`,
+   `index.ts:127`), persists that directory into the header
+   (`agent.ts:231-234,263-274,439-452`), and preset selection
+   recomposes an ALREADY-CREATED agent
+   (`preset/agent-preset-registry/src/index.ts:404-415`) — codex
+   reproduced it: an omitted location and an explicitly supplied
+   deployment directory produce IDENTICAL forwarded values, before and
+   after `ensure()`).
+   What this design guarantees instead, and can test: a web session's
+   workspace is whatever the harness committed — the deployment default
+   when the client omitted one — and that value is the SESSION's own
+   truth, not a cross-session leak. Every surface this document touches
+   (hooks, sandbox policy, Task discovery, resume pins, `/learn`, saved
+   workflows, output styles, plugin discovery) resolves THAT value and
+   never the process cwd. A server operator who needs sessions confined
+   to specific workspaces gives clients explicit workspaces; dsh-cc does
+   not add a second confining layer it cannot enforce, and says so here
+   rather than shipping a guard that silently cannot work.
+   Tests: (a) two sessions with DIFFERENT explicit workspaces on one
+   server — hooks, sandbox, Task discovery and resume pins each resolve
+   their own; (b) one session created with NO location field — every
+   surface resolves the deployment default consistently (the same
+   directory the harness put in the header), and no surface reads a
+   DIFFERENT process-level value; (c) a session that moves to W2
+   mid-flight — every surface follows the live projection.
 1. A selectable **CC mode** on the web profile: an
    `@deepseek-ai/dsh-agent-preset` row (`id: cc`, `name: CC mode`,
    `order: 5`) whose body composes the CC surface. The web registry
@@ -1174,4 +1182,4 @@ asserting their absence).
 Single PR to `next` on top of #502. No settings migration; the
 `web-additions` bundle row is replaced in the same release that
 introduced it (v0.9.8 has not shipped, so no compat window is owed).
-Rollback = revert.
+Rollback = revert.- **Status**: Rev 13 — folded from round 12 (codex NO-GO 1×P0; critic pending at fold time). Goal 0's ENFORCEMENT was rejected on reproduction (the session controller substitutes the deployment directory BEFORE the agent exists, so no in-repo pre-default observation point exists): the rule is replaced by an honest, testable statement — every web surface resolves the SESSION's committed workspace (which may legitimately be the deployment default when the client omitted one; that is the session's own truth, not a cross-session leak), and the invariant that matters — no surface reads the PROCESS cwd instead of the session's workspace — stays enforced. Also: the glue keeps `pluginManager: false`; a dangling sentence fragment removed; the status line corrected (it still said Rev 11). grok seat absent (balance); round-13 re-review pending
