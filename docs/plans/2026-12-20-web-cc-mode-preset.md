@@ -196,6 +196,9 @@ the shared body carries the patches:
         config:
           discoveryScope: user
           foreignRules: false
+          # Round-11/12 codex: keep the management service OFF so no
+          # mutation-capable manager is published on web at all.
+          pluginManager: false
           reservedCommandNames: [model, file]
       # Round-4 codex P0: the two launch-dir consumers' web scopes ride
       # THIS wrapper too — without them the rows keep launch-dir discovery.
@@ -302,9 +305,12 @@ group and its isolate realm):
   (`foreign-rules.ts:200`) and renders cline/windsurf/copilot files
   from the server launch directory into every CC-mode session's prompt —
   the exact leak this plan's own Non-goals keeps closed). Everything
-  else is ON on both lanes: the four component knobs from #502's bundle
-  row (`pluginMcp`, `pluginRules`, `pluginManager`, `pluginHooks`,
-  `pluginSubagents`) disappear with the row.
+  else is ON on both lanes: the four COMPONENT knobs from #502's bundle
+  row (`pluginMcp`, `pluginRules`, `pluginHooks`, `pluginSubagents`)
+  disappear with the row. **`pluginManager: false` is RETAINED** on web
+  (round-11/12 codex): with the `/plugin` surface gated off, publishing
+  a mutation-capable manager service would be an unused write surface —
+  the TUI keeps today's value.
 - a patch on `hooks-claude-code`: `config: {}` (round-4 critic P2 —
   the explicit empty object, not a merely-omitted key, which would
   retain `configPath`). Web hook sources are plugin declarations,
@@ -1169,9 +1175,9 @@ asserting their absence).
    an explicit workspace is refused CC mode — Goal 0 — and may still
    run `standard`); the `/plugin` project-write clause is REMOVED
    (round-11 critic F3: that surface is deferred with the install
-   pipeline);
-   bind per session; a W1 `.mcp.json` is NOT mounted for B (launch-dir
-   only, filtered env).
+   pipeline); a W1 `.mcp.json` is NOT mounted for B (launch-dir only,
+   filtered env). [round-12 codex: the orphaned fragment from the
+   deleted `/plugin` clause is removed.]
 6. **Real profile**: `dsh web --no-open --port 0` with the user profile;
    the mode selector lists `CC mode`; selecting it loads the fixture
    plugin's surface.
