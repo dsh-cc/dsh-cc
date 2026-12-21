@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 10 — folded from round 9 (codex NO-GO 2×P0+9×P1+1×P2; critic GO-WITH-CHANGES 2×P1+3×P2 — the two P0s were found independently by both seats: the worktree refusal covered only plugin-agent definitions, and the empty-ID hook skip was a destructive TUI regression). SECOND RE-SCOPE: the plugin install pipeline (marketplace/cache/lock/record writes) joins the worktree lifecycle in the follow-up — `/plugin` ships READ-ONLY management on web; the empty-ID hook seam is untouched in this PR; the lane channel is now a concrete `tool-task` wrapper patch. grok seat absent (balance); round-10 re-review pending
+- **Status**: Rev 11 — folded from round 10 (codex NO-GO 2×P0+8×P1+1×P2; critic GO-WITH-CHANGES). THIRD AND FINAL RE-SCOPE: the whole `/plugin` command SURFACE is gated OFF on web (the read-only variant still carried settings-write authority, a rescan trigger and a divergent record universe, and none of the five component classes needs it to LOAD plugins) — `command-plugin` joins `tool-git-worktree` as a disabled row, and the `/plugin` contract joins the install pipeline in the follow-up seed spec. Also folded: the remaining deferred-worktree instructions that contradicted the ship-nothing ruling, the Task lane config (all three options in the operative YAML), the non-coalescing workspace requirement for ordinary hooks, the rescan/MCP pending-release ordering, the catalog equality predicate over canonical parsed definitions, and the MCP admission matrix. grok seat absent (balance); round-11 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -187,6 +187,14 @@ the shared body carries the patches:
         config:
           worktreeIsolation: refuse
           actorContract: trusted
+          discoveryWorkspace: live
+      # Round-11 re-scope: the /plugin SURFACE is OFF on web. The
+      # read-only variant was unsound — `enable`/`disable` write settings
+      # and trigger a process-wide rescan, the management reader sees a
+      # different record universe than the loader, and nothing in the
+      # five component classes needs it to load plugins.
+      - id: command-plugin
+        disabled: true
 - id: persona
   name: '@deepseek-ai/dsh-persona'
   config:
@@ -350,18 +358,31 @@ workspace), expense-class on web.
    observer and `session/disposed`) pass `session`; the agent-carrying
    sites pass the agent (as today). The **remaining invocation seams**
    (round-1 codex P1-5) are covered by the same mechanism: tool
-   interception, unavailable-subagent notifications, `TaskCreated`, and
-   the worktree invocation seam (which already carries a workspace in
-   its payload — `tool-git-worktree/src/hooks.ts:22-35,69-71`; the bridge
-   forwards it instead of only the signal).
-4. **Agentless and sessionless never runs in the process cwd** — as a
-   defensive fallback only (round-1 critic P2: rc.4's `ApprovalRequest`
-   carries a mandatory agent, so no normal request is agentless; the
-   branch asserts that and skips with a warn rather than inventing an
-   execution-context lookup). The payload constructors' independent
-   `process.cwd()` fallbacks (`payloads.ts:45-54,126-131`) resolve the
-   same session workspace or omit the field — one decision point in
-   `runPoint`, not per payload.
+   interception, unavailable-subagent notifications, `TaskCreated`.
+   **The worktree invocation route is explicitly EXEMPT** (round-10
+   codex P1: the bridge must not gain a generic sessionless early
+   return — that route reaches the shared `runPoint` with only a
+   signal (`hooks-claude-code/src/index.ts:234-235`), so any general
+   skip would recreate the round-9 destructive regression even with
+   the invocation site untouched). That route runs byte-identically to
+   today on both lanes; the follow-up owns it.
+4. **No workspace assigned means no ordinary hook** (round-10 codex
+   P1: live-projection-first is not enough — the harness coalesces an
+   ABSENT projection to the deployment default
+   (`working-directory/src/index.ts:119,127-132,163-164`) and the
+   sandbox policy reads the same coalescing service
+   (`sandbox-policy/src/index.ts:242-245`), so cwd and sandbox can
+   agree perfectly while both point at the server launch directory).
+   Ordinary web hook execution therefore requires an **explicitly
+   assigned** workspace, resolved through the non-coalescing idiom the
+   repository already ships (`workspace/session-cwd/src/api.ts:47-62`);
+   when none is assigned the hook is SKIPPED with a warn and the
+   waterfall proceeds. The payload constructors' `process.cwd()`
+   fallbacks (`payloads.ts:45-54,126-131`) resolve the same
+   non-coalescing value or omit the field — one decision point in
+   `runPoint`, not per payload. Test: an unassigned session against a
+   launch directory holding a marker file never dispatches; an assigned
+   one does, in its own workspace.
 5. [DEFERRED WITH ITEMS 6-7] **The worktree seam ships NOTHING in this PR** (round-9 codex P0 +
    critic P1, found independently: the earlier "empty-ID skips with a
    warn" text was a **destructive TUI regression** — today an
@@ -495,10 +516,12 @@ workspace), expense-class on web.
    merely OMITTED from the overrides is retained from the ambient
    parent; only an explicit `undefined` tombstone removes it): for
    every ambient name the filtered lookup EXCLUDES, the constructed
-   env carries that key as an explicit `undefined` tombstone (and the
-   `dshEnv` base layer, `runner-launch.ts:300-308`, is likewise derived
-   from the filtered lookup — never raw `process.env`, round-7 critic
-   P2). The harness's own secret-scrubbing policy is retained.
+   env carries that key as an explicit `undefined` tombstone. The
+   `dshEnv` layer is NOT touched: the harness reserves it for managed
+   `DSH_*` facts (`shell/src/types.ts:104-112`), and the launcher
+   consumes `spec.env` (`runner-launch.ts:300-308`) — the filtered
+   record rides `spec.env`, never `dshEnv` (round-10 codex P2). The
+   harness's own scrubbing policy is retained.
    **A typed adapter carries the tombstones** (round-9 codex P1: the
    pinned shell contract's env type does not admit `undefined` values,
    so the tombstones land in a small in-repo adapter at the
@@ -511,8 +534,8 @@ workspace), expense-class on web.
    `user-env`-provenance variable does, and credential-shaped variables
    stay excluded.
 
-**Tests** (round-4 critic P1: the moved-workspace case is the fold's
-core scenario and must be pinned): a dispatch double asserting (a)
+[SHIPS] **Tests** (round-4 critic P1: the moved-workspace case is the
+fold's core scenario and must be pinned): a dispatch double asserting (a)
 `session/disposed` hook cwd == **the session's live projection value**
 (== header cwd only when no move occurred; ≠ process cwd), (b) the
 sandbox policy resolved with the session (allow W2 write, deny W1
@@ -609,11 +632,20 @@ together can both contribute definitions). Catalog registrations
 carry owner-specific handles, with **equivalent contributions shared
 rather than refused** (round-9 codex P1: a blanket refusal would let
 one colliding id disable an otherwise healthy CC or VWA mount): an
-owner contributing a definition STRUCTURALLY EQUAL to the incumbent's
-(id + agentType + systemPrompt + model + tools) shares it silently and
-registers its own disposer; only a GENUINELY CONFLICTING definition is
-refused, locally, with a named error and a tally entry — the mount
-stays loaded and its unrelated components stay available. Disposal is
+owner contributing a definition **canonically equal** to the
+incumbent's shares it silently and registers its own disposer; only a
+GENUINELY CONFLICTING definition is refused, locally, with a named
+error and a tally entry — the mount stays loaded and its unrelated
+components stay available. Canonical equality compares the PARSED
+definition with every execution-relevant field the Task tool consumes
+(`preset/claude-code-agents/src/types.ts:76-122` read at
+`subagent/task/src/tool.ts:347-385,400-405,438-466`: agentType,
+systemPrompt, model, `toolRestriction`, `effort`, `background`,
+`ephemeral`, `ephemeralTtlMs`, `autoReleaseMs`, `isolation`) plus the
+contributing plugin's provenance — never a hand-picked subset (round-10
+codex P1: two identical prompts with different isolation are NOT
+equivalent). Non-semantic metadata (description, display order) is
+excluded and said so. Disposal is
 identity-checked (one owner's disposer never removes another's entry).
 Tests: both unload orders, a rescan with CC and VWA mounted together
 (catalog stays available after either unloads), and an explicitly
@@ -698,6 +730,18 @@ are NOT the whole story):
 5. `pluginMcp: false` and `disabledComponents.mcp` survive as kill
    switches (absent = on, both lanes); nothing in the web row sets them.
 
+**A rescan never leaves a stale inline server** (round-10 codex P1: a
+rescan disposes mounts synchronously and starts rediscovery
+immediately (`ccPlugins.ts:283-300`), while the MCP seam's global
+collision check runs BEFORE the pending-release ledger (`mcpSeam.ts:
+91-95` versus `124-139`) and the old connection's disposal is awaited
+later (`mcp-client/src/index.ts:311-315` — reproduced:
+`skipped plugin MCP server "fixture": already registered`, final
+registered servers `[]`): the seam awaits a SAME-OWNER pending release
+before its collision preflight, and a rescan's failures propagate
+rather than being discarded. Test: the sentinel tool executes again
+after repeated rescans.
+
 **Tests**: (a) a `.env` poisoning fixture **pinned to a plugin-declared
 `mcpServers` entry** (round-1 critic: via `.mcp.json` the old test stayed
 green while the loader path leaked): a launch `.env` var does NOT reach
@@ -729,21 +773,23 @@ and the rules marker is a valid `.mdc` file (`rules.ts:94-115`).
   unset). Plugin rules live inside plugin roots — workspace-independent
   — so the section is web-safe once mounted. The #502 web row's
   `pluginRules: false` disappears with the row.
-- **`/plugin` management — READ-ONLY on web in this PR** (round-10
-  re-scope: rounds 5-9 kept finding unbounded lifecycle defects in the
-  install pipeline — cross-process lock mutual exclusion, record
-  provenance, uninstall tombstones, marketplace source identity — all
-  of which are a SEPARATE workstream from the five component classes
-  and none of which CC mode needs to load plugins). What ships on web:
-  the command with `list` / `info` / `enable` / `disable` over the
-  existing records (no writes to the installation store, the cache or
-  a marketplace). `install` / `update` / `remove` / marketplace
-  operations are REFUSED on the web lane with a named error (the
-  `worktreeIsolation: refuse` idiom, same `tool-task`-style lane
-  config on the plugin row). The entire write contract below — workspace
-  authority, cache immutability, cross-process state transaction,
-  marketplace preflight and refresh serialization — becomes the
-  follow-up's SEED SPEC, kept verbatim and marked DEFERRED.
+- **`/plugin` — OFF on web in this PR** (round-11 re-scope, final): the
+  `command-plugin` row is gated off by the web wrapper patch (§1). The
+  earlier "read-only management" variant was rejected on evidence: the
+  surviving `enable`/`disable` verbs are **settings writes that trigger
+  a process-wide plugin rescan** (`cc-plugin-manager/src/toggles.ts:
+  34-69`; the manager binds `process.cwd()` at
+  `cc-shell/src/ccPluginManager.ts:39-45`), the management reader
+  reports a DIFFERENT record universe than discovery
+  (`list.ts:53-105` + `merged-state.ts:73-90` versus the deterministic
+  homes at `ccPlugins.ts:177-193` and the eligibility-before-precedence
+  rule at `discovery.ts:244-284`), and the destructive verb is
+  `uninstall` (not `remove`). None of the five component classes needs
+  the surface to LOAD plugins — loading happens through the glue (§1).
+  Plugin installation, toggling and marketplace management are the
+  server operator's business and belong to the follow-up below.
+  Probe assertion: the admitted CC-mode session's command list carries
+  no `/plugin` entry.
 
   [DEFERRED — seed spec, none of it ships in this PR] (round-1 critic P1-4 + rounds 4-5 codex:
   the round-1 per-call-cwd text with its header-cwd extraction and
@@ -774,7 +820,7 @@ and the rules marker is a valid `.mdc` file (`rules.ts:94-115`).
   claim and a `/plugin install <id>` dispatch end to end, not a
   schema-shaped promise.
 
-**Launch-directory consumers beyond the glue (round-2 codex P0-3)** —
+[SHIPS] **Launch-directory consumers beyond the glue (round-2 codex P0-3)** —
 three more shared-body surfaces read `process.cwd()` or launch-relative
 paths and must be web-scoped:
 
@@ -824,7 +870,9 @@ same-name definitions across a workspace move and a poisoned launch
 directory — the moved workspace's definition wins, the launch
 directory's is never listed.
 
-**`/plugin` unified workspace authority (round-2/4 codex):
+[DEFERRED — FEED SPEC for the follow-up; NOTHING below until the
+**[SHIPS] marker ships in this PR]** `/plugin` unified workspace
+authority (round-2/4 codex):
 per-call `cwd` threads through the seam's selection paths too, with
 **one derivation everywhere** (round-4 codex P0: the earlier
 invocation-handler text still extracted the header cwd and fell back
@@ -847,9 +895,10 @@ or clones into a temp directory and renames — so readers never see a
 half-refreshed source. Tests:
 same-ID operations across two workspaces (disjoint), a mid-session
 workspace move (the moved workspace's records are selected), and a
-missing workspace (refused).
+missing workspace (refused). **[These tests ship with the follow-up —
+they belong to the deferred surface.]**
 
-**Marketplace removal is workspace-preflighted** (round-6 codex P0,
+[DEFERRED] **Marketplace removal is workspace-preflighted** (round-6 codex P0,
 reproduced — a NEW defect under the workspace-qualified record model):
 `marketplace.ts:444-460` enumerates every installation of the
 marketplace, deduplicates records to a SET OF SCOPES and uninstalls
@@ -868,7 +917,7 @@ workspaces with project installs from one marketplace — removal from
 W1 is refused while W2's record exists; the authorized cascade
 uninstalls both and the marketplace.
 
-**Installation storage is scope-isolated** (round-5 codex P0 — a NEW
+[DEFERRED] **Installation storage is scope-isolated** (round-5 codex P0 — a NEW
 defect, both lanes): the manager's cache destination is derived solely
 from marketplace + plugin + version (`install.ts:51-53,139-143`), and
 `update.ts:61-72` reuses it, so a project-scope installation of the
@@ -950,25 +999,29 @@ code); an `.orphaned_at` marker does not block reinstall; an
 materialization; a corrupted entry fails the integrity check loudly;
 `--repair` evicts only unreferenced entries.
 
-**Tests**: (a) a plugin with `rules/` renders its text in an assembled
-web prompt's `cc:plugin-rules` section; (b) a `/plugin` project-scope
-install invoked from a session bound to workspace W writes W's records
-(not `process.cwd()`'s) — two sessions, two workspaces, disjoint
-records; (c) the web command palette lists `/plugin` with descriptors;
-(d) a launch-dir saved-workflow file and a launch-dir output style are
-NOT visible to a CC-mode web session, while the user-level entries
-are; (e) `/learn` from a W-bound session reads and writes W's history.
+**Tests [SHIPS]**: (a) a plugin with `rules/` renders its text in an
+assembled web prompt's `cc:plugin-rules` section; (b) **the `/plugin`
+surface is absent** on the web lane — the admitted session's command
+list carries no `/plugin` entry and a Remote dispatch of a management
+verb returns the unknown-command result (round-11: the row is
+disabled, so absence is the assertion — there is no refusal path to
+test); (c) a launch-dir saved-workflow file and a launch-dir output
+style are NOT visible to a CC-mode web session, while the user-level
+entries are; (d) `/learn` from a W-bound session reads and writes W's
+history.
 
 ### 6. Bundle-level cleanup from #502
 
 `packages/bundle/cc-web/web-additions.cordis.yml`'s unconditional
 `cc-shell-glue` row is **replaced by the preset row** (§1): the plugin
 layer becomes part of CC mode, matching the TUI. `scripts/generate-web-patch.mjs`
-regenerates; the generator's third source now carries the preset row;
-its duplicate-ID scan keeps guarding `cc-shell-glue` against
-double-mount (shared-body row + stale bundle row would collide — the
-generator test asserts the bundle patch carries no `cc-shell-glue` id
-once the row moves). `@dsh-cc/bundle-web` gains the
+regenerates; the generator's third source now carries the preset row.
+The patch-row duplicate scan CANNOT see preset-body rows
+(`generate-web-patch.mjs:204-220` scans patch rows only), so the
+`cc-shell-glue` double-mount guard is a **static assertion** in the
+generator test — the bundle patch carries no `cc-shell-glue` id once
+the row moves (round-10 codex P2: the older sentence claimed the
+duplicate scan did this). `@dsh-cc/bundle-web` gains the
 `@dsh-cc/preset-cc` dependency (lockfile updated), and the
 `@dsh-cc/bundle-shell` edge from #502 stays (the glue is still the
 bundle's row-mount vehicle through the shared body's include).
@@ -1002,11 +1055,14 @@ asserting their absence).
 
 ## Failure modes
 
-- A preset-body row that cannot mount on web fails the boot loudly (the
-  loader's failure signatures the probe scans) — the triage list in
-  `agent.shared.cordis.yml` is the drift-gated surface, so a new
-  lane-incompatible row surfaces as a red preset boot, not a silent
-  skip.
+- A preset-body row that cannot mount on web is recorded as a BROKEN
+  definition, not a hard boot failure (round-10 codex P2: the registry
+  records the failure and continues — `agent-preset-registry/src/
+  index.ts:159-163`), and the browser filters it from the selector. The
+  probe therefore asserts the preset is **present and not marked
+  broken** after the web tree settles, and that an admitted session can
+  commit the selection — a regression that breaks a body row surfaces
+  as a red probe, not a silent absent mode.
 - The hooks skip-path (agentless-sessionless) warns per event; a
   misconfigured hook that expected to fire there is visible in the
   server log.
