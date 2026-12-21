@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 9 — folded from critic round 8 (GO-WITH-CHANGES 2×P1+2×P2 — the re-scope judged sound and mechanically verified; Task's worktree isolation joins the deferral boundary; item 5's seam text made self-contained; the gated-off property gains a probe assertion; the marketplace clone refresh fold restored). The codex seat hit its usage limit before its round-8 run and the grok seat's balance is exhausted — round 9 needs both recovered before the convergence verdict; round-9 re-review pending
+- **Status**: Rev 10 — folded from round 9 (codex NO-GO 2×P0+9×P1+1×P2; critic GO-WITH-CHANGES 2×P1+3×P2 — the two P0s were found independently by both seats: the worktree refusal covered only plugin-agent definitions, and the empty-ID hook skip was a destructive TUI regression). SECOND RE-SCOPE: the plugin install pipeline (marketplace/cache/lock/record writes) joins the worktree lifecycle in the follow-up — `/plugin` ships READ-ONLY management on web; the empty-ID hook seam is untouched in this PR; the lane channel is now a concrete `tool-task` wrapper patch. grok seat absent (balance); round-10 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -92,21 +92,27 @@ live inside the mode, matching the TUI's architecture (there,
   implementations and re-enable the tool on web. The TUI keeps the
   tool with today's behavior (its defects are pre-existing there).
 
-  **The boundary covers Task's worktree isolation too** (round-8
-  critic P1): a user-scope plugin may declare an agent with
-  `isolation: worktree` (`preset/claude-code-agents/src/parse.ts:140`
-  parses it; `subagent/task/src/tool.ts:404` dispatches it;
-  `worktree-isolation.ts` create/settle hooks pass an empty session id
-  and force-remove on absent outputs) — and this design's own §3
-  enables plugin agents on web, so that path would reach the exact
-  deferred-defect removal on a multi-session server. On the web lane,
-  an `isolation: 'worktree'` plugin-agent definition is REFUSED at
-  dispatch with an explicit error (the `EPHEMERAL_WORKTREE_REJECT`
-  idiom — same wording class as the existing ephemeral rejection in
-  `tool.ts:397-399`); the TUI keeps worktree isolation with today's
-  behavior. Probe assertion: a fixture agent with
-  `isolation: worktree` is refused on the web CC preset with the
-  named error.
+  **The boundary covers Task's worktree isolation for EVERY resolved
+  definition, not just plugin agents** (round-8 critic P1; round-9
+  codex P0 — the plugin-only refusal was a hole: Task resolves the
+  FILE registry FIRST (`tool.ts:320-326`) and those definitions
+  (`preset/claude-code-agents/src/discovery.ts:98-109` — project and
+  user `.claude/agents`) reach the same `worktree-isolation.ts`
+  create/settle path, which passes an empty session id and
+  force-removes on absent outputs). The lane channel is ONE row — the
+  web wrapper's `tool-task` patch (§1) sets `worktreeIsolation:
+  refuse`; `Task.apply()` threads it (`subagent/task/src/index.ts:
+  226-246,291-293` gains the option; absent = today) and the dispatch
+  site refuses ANY definition whose `isolation` is `worktree` BEFORE
+  tool preloading or any Git activity, with the existing
+  `EPHEMERAL_WORKTREE_REJECT` wording class (anchored at
+  `tool.ts:383-384`; round-9 critic P2 citation fix). The ephemeral
+  rejection remains as-is (it already refuses ephemeral definitions on
+  BOTH lanes — the TUI-preservation claim holds for non-ephemeral
+  definitions, now stated explicitly). Tests: plugin, project and user
+  definitions with `ephemeral: false` + `isolation: worktree` — zero
+  creation, zero hook dispatch, zero cleanup calls on web; the TUI
+  keeps today's behavior for the same three.
 
 ## Design
 
@@ -173,6 +179,14 @@ the shared body carries the patches:
       # ownership-protocol follow-up lands (see Non-goals).
       - id: tool-git-worktree
         disabled: true
+      # Round-9/10: THE lane channel for every web-only Task policy, on
+      # ONE row (codex P1-3 + critic P1-1: the earlier text mandated
+      # behaviors with no configuration path, and no lane signal existed
+      # anywhere in Task). Absent config = today's TUI behavior.
+      - id: tool-task
+        config:
+          worktreeIsolation: refuse
+          actorContract: trusted
 - id: persona
   name: '@deepseek-ai/dsh-persona'
   config:
@@ -348,28 +362,23 @@ workspace), expense-class on web.
    `process.cwd()` fallbacks (`payloads.ts:45-54,126-131`) resolve the
    same session workspace or omit the field — one decision point in
    `runPoint`, not per payload.
-5. **The worktree seam** (round-2/3 codex): the worktree invocation
-   carries a workspace and a **string session ID** in its payload
-   (`tool-git-worktree/src/hooks.ts:22-35,69-71`; task isolation even
-   supplies an empty ID, `subagent/task/src/worktree-isolation.ts:
-   210-212,261-263`). The bridge resolves the **live Session by ID**
-   (a miss or an empty ID skips the hook with the warn — the payload
-   workspace never rides `sandboxPolicy.resolve`, whose API derives
-   policy from session state, not a payload root,
-   `sandbox-policy/src/index.ts:118-123,224-249`); the payload
-   workspace is the hook workdir only after the **ownership check**
-   passes — but the worktree seam is DEFERRED with item 6 (round-8
-   critic P1: this paragraph referenced a deferred guard; item 6's
-   ownership gate ships in the follow-up, not here). What ships in
-   THIS PR for the worktree seam: the bridge resolves the live Session
-   by ID exactly as specified, and an empty-ID or missing-session
-   invocation skips the hook with a warn — and since the worktree tool
-   and Task worktree isolation are both gated off / refused on the web
-   lane (Non-goals), no web path can reach the empty-ID seam with a
-   live tree at stake. The TUI keeps today's seam behavior unchanged
-   (its empty-ID path is the pre-existing defect the follow-up fixes;
-   absent hook outputs are interpreted as default removal there —
-   round-4 codex P0, unchanged on the TUI in this PR).
+5. [DEFERRED WITH ITEMS 6-7] **The worktree seam ships NOTHING in this PR** (round-9 codex P0 +
+   critic P1, found independently: the earlier "empty-ID skips with a
+   warn" text was a **destructive TUI regression** — today an
+   empty-ID invocation DOES dispatch, so a configured hook's veto
+   keeps the tree, whereas skipping means no hook output, which
+   `tool-git-worktree/src/hooks.ts:104-108` reads as DEFAULT REMOVAL
+   and `worktree-exit.ts`/`worktree-isolation.ts` then force-remove
+   and delete the branch; codex reproduced both sides on the built
+   bridge with a mock shell). The entire worktree seam rework
+   (live-Session-by-ID resolution, ownership-gated payload workdir,
+   authorization-unavailable result) moves to the follow-up with
+   items 6-7. In THIS PR the bridge's worktree invocations run exactly
+   as today on BOTH lanes — no code change on that path — and the web
+   lane cannot reach it with a live tree at stake because the tool row
+   is disabled and Task refuses worktree isolation for every
+   definition (Non-goals). The follow-up's seed spec carries the
+   before/after veto table so the regression cannot be reintroduced.
 6. **Worktree ownership is session-keyed with an exclusive path
    reservation** — [DEFERRED to the follow-up by the round-8 re-scope;
    the text below is the seed spec for that PR, kept verbatim; on THIS
@@ -490,10 +499,17 @@ workspace), expense-class on web.
    `dshEnv` base layer, `runner-launch.ts:300-308`, is likewise derived
    from the filtered lookup — never raw `process.env`, round-7 critic
    P2). The harness's own secret-scrubbing policy is retained.
+   **A typed adapter carries the tombstones** (round-9 codex P1: the
+   pinned shell contract's env type does not admit `undefined` values,
+   so the tombstones land in a small in-repo adapter at the
+   shell/subprocess boundary rather than a cast at each call site; the
+   harness's managed `DSH_*` names keep their existing ownership — the
+   adapter never tombstones a managed name it does not understand).
    Test: a launch-`.env`-poisoned variable does NOT reach the hook
    child's observed environment (through BOTH the normal and the
    sandboxed execution paths — round-7 codex), while a
-   `user-env`-provenance variable does.
+   `user-env`-provenance variable does, and credential-shaped variables
+   stay excluded.
 
 **Tests** (round-4 critic P1: the moved-workspace case is the fold's
 core scenario and must be pinned): a dispatch double asserting (a)
@@ -590,11 +606,18 @@ shared root registry's unconditional `Map.set`/`Map.delete`
 (`agents.ts:235-254,278-289,360-389`) would let either owner's
 disposal erase the survivor (the CC and VWA presets standing-mount
 together can both contribute definitions). Catalog registrations
-carry owner-specific handles: a colliding id from a second owner is
-REFUSED with a named error (not silently overwritten), disposal is
-identity-checked (one owner's disposer never removes another's
-entry), and the test covers both unload orders and a rescan with CC
-and VWA mounted together.
+carry owner-specific handles, with **equivalent contributions shared
+rather than refused** (round-9 codex P1: a blanket refusal would let
+one colliding id disable an otherwise healthy CC or VWA mount): an
+owner contributing a definition STRUCTURALLY EQUAL to the incumbent's
+(id + agentType + systemPrompt + model + tools) shares it silently and
+registers its own disposer; only a GENUINELY CONFLICTING definition is
+refused, locally, with a named error and a tally entry — the mount
+stays loaded and its unrelated components stay available. Disposal is
+identity-checked (one owner's disposer never removes another's entry).
+Tests: both unload orders, a rescan with CC and VWA mounted together
+(catalog stays available after either unloads), and an explicitly
+conflicting pair (refused locally, mount alive).
 
 **Why removal rather than repair**: an external provider that wraps a
 local activation cannot satisfy the manager's
@@ -680,9 +703,13 @@ are NOT the whole story):
 green while the loader path leaked): a launch `.env` var does NOT reach
 the server's expanded env (HTTP headers/URLs AND the child process's
 observed environment — including an **SDK-inherited variable such as
-`TERM`**, round-2 codex), while a `user-env`-provenance var does; (b) a
-plugin-declared `mcpServers` entry mounts on web **with a FUNCTIONING
-fixture** (round-7 codex P1: the #502 probe's `process.exit(0)`
+`TERM`**, round-2 codex), while a `user-env`-provenance var does; (b) **inline and
+file-backed registrations assert SEPARATELY** (round-9 codex P1: the
+two mount through different contexts — plugin-inline through the
+glue-supplied context (`mcpSeam.ts:60-61`), file-backed explicitly
+through the ROOT (`cc-shell/src/index.ts:269`) — so one shared
+expectation conflates them): a plugin-declared `mcpServers` entry
+mounts on web **with a FUNCTIONING fixture** (round-7 codex P1: the #502 probe's `process.exit(0)`
 command exits before any tool call — the loaded tally increments even
 on a no-op or failed activation, `mcp.ts:63-67` +
 `mcpSeam.ts:71-105`; the fixture serves a callable sentinel tool and
@@ -702,7 +729,23 @@ and the rules marker is a valid `.mdc` file (`rules.ts:94-115`).
   unset). Plugin rules live inside plugin roots — workspace-independent
   — so the section is web-safe once mounted. The #502 web row's
   `pluginRules: false` disappears with the row.
-- **`/plugin` management** (round-1 critic P1-4 + rounds 4-5 codex:
+- **`/plugin` management — READ-ONLY on web in this PR** (round-10
+  re-scope: rounds 5-9 kept finding unbounded lifecycle defects in the
+  install pipeline — cross-process lock mutual exclusion, record
+  provenance, uninstall tombstones, marketplace source identity — all
+  of which are a SEPARATE workstream from the five component classes
+  and none of which CC mode needs to load plugins). What ships on web:
+  the command with `list` / `info` / `enable` / `disable` over the
+  existing records (no writes to the installation store, the cache or
+  a marketplace). `install` / `update` / `remove` / marketplace
+  operations are REFUSED on the web lane with a named error (the
+  `worktreeIsolation: refuse` idiom, same `tool-task`-style lane
+  config on the plugin row). The entire write contract below — workspace
+  authority, cache immutability, cross-process state transaction,
+  marketplace preflight and refresh serialization — becomes the
+  follow-up's SEED SPEC, kept verbatim and marked DEFERRED.
+
+  [DEFERRED — seed spec, none of it ships in this PR] (round-1 critic P1-4 + rounds 4-5 codex:
   the round-1 per-call-cwd text with its header-cwd extraction and
   launch-dir fallback is DELETED — superseded by the unified-authority
   paragraph below): **per-call workspace threading**. The harness
@@ -766,7 +809,22 @@ paths and must be web-scoped:
   patch (round-3 critic P1: name the knob and the patch, not just the
   policy).
 
-**`/plugin` unified workspace authority (round-2/4 codex)**: the
+**Task definition discovery resolves the committed workspace**
+(round-9 codex P1: the live-projection policy never reached Task's own
+discovery — `tool.ts:320-325` and `catalog.ts:158,226` call `cwdOf()`,
+which is `agent.session.header.cwd ?? process.cwd()`
+(`memory/src/paths.ts:206-208`), so a moved session's defs are stale and
+an unassigned session falls through to the LAUNCH directory). The
+`tool-task` row's config (same lane channel as §1) gains
+`discoveryWorkspace: live`: discovery and catalog generation resolve
+the live working-directory projection first, and **suppress the
+project leg entirely when no workspace is assigned** (a server session
+never inherits the launch directory's `.claude/agents`). Test:
+same-name definitions across a workspace move and a poisoned launch
+directory — the moved workspace's definition wins, the launch
+directory's is never listed.
+
+**`/plugin` unified workspace authority (round-2/4 codex):
 per-call `cwd` threads through the seam's selection paths too, with
 **one derivation everywhere** (round-4 codex P0: the earlier
 invocation-handler text still extracted the header cwd and fell back
@@ -843,6 +901,27 @@ codex P1 + critic P2):
 - **corruption recovery** (round-6 critic P1): a `--repair`/purge
   action evicts an entry ONLY when no live record references it,
   re-deriving content identity from the marketplace source;
+- **scope-aware uninstall tombstones** (round-9 codex P1, a
+  round-7 residue this document never folded): an uninstall tombstone
+  written for a project record must not disable the eligible USER
+  fallback of the same id — deletion semantics are scope-aware and a
+  project uninstall leaves the user installation executable (dual-home
+  regression);
+- **exclusive lock acquisition** (round-9 codex P1: the round-8
+  prescription said "take a cross-process lock file" without stating
+  mutual exclusion): exclusive acquisition (create-exclusive or
+  advisory-lock primitive, never last-writer-wins), owner-checked
+  release, defined crash recovery (stale-owner timeout + explicit
+  takeover record), and ONE lock spanning refresh → source
+  materialization → state commit. Race tests: refresh/install,
+  install/install, repair/install;
+- **marketplace source identity bound to provenance** (round-9 codex
+  P1): a project-scope marketplace registration may not replace the
+  source a USER installation's update reads — the update resolves the
+  marketplace named by the INSTALLATION's provenance, and a conflicting
+  same-name marketplace across scopes requires explicit user-scope
+  authorization. Test: conflicting same-name marketplaces in two
+  scopes, update from each record hits its own source;
 - **cross-process publish**: the destination publish is atomic
   (temp-dir + rename), so two manager processes racing to publish the
   same (id, version) converge on one entry. **Cross-process state
@@ -953,8 +1032,10 @@ asserting their absence).
    and §5 put their heaviest tests in the last two) — all green
    (`CI=true vitest run <paths>`).
 3. **Live boot probe** (retargeted `web-cc-layer-probe.mjs`): boot the
-   web profile, select the `cc` preset for a session (registry read/
-   select through the settings seam), then the #502 ten assertion groups
+   web profile, select the `cc` preset for a session **through the
+   session Remote endpoint** and assert the committed selection is
+   reflected back (round-9 codex P2: a registry read is not proof the
+   session committed the selection), then the #502 ten assertion groups
    with inverted expectations (components loaded, hooks dispatched with
    the session workspace, one child per plugin-agent delegation,
    provenance-filtered MCP, rules section rendered, `/plugin`
