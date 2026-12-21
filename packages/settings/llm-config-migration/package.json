@@ -1,7 +1,7 @@
 {
   "name": "@dsh-cc/llm-config-migration",
   "description": "One-time settings.json to profile-patch model-config migration: copies the legacy llm-pi-ai / agent-default-model user sections into the entry configs through the three-way migration entrypoints, with per-row durable markers and a readiness gate that makes empty reads unable to freeze as success",
-  "version": "0.9.7",
+  "version": "0.10.0-rc.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/dsh-cc/dsh-cc.git",
