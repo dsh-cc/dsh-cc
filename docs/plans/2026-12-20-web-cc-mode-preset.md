@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 5 — folded from review rounds 1-4 (round 4: codex NO-GO 4×P0+3×P1, wrapper mechanism runtime-verified; critic GO-WITH-CONDITIONS 2×P1+1×P1+1×P2 — all folded; grok seat absent r1-r4: bridge balance exhausted); round-5 re-review pending
+- **Status**: Rev 6 — folded from review rounds 1-5 (round 5: codex NO-GO 3×P0, wrapper four-patch YAML runtime-verified sound; critic GO-WITH-CHANGES 1×P1+1×P2 — all folded; grok seat absent throughout: bridge balance exhausted); round-6 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -154,7 +154,10 @@ loader probes seams at mount time (`cc-plugin-loader/src/index.ts:
 264-270`) and provider removal does NOT remove the loader's dependency
 on the `subagents` seam for `getProvider` duplicate preflight and the
 Task catalog); `config: {}` on the hooks row deletes `configPath`
-(web hook sources are plugin declarations and settings only).
+(web hook sources are plugin declarations, settings, and the operator's
+`$DSH_HOME/hooks.json` — §2 item 7; the executed hook's inherited
+environment follows the §4 provenance-filtered lookup, round-5 codex
+residue).
 
 The TUI wrapper (`agent.cordis.yml`) and the VWA wrapper
 (`agent.vwa.cordis.yml`) are **unchanged** — no patches, the shared body
@@ -351,11 +354,34 @@ workspace), expense-class on web.
      distinguishes "authorization unavailable" (preserve the tree,
      warn) from "no hooks" (today's default removal), and a plugin's
      veto/replacement hook survives);
+   - **Task's separate implementation is covered** (round-5 codex P0):
+     Task runs its own Git shell without session policy
+     (`worktree-isolation.ts:136-143` — threads the parent Session's
+     policy like `exec.ts`), validates the computed path BEFORE the
+     creation hook but lets the hook REPLACE it
+     (`worktree-isolation.ts:188-190,209-235`) — the reservation is
+     (re)acquired transactionally on the FINAL canonical path whenever
+     a hook replaces it, and a branch name derived from the original
+     slug is re-derived or refused on mismatch — its settlement path
+     (`worktree-isolation.ts:273-283`) goes through the same
+     ownership-verified removal, and its parent-directory derivation
+     (`worktree-isolation.ts:375-378`) follows the live projection /
+     the parent session's workspace, never the raw process cwd;
+   - **ownership records persist across restarts** (round-5 critic
+     risk): the reservation and session-identity record are persisted
+     alongside the worktree (a state file inside the worktree's git
+     metadata), so a web-server restart does not orphan an on-disk
+     tree. A post-restart operation on an unowned-or-stale-identity
+     tree **never force-removes**: it preserves the tree and demands
+     explicit re-adoption or manual cleanup. Tests: a restart fixture —
+     the tree survives, a destructive exit without re-adoption is
+     refused;
    - tests: interleaved sessions (B's enter/exit on A's worktree
      refused with an explicit error; a prohibited cross-session removal
      never reaches the branch delete); racing adoption (the loser
      refuses); Task isolation with a veto hook preserves the tree, and
-     with a replacement hook runs the replaced script.
+     with a replacement hook runs the replaced script (and the
+     replacement path is reservation-checked).
 
 7. **The bridge's own ambient sources** (round-4 codex P1): with
    `config: {}` the bridge defaults `configPath` to
@@ -417,9 +443,12 @@ surface has no working consumer on either lane.
 1. `mountAgents` stops registering `AgentProvider` instances with the
    subagents service. It keeps (and keeps transactionally rolling back)
    the `ccPluginAgents` registry records — that registry is the
-   authoritative catalog the Task tool reads (rc.5 removed the service's
-   provider enumeration, so the provider registration served no listing
-   consumer either).
+   authoritative catalog the Task tool reads (the service's provider
+   enumeration surface was already absent on the pinned 0.3.0-rc.4 —
+   `SubagentRuntime` exposes `getProvider`/`registerProvider` only —
+   so the provider registration served no listing consumer either;
+   round-5 critic P2 citation fix: the historical "rc.5" label referred
+   to the pre-0.3.0 line and is dropped).
 2. `AgentProvider` is deleted along with its `start()`, the
    `SubagentsSeam` no longer needs `registerProvider`/`startActivation`
    faces in the loader, and the loader's devDependency edge on the
@@ -542,20 +571,23 @@ discovery** (the discovery-home leg is the round-2 addition).
   unset). Plugin rules live inside plugin roots — workspace-independent
   — so the section is web-safe once mounted. The #502 web row's
   `pluginRules: false` disappears with the row.
-- **`/plugin` management** (round-1 critic P1-4: a `() => string`
-  provider on the construction-time singleton cannot see the calling
-  session — the service is root-published register-if-absent and every
-  `CcPluginManagerSeam` method takes only `(arg, { scope })`):
-  **per-call cwd threading**. The harness `CommandInvocation` carries
-  `agent: Agent`; the `/plugin` command handlers
-  (`command-plugin/src/index.ts:69` closes over the mount-time fiber ctx)
-  extract `invocation.agent.session.header.cwd` and pass it as a new
-  `cwd` field in each seam method's options; `CcPluginManagerSeam`
-  (`command-plugin/src/manage.ts:41-57`) and the manager API behind it
-  (`@dsh-cc/plugin-manager`) thread it to the project-scope reads and
-  writes that today bind `process.cwd()`
-  (`cc-shell/src/ccPluginManager.ts:43`). A missing agent falls back to
-  the launch dir with a warn. The `/plugin` command's input descriptors:
+- **`/plugin` management** (round-1 critic P1-4 + rounds 4-5 codex:
+  the round-1 per-call-cwd text with its header-cwd extraction and
+  launch-dir fallback is DELETED — superseded by the unified-authority
+  paragraph below): **per-call workspace threading**. The harness
+  `CommandInvocation` carries `agent: Agent`; the `/plugin` command
+  handlers (`command-plugin/src/index.ts:69` closes over the
+  mount-time fiber ctx) extract the **live committed workspace** (the
+  working-directory projection, not the header cwd) and pass it as a
+  new `cwd` field in each seam method's options;
+  `CcPluginManagerSeam` (`command-plugin/src/manage.ts:41-57`) and the
+  manager API behind it (`@dsh-cc/plugin-manager`) thread it to the
+  project-scope reads and writes that today bind `process.cwd()`
+  (`cc-shell/src/ccPluginManager.ts:43`). The manager's own
+  missing-cwd-to-`process.cwd()` default
+  (`compat/cc-plugin-manager/src/index.ts:105-113`) is REMOVED — a
+  missing workspace is never reconstructed by the manager (round-5
+  codex). The `/plugin` command's input descriptors:
   the command surface gains the descriptor metadata the web command
   palette renders (`CcPluginCommandInfo` already carries it; the manager
   subcommands expose their option schema through the same
@@ -612,6 +644,23 @@ workspace, not the process dir (`marketplace.ts:94-96,239`). Tests:
 same-ID operations across two workspaces (disjoint), a mid-session
 workspace move (the moved workspace's records are selected), and a
 missing workspace (refused).
+
+**Installation storage is scope-isolated** (round-5 codex P0 — a NEW
+defect, both lanes): the manager's cache destination is derived solely
+from marketplace + plugin + version (`install.ts:51-53,139-143`), and
+`update.ts:61-72` reuses it, so a project-scope installation of the
+same ID and version can **replace the executable files referenced by an
+existing user installation** — the record-level scope filter
+(`discovery.ts:274-305`) cannot see the mutation, and a web rescan
+would execute the changed files through the still-eligible user
+record. The fix: cached installations are **content-keyed and
+immutable** — an install into a path whose existing contents do not
+match the record's content identity is REFUSED (never overwritten);
+each (id, version) resolves to exactly one immutable cache entry,
+shared across scopes by reference. Tests: a same-ID/same-version
+project install against a mounted user installation does not change
+the user plugin's files or behavior (byte-compare plus a
+post-install rescan executing the ORIGINAL code).
 
 **Tests**: (a) a plugin with `rules/` renders its text in an assembled
 web prompt's `cc:plugin-rules` section; (b) a `/plugin` project-scope
