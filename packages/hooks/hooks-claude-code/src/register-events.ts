@@ -105,7 +105,9 @@ export function registerEvents(deps: ListenerDeps): void {
     // the vendored one share the event name); at runtime the vendored registry
     // is the only `tools` service, so the value is always ours. See package README.
     const ccExec = exec as ToolExecution
-    const merged = await runPoint('PreToolUse', ccExec.name, preToolPayload(ctx, ccExec, ccExec.agent !== undefined && liveSubagentIds.has(ccExec.agent.id)), { ...exec.agent ? { agent: exec.agent } : {}, turn, signal: exec.signal })
+    // A sessionless tool execution attests `session: null` (§2 item 3): its
+    // configured hooks skip with a warn instead of running in the launch dir.
+    const merged = await runPoint('PreToolUse', ccExec.name, preToolPayload(ctx, ccExec, ccExec.agent !== undefined && liveSubagentIds.has(ccExec.agent.id)), { ...(ccExec.agent !== undefined ? { agent: ccExec.agent } : { session: null }), turn, signal: exec.signal })
     const halted = turnSafety.applyHalt('PreToolUse', merged, exec.agent)
     turnSafety.surfaceNotices('PreToolUse', merged, exec.agent)
     if (halted) return { kind: 'deny', reason: merged.stopReason ?? 'halted by PreToolUse hook' }
@@ -139,11 +141,11 @@ export function registerEvents(deps: ListenerDeps): void {
     const ccExec = exec as ToolExecution
     const turn = lastTurn(exec.agent)
     if (result.isError) {
-      detached.track(runPoint('PostToolUseFailure', ccExec.name, postToolFailurePayload(ctx, ccExec, result, ccExec.agent !== undefined && liveSubagentIds.has(ccExec.agent.id)), { ...exec.agent ? { agent: exec.agent } : {}, signal: exec.signal ?? detached.signal })
+      detached.track(runPoint('PostToolUseFailure', ccExec.name, postToolFailurePayload(ctx, ccExec, result, ccExec.agent !== undefined && liveSubagentIds.has(ccExec.agent.id)), { ...(ccExec.agent !== undefined ? { agent: ccExec.agent } : { session: null }), signal: exec.signal ?? detached.signal })
         .then((merged) => { turnSafety.detachedOutcome('PostToolUseFailure', merged, exec.agent) })
         .catch((error: unknown) => { ctx.logger.warn(`hooks-claude-code: PostToolUseFailure hook failed: ${String(error)}`) }))
     }
-    const merged = await runPoint('PostToolUse', ccExec.name, postToolPayload(ctx, ccExec, result, ccExec.agent !== undefined && liveSubagentIds.has(ccExec.agent.id)), { ...exec.agent ? { agent: exec.agent } : {}, turn, signal: exec.signal })
+    const merged = await runPoint('PostToolUse', ccExec.name, postToolPayload(ctx, ccExec, result, ccExec.agent !== undefined && liveSubagentIds.has(ccExec.agent.id)), { ...(ccExec.agent !== undefined ? { agent: ccExec.agent } : { session: null }), turn, signal: exec.signal })
     const halted = turnSafety.applyHalt('PostToolUse', merged, exec.agent)
     turnSafety.surfaceNotices('PostToolUse', merged, exec.agent)
     if (halted) {
@@ -228,7 +230,10 @@ export function registerEvents(deps: ListenerDeps): void {
     // that keeps its recorded add-only semantics.)
     liveSubagentIds.add(info.id)
     if (child !== undefined) subagentChildren.set(info.runId, child)
-    detached.track(runPoint('SubagentStart', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStart', info, child), { ...child ? { agent: child } : {}, signal: detached.signal })
+    // An unavailable child (unregistered/remote) attests `session: null` (§2
+    // item 3): configured hooks skip with a warn instead of running in the
+    // launch dir.
+    detached.track(runPoint('SubagentStart', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStart', info, child), { ...(child !== undefined ? { agent: child } : { session: null }), signal: detached.signal })
       .then((merged) => {
         turnSafety.detachedOutcome('SubagentStart', merged, child !== undefined && lateInject.stranded(child) ? undefined : child)
         const context = turnSafety.contextFrom(merged)
@@ -241,7 +246,7 @@ export function registerEvents(deps: ListenerDeps): void {
     subagentChildren.delete(info.runId)
     subagentIds.add(info.id)
     liveSubagentIds.delete(info.id)
-    detached.track(runPoint('SubagentStop', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStop', info, child), { ...child ? { agent: child } : {}, signal: detached.signal })
+    detached.track(runPoint('SubagentStop', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStop', info, child), { ...(child !== undefined ? { agent: child } : { session: null }), signal: detached.signal })
       .then((merged) => { turnSafety.detachedOutcome('SubagentStop', merged, child) }))
   })
 
@@ -253,7 +258,8 @@ export function registerEvents(deps: ListenerDeps): void {
   // chain decides (`ask`/no-decision delegate to `next()`). F2: a `continue:false`
   // hook rejects and cancels.
   ctx.on('approval/request', async (req: ApprovalRequest, next): Promise<ApprovalOutcome> => {
-    const merged = await runPoint('PermissionRequest', '', permissionRequestPayload(ctx, req, req.agent !== undefined && liveSubagentIds.has(req.agent.id)), { ...req.agent ? { agent: req.agent } : {}, signal: req.signal ?? detached.signal })
+    // An agentless approval request attests `session: null` (§2 item 3, same skip class).
+    const merged = await runPoint('PermissionRequest', '', permissionRequestPayload(ctx, req, req.agent !== undefined && liveSubagentIds.has(req.agent.id)), { ...(req.agent !== undefined ? { agent: req.agent } : { session: null }), signal: req.signal ?? detached.signal })
     const halted = turnSafety.applyHalt('PermissionRequest', merged, req.agent)
     turnSafety.surfaceNotices('PermissionRequest', merged, req.agent)
     if (halted || merged.decision === 'deny') return 'rejected'
@@ -265,13 +271,14 @@ export function registerEvents(deps: ListenerDeps): void {
   // observer and dispatch on the recorded event type (all emit-shaped).
   ctx.on('session/event', (session: Session, event: SessionEvent) => {
     if (event.type === 'approval/decided' && event.data.outcome === 'rejected') {
-      detached.track(runPoint('PermissionDenied', '', permissionDeniedPayload(ctx, session), { signal: detached.signal })
+      // Session-carrying agentless dispatch (§2 item 3): pass the session so the hook runs in ITS workspace.
+      detached.track(runPoint('PermissionDenied', '', permissionDeniedPayload(ctx, session), { session, signal: detached.signal })
         .then((merged) => { turnSafety.detachedOutcome('PermissionDenied', merged) })
         .catch((error: unknown) => { ctx.logger.warn(`hooks-claude-code: PermissionDenied hook failed: ${String(error)}`) }))
       return
     }
     if (event.type === 'approval/asked') {
-      detached.track(runPoint('Notification', 'permission_prompt', notificationPayload(ctx, session, event), { signal: detached.signal })
+      detached.track(runPoint('Notification', 'permission_prompt', notificationPayload(ctx, session, event), { session, signal: detached.signal })
         .then((merged) => { turnSafety.detachedOutcome('Notification', merged) })
         .catch((error: unknown) => { ctx.logger.warn(`hooks-claude-code: Notification hook failed: ${String(error)}`) }))
       return
@@ -280,7 +287,7 @@ export function registerEvents(deps: ListenerDeps): void {
     // core session map), so compare the type as a widened string; the payload here
     // only needs the session.
     if ((event.type as string) === 'compaction/end') {
-      detached.track(runPoint('PostCompact', '', postCompactPayload(ctx, session), { signal: detached.signal })
+      detached.track(runPoint('PostCompact', '', postCompactPayload(ctx, session), { session, signal: detached.signal })
         .then((merged) => { turnSafety.detachedOutcome('PostCompact', merged) })
         .catch((error: unknown) => { ctx.logger.warn(`hooks-claude-code: PostCompact hook failed: ${String(error)}`) }))
     }
@@ -294,7 +301,7 @@ export function registerEvents(deps: ListenerDeps): void {
     turnSafety.releaseSession(session.header.id)
     errorStreak.releaseSession(session.header.id)
     continuation.releaseSession(session.header.id)
-    detached.track(runPoint('SessionEnd', '', sessionEndPayload(ctx, session), { signal: detached.signal })
+    detached.track(runPoint('SessionEnd', '', sessionEndPayload(ctx, session), { session, signal: detached.signal })
       .then((merged) => { turnSafety.detachedOutcome('SessionEnd', merged) })
       .catch((error: unknown) => { ctx.logger.warn(`hooks-claude-code: SessionEnd hook failed: ${String(error)}`) }))
   })
@@ -323,7 +330,10 @@ export function registerEvents(deps: ListenerDeps): void {
     jobs.events.subscribe({ owners: 'scope' }, (event) => {
       if (event.type !== 'registered' || seenJobs.has(event.job.id)) return
       seenJobs.add(event.job.id)
-      detached.track(runPoint('TaskCreated', '', taskCreatedPayload(ctx, event.job), { signal: detached.signal })
+      // A job registration holds no Session (`session: null`, §2 item 3): a
+      // configured TaskCreated hook skips with a warn instead of running in
+      // the server launch dir.
+      detached.track(runPoint('TaskCreated', '', taskCreatedPayload(ctx, event.job), { session: null, signal: detached.signal })
         .then((merged) => { turnSafety.detachedOutcome('TaskCreated', merged) })
         .catch((error: unknown) => { ctx.logger.warn(`hooks-claude-code: TaskCreated hook failed: ${String(error)}`) }))
     })

@@ -73,6 +73,11 @@ Your concise coding and communication instructions here.
 
 When `keep-coding-instructions` is `false`, the contributed section states that it replaces the default coding-instruction section; when `true` (the default), the default coding instructions are retained alongside the style's prose. Malformed or missing frontmatter fails the plugin load loud.
 
+The two discovery legs are configurable:
+
+- `projectDiscovery` (`'project-first'` by default, i.e. the two directories above) — `'user-only'` suppresses the project/launch-directory leg entirely, so only the harness home contributes; the project directory is never probed and its styles are not selectable.
+- `dirs` replaces both computed directories when given. Leaving the key out keeps the computed pair; an explicit empty list (`dirs: []`) disables custom-style loading.
+
 ### Selection
 
 The active style is the settings key `outputStyle` in the `cc-output-styles` namespace, layered over the plugin composition `outputStyle` config. Without a settings provider the composition value stands; then `/output-style` still switches in-session.

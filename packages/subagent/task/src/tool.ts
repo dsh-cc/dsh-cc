@@ -40,7 +40,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { AgentDefinition } from '@dsh-cc/claude-code-agents'
 import { defineTool } from '@dsh-cc/tools'
-import { cwdOf } from '@dsh-cc/memory'
 import type { ModelRoutes } from '@dsh-cc/model-aliases'
 import { applyActorContract, classifyEphemeral, gateCandidates } from '@dsh-cc/claude-code-agents'
 import { resolveSpawnEffort, toAgentOptions } from '@dsh-cc/model-aliases'
@@ -67,6 +66,14 @@ import {
   mountWorktreeIsolation,
   SubagentWorktreeRegistry,
 } from './worktree-isolation.ts'
+import {
+  assertWorktreeIsolationAllowed,
+  dispatchWorkspace,
+  type TaskArgs,
+  type TaskToolOptions,
+} from './lane-policy.ts'
+
+export type { TaskToolOptions } from './lane-policy.ts'
 
 export {
   MAX_LIVE_CONTINUABLE_CHILDREN,
@@ -95,6 +102,7 @@ export {
   EPHEMERAL_PROMOTION_NOTICE,
   EPHEMERAL_WORKTREE_REJECT,
 } from './ephemeral-dispatch.ts'
+export { WORKTREE_ISOLATION_REFUSED } from './ephemeral-dispatch.ts'
 
 /**
  * Tool names this composition keeps restrictable without registering a
@@ -113,20 +121,6 @@ export {
  */
 const RESERVED_TOOL_NAMES = ['subagent', 'workflow'] as const
 
-interface TaskArgs {
-  /** The CC agent type to dispatch to; omit for a plain spawn. */
-  subagent_type?: string
-  /** A short (3-5 word) task label, persisted with the child run. */
-  description: string
-  /** The task text delivered as the child's first user message. */
-  prompt: string
-  /**
-   * Start the child as a durable background agent and return immediately with
-   * its agent id; the child's report/finish notice arrives as a waking message.
-   * Default false (foreground, wait for the final text).
-   */
-  run_in_background?: boolean
-}
 
 /**
  * Register the Task tool.
@@ -143,6 +137,7 @@ export function registerTaskTool(
   pluginIndex: PluginAgentIndex = new PluginAgentIndex(ctx),
   /** §3.4: the one-shot ledger, armed as the TTL reaper's kill log. */
   reaperLedger?: EphemeralReaperLedger,
+  options: TaskToolOptions = {},
 ): (() => void) | undefined {
   const tools = ctx.get('tools') as {
     register(def: unknown): () => void
@@ -263,12 +258,17 @@ export function registerTaskTool(
       const disposals = continuableDisposalsOf(ctx)
 
       const type = args.subagent_type?.trim()
+      // ONE live resolution per dispatch (design §5); `null` marks genuinely
+      // absent so the file layer and the pin capture are suppressed.
+      const workspace = dispatchWorkspace(ctx, agent, options)
+      const { captureWorkspace } = workspace
       const base = {
         label: args.description,
         prompt: [{ type: 'text' as const, text: args.prompt }],
         parent: agent,
         signal: exec.signal,
         maxDepth: DEFAULT_MAX_DEPTH,
+        ...(captureWorkspace === undefined ? {} : { captureWorkspace }),
       }
 
       const disabled = backgroundTasksDisabled()
@@ -290,9 +290,9 @@ export function registerTaskTool(
             + 'run_in_background: true.',
           )
         }
-        // rc.5 flat spec: label/signal never ride inside a spread — destructure
-        // them out of `base`, spread the request rest (prompt/parent/maxDepth).
-        const { label, signal, ...forkRequest } = base
+        // rc.5 flat spec: label/signal never ride inside a spread.
+        // capture-only metadata: stripped so it never reaches an activation spec.
+        const { label, signal, captureWorkspace: _captureMetadata, ...forkRequest } = base
         const activation = await seam.startActivation({
           provider: FORK_SENTINEL,
           label,
@@ -317,15 +317,22 @@ export function registerTaskTool(
         }
       }
 
-      const root = cwdOf(agent)
-      let definition = await registry.resolve(root, type)
+      // The discovery root rides the SAME resolution: a genuinely-absent
+      // workspace suppresses the file layer entirely (absent config keeps
+      // today's `cwdOf(agent)`).
+      const root = workspace.cwd
+      let definition = root === undefined
+        ? undefined
+        : await registry.resolve(root, type)
       if (definition === undefined) {
         // Fall through to the seam's plugin agents (exact scoped-id match).
         // Builtin providers are excluded by the index's structural guard.
         definition = pluginIndex.resolve(type)
       }
       if (definition === undefined) {
-        const fileTypes = (await registry.list(root)).map(def => def.agentType)
+        const fileTypes = root === undefined
+          ? []
+          : (await registry.list(root)).map(def => def.agentType)
         const pluginIds = pluginIndex.knownIds()
         const available = [...fileTypes, ...pluginIds].join(', ')
         throw new Error(
@@ -344,6 +351,7 @@ export function registerTaskTool(
       const dispatchDefinition = async (definition: AgentDefinition): Promise<
         Awaited<ReturnType<typeof collectForeground>> | Awaited<ReturnType<typeof startBackground>>
       > => {
+        assertWorktreeIsolationAllowed(options, definition)
         const routes = ctx.get('ccModelRoutes') as ModelRoutes | undefined
         const route = routes?.resolve(definition.model)
         // Precedence: resolver-resolved effort ($level suffix / alias target)
@@ -353,11 +361,8 @@ export function registerTaskTool(
         const agentOptions = spawnEffort === undefined
           ? toAgentOptions(route)
           : { ...toAgentOptions(route), reasoningEffort: spawnEffort }
-        // LIVE known set, read at execute time so MCP tools mounted or deferred
-        // after this plugin's apply (including hash-suffixed public names) are
-        // all restrictable candidates for the child's filter. Pass the calling
-        // agent: MCP tools live on the standing-scope layer, which the global
-        // view (no scope) does not include.
+        // LIVE known set at execute time (hash-suffixed deferred MCP names included);
+        // pass the agent: standing-scope MCP tools are absent from the global view.
         const knownNames = tools.restrictableNames?.(agent)
           ?? new Set((tools.definitions?.(agent) ?? tools.getAll?.(agent) ?? []).map(tool => tool.name))
         const toolFilter = definition.toolRestriction !== undefined

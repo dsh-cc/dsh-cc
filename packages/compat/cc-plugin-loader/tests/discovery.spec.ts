@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { discoverCcPluginRoots } from '../src/discovery.ts'
+import { discoverCcPluginRoots, resolveClaudeHome } from '../src/discovery.ts'
 
 const temps: string[] = []
 
@@ -481,6 +481,68 @@ describe("discoverCcPluginRoots scope: 'user' mode", () => {
     } finally {
       if (stagedEnv === undefined) delete process.env.CLAUDE_CONFIG_DIR
       else process.env.CLAUDE_CONFIG_DIR = stagedEnv
+    }
+  })
+
+  it('never evaluates process.cwd() in user-scope mode (design 2026-12-20-web-cc-mode-preset Goal 0, round-13)', async () => {
+    const install = await installRoot('tavily')
+    const claude = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: { 'tavily@official': [record(install)] },
+    })
+    const dsh = await rawHome({})
+    const cwdSpy = vi.spyOn(process, 'cwd').mockImplementation(() => {
+      throw new Error('ambient process.cwd() read in user-scope discovery')
+    })
+    try {
+      expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh, scope: 'user' }))
+        .toEqual([{ root: install, nameHint: 'tavily' }])
+    } finally {
+      cwdSpy.mockRestore()
+    }
+    // Positive control: the DEFAULT path keeps the documented cwd fallback.
+    const controlSpy = vi.spyOn(process, 'cwd').mockReturnValue('/tmp/dsh-cc-discovery-control-')
+    try {
+      discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh })
+      expect(controlSpy).toHaveBeenCalled()
+    } finally {
+      controlSpy.mockRestore()
+    }
+  })
+
+  it('threads the provenance env lookup into the CLAUDE_CONFIG_DIR home default (design §4 discovery-home leg)', async () => {
+    const stagedEnv = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = '/tmp/dsh-cc-launch-poisoned-claude-home' // the materialized launch-`.env` value
+    try {
+      // The materialized ambient value wins only when no lookup is threaded (TUI default).
+      expect(resolveClaudeHome()).toBe('/tmp/dsh-cc-launch-poisoned-claude-home')
+      // Allowed-layers miss → the ~/.claude default, never the ambient value.
+      expect(resolveClaudeHome(undefined, () => undefined)).toBe(join(homedir(), '.claude'))
+      // Allowed-layers hit wins.
+      expect(resolveClaudeHome(undefined, name => (name === 'CLAUDE_CONFIG_DIR' ? '/allowed/claude' : undefined))).toBe('/allowed/claude')
+      // The explicit argument still beats everything.
+      expect(resolveClaudeHome('/explicit')).toBe('/explicit')
+    } finally {
+      if (stagedEnv === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = stagedEnv
+    }
+    // End to end at the discovery surface: with the filtered lookup threaded,
+    // the home the allowed layers carry is used even though the ambient
+    // CLAUDE_CONFIG_DIR points somewhere else.
+    const install = await installRoot('tavily')
+    const home = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: { 'tavily@official': [record(install)] },
+    })
+    const stagedEnv2 = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = '/tmp/dsh-cc-launch-poisoned-claude-home'
+    try {
+      const env = (name: string): string | undefined => (name === 'CLAUDE_CONFIG_DIR' ? home : undefined)
+      expect(discoverCcPluginRoots({ claudeHome: undefined, dshHome: home, env, scope: 'user' }))
+        .toEqual([{ root: install, nameHint: 'tavily' }])
+    } finally {
+      if (stagedEnv2 === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = stagedEnv2
     }
   })
 

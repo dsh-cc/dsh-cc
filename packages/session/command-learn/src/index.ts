@@ -15,6 +15,7 @@ import z from '@deepseek-ai/schemastery'
 import { helpable } from '@dsh-cc/command-usage'
 import { MemoryIndexConflictError, projectSlug } from '@dsh-cc/memory'
 import { LearnedSkillStore, sanitizeLearnedDescription } from '@dsh-cc/skill-loader'
+import { getSessionCwd } from '@dsh-cc/session-cwd'
 import type {} from '@deepseek-ai/dsh-skill'
 import { runForensics, type ForensicsResult } from '@dsh-cc/session-forensics'
 import { isoDate, renderBlock, renderFinding } from './render.ts'
@@ -138,8 +139,18 @@ export function renderDryRun(result: ForensicsResult): string {
   return `${head}\n${result.findings.length} finding(s):\n${listed}\n\nProposed session-learnings.md block:\n\n${renderBlock(result, new Date().toISOString().slice(0, 10))}`
 }
 
-/** Execute `/learn`: dry-run renders findings + proposed block; apply writes. */
-async function executeLearn(ctx: Context, request: LearnRequest): Promise<CommandResult> {
+/**
+ * Execute `/learn`: dry-run renders findings + proposed block; apply writes.
+ *
+ * Every workspace-sensitive read below — history selection, the memory
+ * writeback, and the promotion path's claimant lookup — takes ONE resolved
+ * invocation workspace: the invoking session's own working directory through
+ * the `@dsh-cc/session-cwd` facade (service-backed live projection first,
+ * legacy `worktree/entered` fold, then the session header cwd). Never
+ * `process.cwd()`: a web/API session is not launched where it works, and the
+ * promotion collision check must see the same tree the memory write lands in.
+ */
+async function executeLearn(ctx: Context, request: LearnRequest, invocation: CommandInvocation): Promise<CommandResult> {
   const section = readSection(ctx)
   if (section?.enabled === false) {
     return { kind: 'success', text: '/learn is disabled (`cc-learn.enabled` is false in settings).' }
@@ -149,10 +160,11 @@ async function executeLearn(ctx: Context, request: LearnRequest): Promise<Comman
   }
   const { days, minOccurrences } = resolveOptions(section, request)
   const home = resolveDshHome()
+  const workspace = getSessionCwd(invocation.agent)
   const result = await runForensics(join(home, 'sessions'), {
     days,
     minOccurrences,
-    ...(request.all ? {} : { project: sessionsProjectKey(process.cwd()) }),
+    ...(request.all ? {} : { project: sessionsProjectKey(workspace) }),
   })
   const promote = request.promote
   // promote implies apply: a promotion without the memory write is not a
@@ -164,7 +176,7 @@ async function executeLearn(ctx: Context, request: LearnRequest): Promise<Comman
   }
   let outcome: ApplyOutcome
   try {
-    outcome = await applyLearnings(ctx.fs, join(home, 'memory'), process.cwd(), result)
+    outcome = await applyLearnings(ctx.fs, join(home, 'memory'), workspace, result)
   } catch (error) {
     // Exhausted rebases: a concurrent memory writer kept changing the index.
     // Surfaced through the existing error channel so the user can retry.
@@ -189,7 +201,11 @@ async function executeLearn(ctx: Context, request: LearnRequest): Promise<Comman
   const store = new LearnedSkillStore({
     dshHome: home,
     listClaimants: async () => {
-      const candidates = await ctx.skills.list({ cwd: process.cwd() })
+      // Same resolved workspace as the history/memory legs, and an explicit
+      // `scope`: without it `skills.list({ cwd })` reads the GLOBAL layer
+      // alone, so a plugin-contributed skill would be invisible to the
+      // collision check.
+      const candidates = await ctx.skills.list({ cwd: workspace, scope: invocation.agent })
       // SkillSummary carries {name, provider, source}; map straight in —
       // the store keys shadowed-vs-stale on `source`.
       return candidates.map(candidate => ({ name: candidate.name, provider: candidate.provider, source: candidate.source }))
@@ -247,7 +263,7 @@ export function apply(ctx: Context): void {
     name: 'learn',
     description: 'distill recurring session failure patterns into memory (dry-run by default)',
     input: { hint: '[apply] [all] [days=N] [promote=<name>]' },
-    handler: (invocation: CommandInvocation) => executeLearn(ctx, parseLearn(invocation.rawInput)),
+    handler: (invocation: CommandInvocation) => executeLearn(ctx, parseLearn(invocation.rawInput), invocation),
   }, {
     subcommands: [
       { word: 'apply', summary: 'write the session-learnings.md memory topic (default is a dry run)' },

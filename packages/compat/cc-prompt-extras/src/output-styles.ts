@@ -74,8 +74,18 @@ export interface Config {
   /**
    * Explicit custom-style directories, replacing the computed project and
    * harness directories. Later directories override same-named earlier styles.
+   * Absent (`undefined`) means "not configured" and keeps the computed
+   * directories; an explicit `[]` disables custom-style loading entirely.
    */
-  dirs?: string[]
+  dirs?: string[] | undefined
+  /**
+   * Which discovery legs contribute custom styles. `'project-first'` (the
+   * default, i.e. today's behavior when the key is absent) reads the project
+   * directory above and the harness home; `'user-only'` (the web preset)
+   * suppresses the project/launch-directory leg entirely, so only the harness
+   * home contributes. Ignored when `dirs` is given explicitly.
+   */
+  projectDiscovery?: 'project-first' | 'user-only'
 }
 
 /** Runtime schema for the output-style plugin config. */
@@ -83,16 +93,23 @@ export const Config: z<Config> = z.object({
   outputStyle: z.string().default(DEFAULT_OUTPUT_STYLE),
   projectRoot: z.string(),
   harnessHome: z.string(),
-  dirs: z.array(z.string()),
+  // `z.array(z.string())` alone materializes an ABSENT `dirs` as `[]`, which
+  // would make the computed project/harness-home discovery below unreachable —
+  // the documented behavior (README: `<project>/.claude/output-styles` plus
+  // `~/.dsh/output-styles`). The `z.const(undefined)` union member keeps
+  // "not configured" distinct from an explicit empty `dirs`.
+  dirs: z.union([z.array(z.string()), z.const(undefined)]),
+  projectDiscovery: z.union([z.const('project-first'), z.const('user-only')]),
 })
 
 /** The custom-style directories contributing to the plugin load. */
 function styleDirectories(config: Config): string[] {
   if (config.dirs !== undefined) return config.dirs
-  return [
-    join(config.projectRoot ?? process.cwd(), '.claude', 'output-styles'),
-    join(config.harnessHome ?? defaultDshHome(), 'output-styles'),
-  ]
+  const harness = join(config.harnessHome ?? defaultDshHome(), 'output-styles')
+  // `projectDiscovery: 'user-only'`: the project/launch-directory leg
+  // contributes nothing — a launch directory's styles are not even probed.
+  if (config.projectDiscovery === 'user-only') return [harness]
+  return [join(config.projectRoot ?? process.cwd(), '.claude', 'output-styles'), harness]
 }
 
 /** Render the selectable style list with the current selection marked. */

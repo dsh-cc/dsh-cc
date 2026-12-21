@@ -7,11 +7,14 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Session } from '@deepseek-ai/dsh-session'
 import {
   runHook,
   runHttpHook,
+  type HookChildEnv,
   type HookCommand,
   type HookOutput,
+  type SandboxPolicyLike,
 } from '@dsh-cc/hook-protocol'
 import type { ModelRoutes } from '@dsh-cc/model-aliases'
 import { toAgentOptions } from '@dsh-cc/model-aliases'
@@ -21,14 +24,16 @@ import { contentToHookOutput, emptyHookOutput, interpolatePrompt } from './hook-
 interface DispatchOptions {
   payload: unknown
   defaultTimeoutMs: number
-  /** Extra env vars for a `command` hook (`CLAUDE_PROJECT_DIR`, …). */
-  env?: Record<string, string>
-  /** Working directory for a `command` hook. */
+  /** Extra env vars for a `command` hook — the bridge's CONSTRUCTED child env (`CLAUDE_PROJECT_DIR`, tombstones, …). */
+  env?: HookChildEnv
+  /** Working directory for a `command` hook — the resolved session workspace. */
   cwd?: string
   /** Explicit owning-operation signal. */
   signal: AbortSignal
   /** Firing agent, required to fork a `prompt`/`agent` hook's subagent. */
   agent?: Agent
+  /** The hook-owning session, forwarded so the command executor's sandbox policy resolves against the SAME live workspace (§2 item 2). */
+  session?: Session
   /** Firing event used to guard per-event structured fields. */
   expectedEventName: string
   /** URL-pattern allowlist for `http` hooks (undefined = unrestricted). */
@@ -133,15 +138,30 @@ export async function dispatchHook(ctx: Context, hook: HookCommand, opts: Dispat
     }
     return { output: decoded.output, durationMs: now() - started }
   }
+  const sandboxPolicy = sandboxPolicyOf(ctx)
   return runHook(ctx.shell, hook, {
     payload: opts.payload,
     defaultTimeoutMs: opts.defaultTimeoutMs,
     ...opts.env !== undefined ? { env: opts.env } : {},
     ...opts.cwd !== undefined ? { cwd: opts.cwd } : {},
     signal: opts.signal,
+    // The session rides the WHOLE executor path (§2 item 2): the runner's
+    // executor resolution calls `sandboxPolicy.resolve({ session })` so the
+    // workspace-write boundary roots at the hook's own live workspace.
+    ...opts.session !== undefined ? { session: opts.session } : {},
+    ...sandboxPolicy !== undefined ? { sandboxPolicy } : {},
     trailingNewline: true,
     expectedEventName: opts.expectedEventName,
   }, now)
+}
+
+/** The deployment's sandbox-policy home, when mounted (absent in bare/test realms; an un-injected read throws, so guard like the other optional services). */
+function sandboxPolicyOf(ctx: Context): SandboxPolicyLike | undefined {
+  try {
+    return ctx.get('sandboxPolicy') as SandboxPolicyLike | undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** Warn once per skip reason so a repeated disabled hook does not spam the log. */
