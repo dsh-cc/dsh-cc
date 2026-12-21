@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 14 — folded from round 13 (codex NO-GO 2×P1; critic GO-WITH-CHANGES 1×P1+2×P2 — the two seats converged on the same two defects: the ordinary-hook contract still demanded an "explicitly assigned" workspace after Goal 0 accepted the committed deployment default, and Goal 0's surface list over-claimed deliberately user-only surfaces as workspace-dependent). Both folded, plus the §5 suppression parenthetical re-based on genuine absence, the §1a glue enumeration aligned with §1's YAML, and the loader's user-mode ambient `process.cwd()` read required to stop. grok seat absent (balance); round-14 re-review pending
+- **Status**: Rev 15 — folded from round 14 (critic GO 3×P2; codex NO-GO 3×P1 — all three codex items were real stale-text/scope defects: the Goals still promised five repaired classes including `/plugin` writes, §1a still implied `command-plugin` mounts on web, the root-service list still published `ccPluginManager`, the worktree deferral accidentally swept in the in-scope bridge environment fix, and `/learn`'s promotion path had a second `process.cwd()` read). All folded; critic's three P2 wording items also folded. grok seat absent (balance); round-15 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -89,8 +89,10 @@ live inside the mode, matching the TUI's architecture (there,
    default stays `standard` (round-7 codex P2 citation fix: the TUI's
    registry sets `default: cc` — the mode is the TUI's default there,
    not opt-in; on web it is opt-in).
-2. The five defect classes fixed at their roots, in this repository where
-   the defect lives, so web inherits them as capabilities:
+2. The FOUR defect classes fixed at their roots, in this repository where
+   the defect lives, so web inherits them as capabilities (round-14 codex
+   P1: the fifth — `/plugin` management — is NOT delivered on web; the
+   whole surface is gated off and its contract is [DEFERRED]):
    - **plugin hooks**: session-carrying hook events run in the SESSION's
      committed workspace — which is the deployment default when the
      client omitted a location (Goal 0) — and never in an unrelated
@@ -102,9 +104,14 @@ live inside the mode, matching the TUI's architecture (there,
      environment expansion provenance-filtered to `['process',
      'user-env']`;
    - **plugin rules**: the `cc:plugin-rules` prompt section renders plugin
-     rules on web;
-   - **`/plugin` management**: project-scoped writes bind to the
-     invoking session's workspace, not `process.cwd()`.
+     rules on web.
+
+   `/plugin` management (the fifth class from #502's follow-up list) is
+   **deferred**: the `command-plugin` row is disabled on web, the glue's
+   `pluginManager` knob stays `false`, and the workspace-bound write
+   surface ships with the install-pipeline follow-up. The web lane's
+   fifth "capability" is therefore a REMOVAL, not a repair — stated here
+   so the ledger is honest.
 3. No TUI regressions: every fix is either in a web-only path or fixes a
    defect the TUI also carries.
 
@@ -297,7 +304,9 @@ through `preset-cc`).
 
 The `cc-services` group inside the shared body already mounts
 `hooks-claude-code`, `cc-shell-glue`, `command-plugin`, `command-mcp`,
-`serena-first`, … — on web these mount through the fixes below. The
+`serena-first`, … — on web these mount through the fixes below EXCEPT
+`command-plugin`, which the wrapper disables (round-14 codex P1: this
+sentence used to imply it mounts). The
 glue row's config knobs (`agent.shared.cordis.yml:509-510` carries none
 today) gain a **web block** via a new include-time mechanism:
 
@@ -370,8 +379,10 @@ insert.
 the harness registry **eagerly loads every declared preset tree at
 registration** (`agent-preset-registry/src/index.ts:123-164` — standing
 mounts, zero users required), and several CC surfaces deliberately
-escape preset scope: `ccPlugins` / `ccPluginManager` / `ccPluginAgents` /
-`hookRun` publish through the **root**, and file/plugin-backed MCP
+escape preset scope: `ccPlugins` / `ccPluginAgents` / `hookRun` publish
+through the **root** (`ccPluginManager` is NOT among them on web — the
+glue's `pluginManager: false` skips its construction entirely,
+`cc-shell/src/index.ts:154-167`; round-14 codex P1), and file/plugin-backed MCP
 clients mount under the **root** (`mcpSingleton.ts:78-103`), registering
 tools and skills server-wide. The boundary therefore holds at
 **admission scope** — a session admitted under `standard` sees none of
@@ -455,7 +466,7 @@ workspace), expense-class on web.
    session with a genuinely null projection and no header value skips
    with the warn; (iii) two distinct-workspace sessions each dispatch
    in their own, and neither sees the other's marker file.
-5. [DEFERRED WITH ITEMS 6-7] **The worktree seam ships NOTHING in this PR** (round-9 codex P0 +
+5. [DEFERRED WITH ITEM 6 ONLY — items 7-8 SHIP] **The worktree seam ships NOTHING in this PR** (round-9 codex P0 +
    critic P1, found independently: the earlier "empty-ID skips with a
    warn" text was a **destructive TUI regression** — today an
    empty-ID invocation DOES dispatch, so a configured hook's veto
@@ -473,7 +484,11 @@ workspace), expense-class on web.
    definition (Non-goals). The follow-up's seed spec carries the
    before/after veto table so the regression cannot be reintroduced.
 6. **Worktree ownership is session-keyed with an exclusive path
-   reservation** — [DEFERRED to the follow-up by the round-8 re-scope;
+   reservation** — [DEFERRED — the LAST deferred item; the block
+   following item 6's sub-bullets, i.e. item 7 (the bridge's ambient
+   reads) and item 8 (the constructed hook child environment), are
+   [SHIPS] — round-14 codex P1: the older "DEFERRED WITH ITEMS 6-7"
+   accidentally deferred the in-scope environment fix;
    the text below is the seed spec for that PR, kept verbatim; on THIS
    design's web lane the tool is gated OFF and none of it ships here]
    (round-3 codex P0 + round-4 codex P1):
@@ -562,7 +577,7 @@ workspace), expense-class on web.
      with a replacement hook runs the replaced script (and the
      replacement path is reservation-checked).
 
-7. **The bridge's own ambient sources** (round-4 codex P1): with
+[SHIPS] 7. **The bridge's own ambient sources** (round-4 codex P1): with
    `config: {}` the bridge defaults `configPath` to
    `$DSH_HOME/hooks.json` (`hooks-claude-code/src/index.ts:143-149,
    168-173`) — on web this is the **server operator's DSH home**, an
@@ -572,7 +587,7 @@ workspace), expense-class on web.
    `error-streak.ts:27-29` — stop/continuation/error limits) resolve
    through the SAME provenance-filtered lookup as §4, with
    poisoned-environment regression tests.
-8. **The executed hook's child environment is constructed, not
+[SHIPS] 8. **The executed hook's child environment is constructed, not
    inherited** (round-6 critic P1 — the round-5 promise named no
    mechanism): the dispatch layer builds the hook spawn environment as
    the §4 filtered-lookup base (the same lookup object) plus
@@ -922,8 +937,17 @@ paths and must be web-scoped:
   execution results — the user entry wins on web in all three.
 - **`/learn`** (`session/command-learn/src/index.ts:151-167`): selects
   project history and writes project memory via `process.cwd()` — the
-  command binds to the **invoking session's workspace** (the same
-  per-call threading as `/plugin`).
+  command binds to the **invoking session's workspace**. **The PROMOTION
+  path rides the same resolution** (round-14 codex P1: promotion
+  separately calls `ctx.skills.list({ cwd: process.cwd() })` at
+  `index.ts:192` when checking whether a learned skill would shadow
+  another claimant — a W2 session would select W2 history and write W2
+  memory while assessing promotion against LAUNCH-directory skills):
+  history selection, memory application AND promotion claimant
+  discovery all take the one resolved invocation workspace. Test: a
+  promotion candidate whose name collides with a launch-directory skill
+  but NOT with a W2 skill succeeds on a W2 session (and the mirrored
+  case refuses).
 - **Output styles** (`compat/cc-prompt-extras/src/output-styles.ts:
   90-95,115-140`): discovery includes a launch-relative project
   directory — on web, **user-only**, carried by the same
