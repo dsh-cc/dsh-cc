@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 8 — RE-SCOPED after round 7 (codex NO-GO 3×P0+7×P1+1×P2; critic GO-WITH-CONDITIONS 1×P1+2×P2): the worktree lifecycle protocol moves to a named follow-up and the web CC preset gates `tool-git-worktree` OFF (it was never one of the five component classes — it rode in on the shared body, and seven rounds established its ownership defects span four independent TUI removal implementations); the in-scope findings are folded. grok seat absent throughout; round-8 re-review pending
+- **Status**: Rev 9 — folded from critic round 8 (GO-WITH-CHANGES 2×P1+2×P2 — the re-scope judged sound and mechanically verified; Task's worktree isolation joins the deferral boundary; item 5's seam text made self-contained; the gated-off property gains a probe assertion; the marketplace clone refresh fold restored). The codex seat hit its usage limit before its round-8 run and the grok seat's balance is exhausted — round 9 needs both recovered before the convergence verdict; round-9 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -91,6 +91,22 @@ live inside the mode, matching the TUI's architecture (there,
   for that follow-up, which must land it across all four
   implementations and re-enable the tool on web. The TUI keeps the
   tool with today's behavior (its defects are pre-existing there).
+
+  **The boundary covers Task's worktree isolation too** (round-8
+  critic P1): a user-scope plugin may declare an agent with
+  `isolation: worktree` (`preset/claude-code-agents/src/parse.ts:140`
+  parses it; `subagent/task/src/tool.ts:404` dispatches it;
+  `worktree-isolation.ts` create/settle hooks pass an empty session id
+  and force-remove on absent outputs) — and this design's own §3
+  enables plugin agents on web, so that path would reach the exact
+  deferred-defect removal on a multi-session server. On the web lane,
+  an `isolation: 'worktree'` plugin-agent definition is REFUSED at
+  dispatch with an explicit error (the `EPHEMERAL_WORKTREE_REJECT`
+  idiom — same wording class as the existing ephemeral rejection in
+  `tool.ts:397-399`); the TUI keeps worktree isolation with today's
+  behavior. Probe assertion: a fixture agent with
+  `isolation: worktree` is refused on the web CC preset with the
+  named error.
 
 ## Design
 
@@ -342,12 +358,18 @@ workspace), expense-class on web.
    policy from session state, not a payload root,
    `sandbox-policy/src/index.ts:118-123,224-249`); the payload
    workspace is the hook workdir only after the **ownership check**
-   below passes, never the deployment default at `process.cwd()`. The
-   skip-on-miss path is ordered AFTER item 6's ownership gate: a
-   session-less invocation is refused by the tool before any hook
-   dispatch, so a skipped bridge hook is never the only thing standing
-   between an unowned worktree and default removal (round-4 codex P0:
-   absent hook outputs are interpreted as default removal).
+   passes — but the worktree seam is DEFERRED with item 6 (round-8
+   critic P1: this paragraph referenced a deferred guard; item 6's
+   ownership gate ships in the follow-up, not here). What ships in
+   THIS PR for the worktree seam: the bridge resolves the live Session
+   by ID exactly as specified, and an empty-ID or missing-session
+   invocation skips the hook with a warn — and since the worktree tool
+   and Task worktree isolation are both gated off / refused on the web
+   lane (Non-goals), no web path can reach the empty-ID seam with a
+   live tree at stake. The TUI keeps today's seam behavior unchanged
+   (its empty-ID path is the pre-existing defect the follow-up fixes;
+   absent hook outputs are interpreted as default removal there —
+   round-4 codex P0, unchanged on the TUI in this PR).
 6. **Worktree ownership is session-keyed with an exclusive path
    reservation** — [DEFERRED to the follow-up by the round-8 re-scope;
    the text below is the seed spec for that PR, kept verbatim; on THIS
@@ -756,7 +778,15 @@ pick the first matching scope, `update.ts:41`, `uninstall.ts:52`)
 selects by canonical plugin ID + scope + **workspace** (the record's
 `projectPath`, `install.ts:210-212`), preserving the shared mutation
 queue; relative marketplace sources resolve against the invoking
-workspace, not the process dir (`marketplace.ts:94-96,239`). Tests:
+workspace, not the process dir (`marketplace.ts:94-96,239`).
+**Marketplace clone refresh is serialized** (round-7 critic P2,
+restored per round-8 critic P2: the fold ledger dropped it silently):
+`marketplace-update` mutates the shared clone in place
+(`interaction/command-plugin/src/manage.ts:167-170`); a refresh racing
+an install/update reading `sourceDir` is a torn read. The refresh runs
+inside the same cross-process mutation lock as the state transaction —
+or clones into a temp directory and renames — so readers never see a
+half-refreshed source. Tests:
 same-ID operations across two workspaces (disjoint), a mid-session
 workspace move (the moved workspace's records are selected), and a
 missing workspace (refused).
@@ -877,7 +907,12 @@ services, root-mounted MCP connections and their tools) is the
 operator's surface, documented above. The #502 probe
 (`scripts/web-cc-layer-probe.mjs`) is retargeted to boot the preset and
 asserts the same ten groups with the forced skips now **expected
-loaded**, plus the admission-boundary assertions, **scoped explicitly**
+loaded**, plus the admission-boundary assertions — including that the
+admitted CC-mode session's tool schema **lacks the worktree tool**
+(round-8 critic P2: the gate's central safety claim is otherwise a
+green-capable omission — a patch regression re-enabling the row would
+pass every listed gate) and that the `isolation: worktree` fixture
+agent is refused with the named error — **scoped explicitly**
 (round-2 critic P1: a root-mounted MCP server's tools appear in every
 session's schema by design — the boundary leg runs the fixture WITHOUT
 `mcpServers` declarations and asserts the standard-admitted session's
