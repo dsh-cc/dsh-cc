@@ -28,6 +28,28 @@ live inside the mode, matching the TUI's architecture (there,
 
 ## Goals
 
+0. **CC mode requires an explicitly assigned workspace** (round-11 codex
+   P0 + critic; the one rule that closes every workspace-dependent
+   surface at once). The web server defaults a session's workspace to
+   the LAUNCH DIRECTORY when the client omits one
+   (`api/session-controller/src/index.ts:127`, persisted into the header
+   at `agent.ts:439-451`) and the working-directory service then
+   commits that deployment default as a real `workspace-root/change`
+   (`working-directory/src/index.ts:187-198`, called from
+   `skill-catalog.ts:49-50`) — so "no workspace assigned" is
+   indistinguishable from "assigned the launch directory" AFTER
+   admission, by construction. CC mode checks EXACTLY ONCE, at
+   admission, through the pre-default resolver (`resolveSessionCwd()`:
+   `undefined` before the default is committed): a session with no
+   explicit workspace may run `standard` but CC mode is REFUSED with a
+   named error telling the operator to create the session with an
+   explicit workspace. The same guard feeds every downstream surface
+   (§2 hooks, §5 discovery, `/learn`, saved workflows, output styles),
+   so none of them needs its own launch-directory heuristic. Test: a
+   Remote session created without either location field is refused CC
+   mode, and the same session after `WorkingDirectoryService.ensure()`
+   still cannot enter CC mode (the guard reads the pre-default value,
+   never the post-default one).
 1. A selectable **CC mode** on the web profile: an
    `@deepseek-ai/dsh-agent-preset` row (`id: cc`, `name: CC mode`,
    `order: 5`) whose body composes the CC surface. The web registry
@@ -544,7 +566,11 @@ after start**: hook cwd AND sandbox root follow the MOVED workspace —
 an implementation that kept header-cwd-first fails this test, (c) TUI
 unchanged for never-moved sessions: an agent-carrying dispatch
 resolves the same workdir as today, (d) the worktree seam: payload
-workspace as hook workdir after the ownership check, with the effective
+[round-11 critic F4: the older (d) assertion about the worktree seam
+is REMOVED from the shipping suite — the route is byte-identical to
+today on both lanes and the ownership check moves to the follow-up.
+The shipping test asserts the ABSENCE of any change on that route.
+Historical text follows for the seed spec:] (historically:
 policy verified to authorize the operation (round-4 codex P1:
 ownership alone does not grant write to a distinct root — temporary
 grants or refusal), a hook during cleanup preserved when authorization
@@ -865,7 +891,32 @@ an unassigned session falls through to the LAUNCH directory). The
 `discoveryWorkspace: live`: discovery and catalog generation resolve
 the live working-directory projection first, and **suppress the
 project leg entirely when no workspace is assigned** (a server session
-never inherits the launch directory's `.claude/agents`). Test:
+never inherits the launch directory's `.claude/agents`). **Project
+discovery is bounded to the authorized workspace root on web**
+(round-11 codex P1: the loader walks UPWARD to the filesystem root and
+gives project definitions precedence over user ones —
+`preset/claude-code-agents/src/discovery.ts:45-55,109-127` — so an
+explicit nested workspace with no nearer `.claude/agents` still
+inherits the launch directory's agents): `discoveryWorkspace: live`
+bounds the project leg's ascent at the resolved workspace root; user
+definitions keep their own root. Test: a NESTED workspace with no local
+agents and a poisoned ancestor — the ancestor's definitions are never
+listed (a same-name test alone can pass when a nearer definition
+exists, which is why this fixture has none).
+
+**Resume-pin capture rides the SAME resolution** (round-10/11 codex,
+round-11 critic: this fold was claimed and never written): the
+background-start path captures foreground and background resume pins
+as `request.cwd ?? cwdOf(parent)`
+(`subagent/task/src/background-start.ts:295-305,450-460`), and `cwdOf`
+falls back to the immutable header plus the process cwd
+(`memory/src/paths.ts:206-208`) — a moved parent therefore spawns in
+W2 while recording W1 as the child's resume workspace. Under
+`discoveryWorkspace: live` the pin capture resolves the live
+non-coalescing workspace like discovery does, so the recorded pin and
+the spawn workspace agree. Test: a moved parent, both foreground and
+background dispatch — the recorded pin equals the spawn workspace, and
+a resumed child returns there. Discovery test:
 same-name definitions across a workspace move and a poisoned launch
 directory — the moved workspace's definition wins, the launch
 directory's is never listed.
@@ -1030,8 +1081,10 @@ bundle's row-mount vehicle through the shared body's include).
 
 With the mode selected: plugin skills, commands (slash + palette),
 settings overlays, plugin agents via Task, plugin hooks (session-scoped
-workdir and sandbox), plugin MCP servers, plugin rules, `/plugin`
-management, memory, planning, compaction — the CC surface. With
+workdir and sandbox), plugin MCP servers, plugin rules, memory,
+planning, compaction — the CC surface. `/plugin` management is NOT
+part of it on web (round-11 critic F2: the re-scope removed the
+surface; the TUI keeps it). With
 `standard` selected: the session surfaces none of the cc tree's scoped
 registrations (skills, commands, sections, Task plugin-agent catalog) —
 the admission-scoped boundary of §1a; the process-scoped residue (root
@@ -1103,7 +1156,12 @@ asserting their absence).
    same shared body with the provider removal); the Task-tool
    plugin-agent suites green.
 5. **Two-workspace**: session A (workspace W1) and session B (W2) on one
-   server: hooks resolve their own workdirs; `/plugin` project writes
+   server: hooks resolve their own workdirs; Task discovery and resume
+   pins resolve each session's own workspace (a session created without
+   an explicit workspace is refused CC mode — Goal 0 — and may still
+   run `standard`); the `/plugin` project-write clause is REMOVED
+   (round-11 critic F3: that surface is deferred with the install
+   pipeline);
    bind per session; a W1 `.mcp.json` is NOT mounted for B (launch-dir
    only, filtered env).
 6. **Real profile**: `dsh web --no-open --port 0` with the user profile;
