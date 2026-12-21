@@ -114,34 +114,34 @@ describe('@dsh-cc/bundle-web composed patch (T-C3)', () => {
     }
   })
 
-  it('(b2) the plugin-layer row in the emitted patch carries the designed config', () => {
+  it('(b2) the CC mode preset row is the bundle-level contribution, and no glue row rides along', () => {
     const emittedRows = parseEntryYaml(emitted) as Row[]
-    const glue = emittedRows
-      .flatMap(row => (Array.isArray(row.insert) ? row.insert as Row[] : []))
-      .find(row => row.id === 'cc-shell-glue')
-    expect(glue).toBeDefined()
-    expect(glue!.name).toBe('@dsh-cc/bundle-shell')
-    const config = glue!.config as Record<string, unknown>
-    expect(config).toMatchObject({
-      discoveryScope: 'user',
-      foreignRules: false,
-      pluginMcp: false,
-      pluginRules: false,
-      pluginManager: false,
-      pluginHooks: false,
-      pluginSubagents: false,
-    })
-    expect(config['reservedCommandNames']).toEqual(['model', 'file'])
+    const inserted = emittedRows.flatMap(row => (Array.isArray(row.insert) ? row.insert as Row[] : []))
+    // Design 2026-12-20-web-cc-mode-preset §1: the plugin layer moved INTO the
+    // preset body, so the bundle patch contributes only the selectable row.
+    const preset = inserted.find(row => row.id === 'preset-cc')
+    expect(preset).toBeDefined()
+    expect(preset!.name).toBe('@deepseek-ai/dsh-agent-preset')
+    const config = preset!.config as Record<string, unknown>
+    expect(config.id).toBe('cc')
+    expect(config.order).toBe(5)
+    const plugins = config.plugins as Array<{ id: string; config: { path: string } }>
+    expect(plugins[0]!.id).toBe('cc-composition')
+    expect(plugins[0]!.config.path).toBe('node_modules/@dsh-cc/preset-cc/agent.web.cordis.yml')
+    // Static double-mount guard: a stale glue row here plus the preset body's
+    // own row would collide at mount, and the patch-row duplicate scan cannot
+    // see preset-body rows.
+    expect(inserted.some(row => row.id === 'cc-shell-glue')).toBe(false)
   })
 
-  it('(b3) reservedCommandNames equals the list re-derived from the pinned harness checkout', () => {
+  it('(b3) the web wrapper reserves the command names the pinned harness claims', () => {
     const derived = pinnedHarnessContributionNames()
-    const emittedRows = parseEntryYaml(emitted) as Row[]
-    const glue = emittedRows
-      .flatMap(row => (Array.isArray(row.insert) ? row.insert as Row[] : []))
-      .find(row => row.id === 'cc-shell-glue')
-    expect(glue).toBeDefined()
-    const reserved = [...((glue!.config as Record<string, unknown>)['reservedCommandNames'] as string[])].sort()
+    // The list moved from the bundle row to the preset-body patch (§1); read it
+    // from the wrapper, whose `reservedCommandNames` must track the harness.
+    const wrapper = readFileSync(new URL('../../../preset/cc/agent.web.cordis.yml', import.meta.url), 'utf8')
+    const match = /reservedCommandNames:\s*\[([^\]]*)\]/.exec(wrapper)
+    expect(match, 'the wrapper declares reservedCommandNames').toBeTruthy()
+    const reserved = match![1]!.split(',').map(name => name.trim()).sort()
     expect(reserved).toEqual(derived)
   })
 

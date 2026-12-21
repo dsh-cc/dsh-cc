@@ -31,7 +31,6 @@ declare module '@deepseek-ai/dsh-llm' {
     'cc-shell-glue': { readonly kind: 'cc-shell-glue' } & ContextFormed
   }
 }
-import type { ModelRoutes } from '@dsh-cc/model-aliases'
 import {
   buildRegistrations,
   claudeOnlyServers,
@@ -46,7 +45,7 @@ import { mountMcpReadyNotice } from './mcpReadyNotice.ts'
 import * as CcMcpClient from '@dsh-cc/mcp-client'
 import { CcPluginManagerService } from './ccPluginManager.ts'
 import { CcPluginsService } from './ccPlugins.ts'
-import { createPluginMcpSeam } from './mcpSeam.ts'
+import { createPluginMcpSeam, createProvenancedEnvLookup } from './mcpSeam.ts'
 import { ensureMcpConnections, markGatingNoticeFired, markNoticeFired, mountMcpServerOnce } from './mcpSingleton.ts'
 import { createPluginRulesSeam, RULES_SECTION_NAME, RULES_SECTION_ORDER } from './rulesSeam.ts'
 
@@ -145,11 +144,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // pluginMcp:false skips the bootstrap entirely (site 1 of 5).
   const mcpConnections = pluginMcp ? await ensureMcpConnections(ctx[Context.root]) : undefined
 
-  // The spawn-time model resolver is provided by the `@dsh-cc/model-aliases`
-  // routes service (`ccModelRoutes`). Query it lazily on every spawn so mount
-  // order doesn't matter and an unmounted routes service degrades to inherit.
-  const resolveModel = (model: string | undefined) =>
-    (ctx.get('ccModelRoutes') as ModelRoutes | undefined)?.resolve(model)
+  // The ONE provenance-filtered env lookup for every MCP-surface env read in
+  // this apply (design 2026-12-20-web-cc-mode-preset §4): restricted to the
+  // launch-process and user-home provenance layers, so a launch-directory
+  // `.env` value never expands into MCP session config — not into
+  // plugin-inline servers (the seam below and the loader's pre-seam
+  // interpolation), not into the launch-dir `.mcp.json` loop, and not into
+  // default config-path resolution.
+  const envLookup = createProvenancedEnvLookup(ctx)
 
   // 1. Claude Code plugins. Absent pluginDirs uses installed ∩ enabled;
   //    explicit []/null disables; a non-empty list flattens those dirs.
@@ -174,7 +176,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // pluginMcp:false never creates or provides the seam (site 2 of 5).
   const deferredNames: string[] = []
   if (pluginMcp && ctx.get('mcp') === undefined) {
-    const seam = createPluginMcpSeam(ctx, { onRegistered: n => deferredNames.push(n) })
+    const seam = createPluginMcpSeam(ctx, { onRegistered: n => deferredNames.push(n), envLookup })
     await ctx.plugin({
       name: 'cc-mcp-seam',
       apply(c: Context) {
@@ -212,7 +214,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }
   const plugins = new CcPluginsService(ctx, {
     ...config.pluginDirs !== undefined ? { pluginDirs: config.pluginDirs } : {},
-    resolveModel,
     ...config.discoveryScope === 'user' ? { discoveryScope: 'user' } : {},
     ...config.reservedCommandNames != null ? { reservedCommandNames: config.reservedCommandNames } : {},
     ...Object.keys(disabledComponents).length > 0 ? { disabledComponents } : {},
@@ -244,7 +245,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       // Explicit list honored verbatim; []/null disables MCP config mounts.
       files = config.mcpConfigFiles ?? []
     } else {
-      const paths = resolveDefaultMcpPaths()
+      // Default config-path resolution reads the FILTERED lookup (design §4):
+      // a launch-`.env` `CLAUDE_CONFIG_DIR`/`DSH_HOME` never redirects which
+      // config files load. The launch dir itself (process.cwd()) stays — the
+      // launch-directory `.mcp.json` is documented as the server operator's
+      // surface.
+      const paths = resolveDefaultMcpPaths({ env: envLookup.record() })
       let dshServerCount = 0
       for (const file of paths.dsh) {
         const names = readMcpServerNames(file)
@@ -262,7 +268,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (!existsSync(file)) continue
       try {
         const body = JSON.parse(readFileSync(file, 'utf8')) as McpConfigFile
-        const registrations = buildRegistrations(body, { env: process.env, deferStartupConnect: true })
+        // `${VAR}` expansion resolves through the filtered lookup only
+        // (design §4) — the file-backed launch-dir surface stays the
+        // operator's, but their secrets stay out of session config.
+        const registrations = buildRegistrations(body, { env: envLookup.record(), deferStartupConnect: true })
         for (const server of registrations) {
           try {
             // Idempotent per serverName: a second preset tree's mount is a no-op.

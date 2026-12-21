@@ -12,6 +12,7 @@
     "agent.cordis.yml",
     "agent.shared.cordis.yml",
     "agent.vwa.cordis.yml",
+    "agent.web.cordis.yml",
     "preset.yml",
     "README.md",
     "README.zh.md"

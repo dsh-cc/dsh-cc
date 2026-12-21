@@ -39,15 +39,26 @@ const JSON_SUFFIX = '.json'
  * Resolve the nearest `.claude/agents` directory by walking upward from
  * `start`, or the user `.claude/agents` when given as the user source.
  * @param start - the directory to begin the upward walk from.
+ * @param options - optional `bound`: the directory at which the ascent STOPS
+ *   (inclusive — the bound directory itself is checked, its parents are not).
+ *   Design 2026-12-20-web-cc-mode-preset §5 (`discoveryWorkspace: live`): on
+ *   the web lane the project leg is bounded at the resolved workspace root so
+ *   a nested workspace with no local agents never inherits an ancestor's (a
+ *   poisoned launch directory's) definitions. Absent: walk to the filesystem
+ *   root (today's behavior); the bound must be `start` or an ancestor of it.
  * @returns the resolved agent directory path, or `undefined` when no ancestor
- *   owns a `.claude/agents` directory.
+ *   within the bound owns a `.claude/agents` directory.
  */
-export async function findProjectAgentsDir(start: string): Promise<string | undefined> {
+export async function findProjectAgentsDir(
+  start: string,
+  options?: { readonly bound?: string },
+): Promise<string | undefined> {
   let current = start
   // eslint-disable-next-line no-constant-condition
   while (true) {
     const candidate = join(current, CLAUDE_DIR, AGENTS_DIR)
     if (await isDirectory(candidate)) return candidate
+    if (options?.bound !== undefined && current === options.bound) return undefined
     const parent = dirname(current)
     if (parent === current) return undefined
     current = parent
@@ -103,14 +114,22 @@ export async function loadAgentsDir(dir: string, source: AgentSource): Promise<A
  * @param projectRoot - the project directory to resolve the project layer from.
  * @param userDir - the user `.claude/agents` directory; `undefined` to skip the
  *   user layer (used by callers that pass an explicit home).
+ * @param options - optional `projectAscentBound`: the directory at which the
+ *   project layer's upward ascent STOPS (design 2026-12-20-web-cc-mode-preset
+ *   §5 `discoveryWorkspace: live` — the resolved workspace root on web). The
+ *   bound applies to the project leg ONLY; the user layer keeps its own root.
  * @returns the merged agent list, project shadowing user shadowing bundled.
  * @throws when a discovered agent file cannot be parsed.
  */
 export async function discoverAgents(
   projectRoot: string,
   userDir?: string,
+  options?: { readonly projectAscentBound?: string },
 ): Promise<AgentDefinition[]> {
-  const projectDir = await findProjectAgentsDir(projectRoot)
+  const projectDir = await findProjectAgentsDir(
+    projectRoot,
+    options?.projectAscentBound === undefined ? undefined : { bound: options.projectAscentBound },
+  )
   const project = projectDir === undefined ? [] : await loadAgentsDir(projectDir, 'project')
   const user = userDir === undefined ? [] : await loadAgentsDir(userDir, 'user')
 

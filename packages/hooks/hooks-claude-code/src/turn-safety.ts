@@ -13,6 +13,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { MergedHookOutcome } from '@dsh-cc/hook-protocol'
 import type { HookIssue } from '@dsh-cc/hook-protocol'
+import type { FilteredEnvLookup } from './hook-env.ts'
 
 /** The source stamped on context/steer messages from this module (kind shared with continuation.ts). */
 const PLUGIN_SOURCE: { kind: 'hooks-claude-code' } = { kind: 'hooks-claude-code' }
@@ -23,10 +24,12 @@ const DEFAULT_STOP_BLOCK_CAP = 8
 /**
  * Resolve the F1 stop-hook block cap once at load: a positive-integer
  * `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` env value wins; `0`, garbage, or an absent
- * variable falls back to the CC default of 8.
+ * variable falls back to the CC default of 8. The read goes through the
+ * bridge's provenance-filtered lookup (§2 item 7): only `['process',
+ * 'user-env']` values may steer the loop — a launch-`.env` value cannot.
  */
-function resolveStopBlockCap(): number {
-  const n = Number(process.env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP)
+function resolveStopBlockCap(env: FilteredEnvLookup): number {
+  const n = Number(env.get('CLAUDE_CODE_STOP_HOOK_BLOCK_CAP'))
   return Number.isInteger(n) && n > 0 ? n : DEFAULT_STOP_BLOCK_CAP
 }
 
@@ -72,12 +75,12 @@ export interface TurnSafety {
  * needs, keyed by agent.id so a subagent Stop block never corrupts the root
  * agent's counter (the events carry `{agent}` per-agent).
  */
-export function createTurnSafety(deps: { ctx: Context; recordIssue?: RecordIssue }): TurnSafety {
+export function createTurnSafety(deps: { ctx: Context; env: FilteredEnvLookup; recordIssue?: RecordIssue }): TurnSafety {
   const { ctx } = deps
   const recordIssue = deps.recordIssue
   const stopBlocks = new Map<string, number>()
   const agentSession = new Map<string, string>()
-  const stopBlockCap = resolveStopBlockCap()
+  const stopBlockCap = resolveStopBlockCap(deps.env)
 
   /**
    * F3: surface every hook `systemMessage` (plus bridge-synthesized notices

@@ -46,7 +46,8 @@ vi.mock('@modelcontextprotocol/sdk/client/index.js', () => ({
   Client: MockClient,
 }))
 
-vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => ({
+vi.mock('@modelcontextprotocol/sdk/client/stdio.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
   StdioClientTransport: vi.fn(),
 }))
 

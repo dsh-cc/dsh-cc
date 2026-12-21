@@ -310,8 +310,15 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   ctx.effect(() => {
     return async () => {
-      await disposeConnection()
-      registry!.unregister(config.serverName)
+      try {
+        await disposeConnection()
+      } finally {
+        // Unregister even when disposal fails (design §4, round-10): the
+        // seam's pending-release ledger settles on this fiber's disposal, and
+        // a skipped unregister would leave a stale registry entry the
+        // same-name remount's collision preflight then refuses.
+        registry!.unregister(config.serverName)
+      }
     }
   }, 'mcp-client.connection')
 

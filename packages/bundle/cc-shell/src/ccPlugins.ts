@@ -23,7 +23,6 @@ import {
   type DiscoveredCcPlugin,
   type MountedPluginCommand,
   type PluginLoadReport,
-  type ResolveModel,
 } from '@dsh-cc/plugin-loader'
 import type { SettingsProvider } from '@dsh-cc/settings'
 
@@ -48,8 +47,6 @@ export interface CcPluginsServiceOptions {
    * `null` disables discovery; a non-empty list flattens those dirs.
    */
   readonly pluginDirs?: readonly string[] | null
-  /** Spawn-time model resolver threaded into every mounted agent. */
-  readonly resolveModel?: ResolveModel
   /** Claude config home; defaults to `$CLAUDE_CONFIG_DIR` / `~/.claude`. When
    * only `claudeHome` is set (no `dshHome`), the loader keeps legacy
    * single-root behavior: that directory is both the read and the write root. */
@@ -208,7 +205,6 @@ export class CcPluginsService {
       const mounted = await mountCcPlugin(this.ctx, {
         root: plugin.root,
         nameHint: plugin.nameHint,
-        ...this.options.resolveModel !== undefined ? { resolveModel: this.options.resolveModel } : {},
         ...userScope ? { discoveryScope: 'user' as const } : {},
         ...this.options.reservedCommandNames !== undefined ? { reservedCommandNames: this.options.reservedCommandNames } : {},
         ...this.options.disabledComponents !== undefined ? { disabledComponents: this.options.disabledComponents } : {},

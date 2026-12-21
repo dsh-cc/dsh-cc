@@ -3,12 +3,27 @@
  *
  * Loads `AgentDefinition`s from the plugin's standard `agents/` directory and
  * any inline manifest `agents` paths via the claude-code-agents loader, then
- * registers each as a named subagent provider. The provider's `start` routes
- * the delegation through the spawn backend's `startActivation`
- * (`delivery: 'caller'`), overlaying the agent's gated system prompt and
- * model; tool restriction no longer rides the request (the composition seam
- * applies it). Registration is effect-scoped so unmounting the plugin removes
- * every agent.
+ * records each into the root-realm `ccPluginAgents` registry under its scoped
+ * `plugin:agent` id. That registry is THE publication: the Task tool reads it
+ * as a definition source and dispatches through one harness-owned local
+ * activation per delegation (definition path).
+ *
+ * No subagent providers are registered. The removed `AgentProvider` wrapped a
+ * nested `startActivation({ provider: 'spawn' })` inside the outer activation's
+ * external-run materialization: the inner activation made the child resident
+ * before `start` returned, so the manager's `assertChildIdAvailable(run.id)`
+ * rejected every plugin-agent start with DUPLICATE_CHILD (design
+ * 2026-12-20-web-cc-mode-preset §3). The definition path has the exact
+ * single-lifecycle semantics; the provider surface never had a working
+ * consumer on either lane.
+ *
+ * Catalog invalidation (same design): the loader emits `system-prompt/change`
+ * whenever a `ccPluginAgents` record is added or removed, so mounting or
+ * unmounting a plugin invalidates the subagent catalog section (the harness's
+ * one-shot `subagent/provider-*` events are gone with the provider face).
+ *
+ * Registration is effect-scoped so unmounting the plugin removes its own
+ * records.
  *
  * @module
  */
@@ -16,10 +31,8 @@
 import { readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { loadAgentsDir, applyActorContract } from '@dsh-cc/claude-code-agents'
+import { loadAgentsDir } from '@dsh-cc/claude-code-agents'
 import type { AgentDefinition } from '@dsh-cc/claude-code-agents'
-import { resolveSpawnEffort, toAgentOptions } from '@dsh-cc/model-aliases'
-import { gateCandidates, DEFAULT_ACTOR_CONTRACT_MODELS } from './actor-contract-gate.ts'
 import type { CcPluginManifest } from './types.ts'
 import { ComponentTally } from './seams.ts'
 import { globPathKind } from './manifest.ts'
@@ -27,10 +40,11 @@ import { globPathKind } from './manifest.ts'
 /**
  * Resolve a frontmatter `model` into a dsh `{provider, model, reasoningEffort?}`
  * route at spawn time. Returns `undefined` meaning "no override" (the child
- * inherits the parent's route). When the function is absent, providers keep the
- * historical byte-identical behavior of overlaying the literal model id. The
- * optional fields admit explicit `undefined` (per-field inheritance), matching
- * the `ResolvedRoute` shape from `@dsh-cc/model-aliases`.
+ * inherits the parent's route).
+ *
+ * @deprecated the provider face that consumed this is removed (design §3); the
+ * type remains exported for external consumers compiled against the previous
+ * surface (e.g. cc-shell's resolve trampoline) and is a no-op input today.
  */
 export type ResolveModel = (model: string | undefined) => {
   readonly provider?: string | undefined
@@ -38,171 +52,29 @@ export type ResolveModel = (model: string | undefined) => {
   readonly reasoningEffort?: string | undefined
 } | undefined
 
-/** The subagent seam: a named-provider registry with the activation entry. */
-export interface SubagentsSeam {
-  /**
-   * Register a named execution provider.
-   * @param provider - the provider to register.
-   * @returns the exact disposer that removes the provider.
-   */
-  registerProvider(provider: unknown): () => void
-  /** Look up a provider by name, for backend resolution at `start`. */
-  getProvider(name: string): unknown | undefined
-  /** Establish a managed child (rc.5 flat spec); the plugin provider's execution path. */
-  startActivation(spec: {
-    provider: string
-    label: string
-    signal: AbortSignal
-    delivery: 'parent' | 'caller'
-  } & Record<string, unknown>): Promise<{
-    childId: string
-    result: Promise<unknown>
-    dispose(): Promise<void>
-  }>
-}
-
 /**
- * Brand key stamped on every `AgentProvider` this loader creates. The task
- * package's `PluginAgentIndex` requires it (besides the structural checks)
- * so a foreign provider cannot be adopted as a plugin agent.
+ * The subagent seam face the loader consumes: PRESENCE ONLY. Mounting plugin
+ * agents now means recording definitions into the root `ccPluginAgents`
+ * publication (the Task tool's definition source); the harness subagents
+ * service only gates whether agents mount at all. The previous
+ * `registerProvider`/`startActivation` faces are gone with the provider class
+ * (design §3), so the loader's dependency edge on the seam shape is just this
+ * marker.
  */
-export const PLUGIN_AGENT_PROVIDER_BRAND: unique symbol = Symbol.for('dsh-cc.plugin-agent-provider')
-
-/** Whether a value was created by this loader as a plugin agent provider. */
-export function isPluginAgentProvider(value: unknown): boolean {
-  return typeof value === 'object' && value !== null
-    && (value as Record<symbol, unknown>)[PLUGIN_AGENT_PROVIDER_BRAND] === true
-}
-
-/** The manager-facing start contract a CC agent provider satisfies (called on the external routing of `startActivation` for the scoped plugin provider). */
-export interface SubagentBackend {
-  /** Start a one-shot child run against a delegation request. */
-  start(request: unknown): Promise<unknown>
-}
-
-/** A thin forwarder provider: overlays an AgentDefinition and routes through the spawn backend's activation. Exported for the cc-shell bundle's base-agent glue. */
-export class AgentProvider implements SubagentBackend {
-  /** Loader brand (see `PLUGIN_AGENT_PROVIDER_BRAND`); read via `isPluginAgentProvider`. */
-  readonly [PLUGIN_AGENT_PROVIDER_BRAND] = true
-
-  private readonly backendName = 'spawn'
-
-  constructor(
-    private readonly agentDefinition: AgentDefinition,
-    private readonly subagents: SubagentsSeam,
-    private readonly resolveModel?: ResolveModel,
-    private readonly registeredName?: string,
-    private readonly gatePatterns?: () => readonly string[],
-  ) {}
-
-  /** Register-time provider name; `start` forwards to the backend. */
-  get name(): string {
-    return this.registeredName ?? this.agentDefinition.agentType
-  }
-
-  /** The agent definition this provider overlays — unchanged, bare `agentType`. */
-  get definition(): AgentDefinition {
-    return this.agentDefinition
-  }
-
-  /** The start-time features this agent forwards (rc.5 capability vocabulary: toolFilter/persona are gone; the composition seam owns them). */
-  get capabilities(): { agentOptions: boolean; agentPreset: boolean; outputSchema: boolean; depthLimit: boolean } {
-    return {
-      agentOptions: true,
-      agentPreset: false,
-      outputSchema: false,
-      depthLimit: false,
-    }
-  }
-
-  /** Whether the child sees the parent's completed-turn prefix (spawn: fresh child). */
-  get inheritsParentContext(): boolean {
-    return false
-  }
-
-  /**
-   * Delegate a delegation request to the resolved backend, overlaying the
-   * agent's system prompt, model, and tool restriction.
-   * @param request - the delegating request forwarded from the seam.
-   * @returns the backend's run handle.
-   * @throws when no backend is resolvable (execution depends on the host).
-   */
-  async start(request: unknown): Promise<unknown> {
-    // rc.5: the fork backend's `start` is gone; plugin agents execute through
-    // the spawn provider's activation (delivery 'caller'). The refusal stays
-    // when no spawn backend is resolvable.
-    if (this.subagents.getProvider(this.backendName) === undefined) {
-      throw new Error(`cc-plugin-loader: no "${this.backendName}" subagent backend is registered to run agent "${this.agentDefinition.agentType}"`)
-    }
-    const delegation = request as Record<string, unknown>
-    const modelOverride = this.resolveModelOverride()
-    // Actor-contract gate (§3.1): strip/keep the marked block per the
-    // configured model patterns, read live at spawn time. Inherit model →
-    // no candidates → fail-closed strip. Candidates reuse the same model
-    // resolution the agentOptions overlay uses: resolved route id leads, the
-    // raw frontmatter token is the sole candidate when no route resolves.
-    const gatedPrompt = applyActorContract(
-      this.agentDefinition.systemPrompt,
-      gateCandidates(this.agentDefinition.model, modelOverride),
-      this.gatePatterns?.() ?? DEFAULT_ACTOR_CONTRACT_MODELS,
-    )
-    // label/signal live at the activation-spec level; toolFilter/persona are
-    // gone from the request (the composition seam applies them). `rest` can
-    // never carry label/signal (destructured out above) — rc.5 flat spec.
-    const { label, signal, ...rest } = delegation
-    const activation = await this.subagents.startActivation({
-      provider: this.backendName,
-      label: typeof label === 'string' ? label : this.name,
-      ...rest,
-      prompt: [{ type: 'text', text: gatedPrompt }],
-      ...(modelOverride !== undefined
-        ? { agentOptions: { ...delegation['agentOptions'] as object, ...modelOverride } }
-        : {}),
-      signal: signal as AbortSignal,
-      delivery: 'caller',
-    })
-    return {
-      id: activation.childId,
-      result: activation.result,
-      dispose: () => activation.dispose(),
-    }
-  }
-
-  /**
-   * Compute the `agentOptions` model override for one spawn.
-   *
-   * With no resolver injected this is byte-identical to the historical
-   * behaviour: overlay the literal frontmatter `model` id. With a resolver
-   * injected, the resolver's return is honored directly — a route overlays its
-   * defined fields (per-field inheritance preserved by dropping `undefined`),
-   * and `undefined` means "no override", so `inherit`/unconfigured-builtin
-   * resolve to inheriting the parent route rather than re-overlaying the
-   * literal model.
-   * @returns the model/provider override, or `undefined` for no override.
-   */
-  private resolveModelOverride(): Record<string, string> | undefined {
-    const model = this.agentDefinition.model
-    const resolver = this.resolveModel
-    // Precedence: resolver-resolved effort ($level suffix / alias target) wins
-    // over frontmatter def.effort (resolveSpawnEffort, shared with task tool).
-    const route = resolver === undefined || model === undefined ? undefined : resolver(model)
-    const effort = resolveSpawnEffort(route, this.agentDefinition.effort)
-    const override = resolver === undefined ? (model !== undefined ? { model } : undefined) : toAgentOptions(route)
-    return effort === undefined ? override : { ...override, reasoningEffort: effort }
-  }
-}
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface SubagentsSeam {}
 
 /** Agents live under this directory in a plugin root, when present. */
 export const STANDARD_AGENTS_DIR = 'agents'
 
 /**
- * Build a scoped seam-registration name for one agent type.
+ * Build a scoped catalog id for one agent type.
  *
  * The prefix is sanitized (colons and whitespace stripped so it never carries
  * its own separator); the result is ALWAYS `` `${prefix}:${agentType}` `` —
  * there is no verbatim rule. An `agentType` that already contains a `:` is
  * rejected by `mountAgents` before this function is reached, so it can never
- * escape the plugin namespace.
+ * leave the plugin namespace.
  * @param prefix - the plugin manifest-name prefix.
  * @param agentType - the bare agent type.
  * @returns `` `${prefix}:${agentType}` ``.
@@ -213,44 +85,143 @@ export function scopedType(prefix: string, agentType: string): string {
 }
 
 /**
- * The root-realm `ccPluginAgents` service face (design §3.4.1, harness rc.5
- * removed the subagents service's provider enumeration): the authoritative
- * snapshot of the scoped (`plugin:agent`) ids this loader has registered,
- * written inside `mountAgents` at registration time. The task package's
- * `PluginAgentIndex` reads it lazily on every call; the harness's one-shot,
- * no-replay `subagent/provider-added` events then only invalidate the catalog.
+ * The root-realm `ccPluginAgents` service face: the authoritative snapshot of
+ * the scoped (`plugin:agent`) ids this loader has recorded, written inside
+ * `mountAgents` at registration time. The task package's `PluginAgentIndex`
+ * reads it lazily on every call — it needs no read-side guard because the
+ * loader itself writes it.
  */
 export interface CcPluginAgentsService {
-  /** The currently registered scoped plugin-agent ids. */
+  /** The currently recorded scoped plugin-agent ids. */
   knownIds(): readonly string[]
-  /** The agent definition registered under one scoped id. */
+  /** The agent definition recorded under one scoped id. */
   get(id: string): AgentDefinition | undefined
+}
+
+/** A codified marker embedded in the local refusal reason for a genuine catalog conflict (design §3 owner-specific handles). */
+export const CATALOG_CONFLICT_MARKER = 'cc-plugin-agents:catalog-conflict'
+
+/**
+ * The outcome of one owner's claim on one catalog id.
+ * - `recorded`: a new visible entry was created (its first owner).
+ * - `shared`: the claim is canonically equal to the incumbent's definition —
+ *   adopted silently, the owner holds its own handle on the SAME entry. No
+ *   new record became visible.
+ * - `conflict`: a GENUINELY CONFLICTING definition — refused locally; the
+ *   incumbent entry is untouched and the mount stays healthy.
+ */
+export type CatalogClaim =
+  | { readonly kind: 'recorded' }
+  | { readonly kind: 'shared' }
+  | { readonly kind: 'conflict'; readonly reason: string }
+
+/**
+ * Canonical equality for two plugin agent definitions (design §3,
+ * round-9/10 codex): the PARSED definition compared over every
+ * execution-relevant field the Task tool consumes (agentType, systemPrompt,
+ * model, toolRestriction, effort, background, ephemeral, ephemeralTtlMs,
+ * autoReleaseMs, isolation) plus provenance (the source layer and the
+ * definition's baseDir — inside the contributing plugin's install root), never
+ * a hand-picked subset: two identical prompts with different isolation are NOT
+ * equivalent. Non-semantic metadata (description/whenToUse, filename) is
+ * excluded by design. Tool lists compare canonically (order-free); an absent
+ * list and an empty list are different allowances.
+ */
+export function pluginAgentDefinitionsCanonicallyEqual(a: AgentDefinition, b: AgentDefinition): boolean {
+  if (a.agentType !== b.agentType) return false
+  if (a.systemPrompt !== b.systemPrompt) return false
+  if (a.model !== b.model) return false
+  if (a.effort !== b.effort) return false
+  if (a.background !== b.background) return false
+  if (a.ephemeral !== b.ephemeral) return false
+  if (a.ephemeralTtlMs !== b.ephemeralTtlMs) return false
+  if (a.autoReleaseMs !== b.autoReleaseMs) return false
+  if (a.isolation !== b.isolation) return false
+  if (!toolRestrictionCanonicallyEqual(a.toolRestriction, b.toolRestriction)) return false
+  return a.source === b.source && a.baseDir === b.baseDir
+}
+
+function toolRestrictionCanonicallyEqual(
+  a: AgentDefinition['toolRestriction'],
+  b: AgentDefinition['toolRestriction'],
+): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined) return false
+  return canonicalNameListEqual(a.allow, b.allow) && canonicalNameListEqual(a.deny, b.deny)
+}
+
+function canonicalNameListEqual(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b
+  const sortedA = [...a].sort()
+  const sortedB = [...b].sort()
+  return sortedA.length === sortedB.length && sortedA.every((name, index) => name === sortedB[index])
+}
+
+/** One catalog entry: the visible definition plus the owner handles keeping it alive. */
+interface CatalogEntry {
+  readonly definition: AgentDefinition
+  /** Per-mount owner tokens; the entry lives while any owner is mounted. */
+  readonly owners: Set<object>
 }
 
 /**
  * The mutable registry behind the root publication. One instance per root
- * context, adopted by every later `mountAgents` call (entries from concurrent
- * plugin mounts coexist; each mount removes its own entries on unload).
+ * context, adopted by every later `mountAgents` call. Claims are
+ * owner-specific: with the provider surface's `getProvider()` preflight gone,
+ * this is the only duplicate detector — a canonically-equal co-mounted
+ * definition (the CC and VWA presets standing-mount together) is shared
+ * silently, while either owner's disposal never erases the survivor
+ * (identity-checked removal).
  */
 class CcPluginAgentsRegistry implements CcPluginAgentsService {
-  private readonly entries = new Map<string, AgentDefinition>()
+  private readonly entries = new Map<string, CatalogEntry>()
 
   knownIds(): readonly string[] {
     return [...this.entries.keys()]
   }
 
   get(id: string): AgentDefinition | undefined {
-    return this.entries.get(id)
+    return this.entries.get(id)?.definition
   }
 
-  /** Record one registered scoped id (registration time, mountAgents only). */
-  record(id: string, definition: AgentDefinition): void {
-    this.entries.set(id, definition)
+  /**
+   * Claim one scoped id for `owner`. Equivalent contributions are shared
+   * (never refused); only a genuine conflict is refused, untouched.
+   * @param id - the scoped `plugin:agent` id.
+   * @param definition - the parsed definition to record.
+   * @param owner - the per-mount identity token (disposal is identity-checked).
+   */
+  record(id: string, definition: AgentDefinition, owner: object): CatalogClaim {
+    const existing = this.entries.get(id)
+    if (existing === undefined) {
+      this.entries.set(id, { definition, owners: new Set([owner]) })
+      return { kind: 'recorded' }
+    }
+    if (!pluginAgentDefinitionsCanonicallyEqual(existing.definition, definition)) {
+      return {
+        kind: 'conflict',
+        reason: `scoped id "${id}" conflicts with the incumbent definition recorded by another mount`,
+      }
+    }
+    existing.owners.add(owner)
+    return { kind: 'shared' }
   }
 
-  /** Drop one entry (the provider's own disposer rides along). */
-  remove(id: string): void {
-    this.entries.delete(id)
+  /**
+   * Release `owner`'s handle on one id. Identity-checked: one owner's
+   * disposer never removes another's entry.
+   * @returns true when the visible entry was REMOVED (its last owner left);
+   *   false when nothing happened or other owners still keep it alive.
+   */
+  remove(id: string, owner: object): boolean {
+    const existing = this.entries.get(id)
+    if (existing === undefined) return false
+    if (!existing.owners.delete(owner)) return false
+    if (existing.owners.size === 0) {
+      this.entries.delete(id)
+      return true
+    }
+    return false
   }
 
   /** Live entry count (slot-clear-on-empty check). */
@@ -299,22 +270,19 @@ export interface MountAgentsOptions {
   /** The subagent seam (probed; `undefined` to skip agents). */
   readonly subagents: SubagentsSeam | undefined
   /**
-   * Any context on the host tree. When present, the mount publishes the
-   * scoped ids it registers into the root-realm `ccPluginAgents` registry
-   * (the rc.5 PluginAgentIndex snapshot); its disposers remove them again.
+   * Any context on the host tree. Required for the mount to record the scoped
+   * ids into the root-realm `ccPluginAgents` registry; its disposers remove
+   * them again, and a visible add/remove emits `system-prompt/change`.
    */
   readonly ctx?: Context
   /** Optional plugin manifest-name prefix applied to each agent type. */
   readonly namespacePrefix?: string
-  /** Optional spawn-time model resolver threaded into every provider. */
-  readonly resolveModel?: ResolveModel
-  /** Live gate patterns for the actor-contract block (read at spawn time). */
-  readonly gatePatterns?: () => readonly string[]
 }
 
 /**
- * Load and register a plugin's sub-agent definitions.
- * @param options - plugin root, manifest, and the subagent seam.
+ * Load and record a plugin's sub-agent definitions into the `ccPluginAgents`
+ * catalog (the Task tool's definition source; NO providers are registered).
+ * @param options - plugin root, manifest, the subagent seam, and the host ctx.
  * @returns mounted disposers and per-component counts.
  */
 export async function mountAgents(options: MountAgentsOptions): Promise<{ disposers: (() => void)[]; tally: ComponentTally; warnings: string[] }> {
@@ -330,71 +298,79 @@ export async function mountAgents(options: MountAgentsOptions): Promise<{ dispos
     tally.addSkipped('plugin ships no agents directory or manifest agents paths')
     return { disposers, tally, warnings: globWarnings }
   }
-  const subagents = options.subagents
   const prefix = options.namespacePrefix
-  // rc.5 (design §3.4.1): the authoritative plugin-agent snapshot. Published
-  // on the ROOT realm from whatever fiber mounts plugin agents (the glue's
-  // mountCcPlugin, exactly like CcPluginsService / mcpConnections) so a
-  // realm-interior PluginAgentIndex resolves it. The registry records ONLY
-  // scoped (`prefix:agent`) registrations — a prefix-less mount stays
-  // undiscoverable by Task, matching the historical colon guard.
-  const registry = options.ctx !== undefined && prefix !== undefined
-    ? {
-      root: options.ctx[Context.root] as unknown as {
-        get(key: string, optional?: boolean): unknown
-        set(key: string, value: unknown): void
-      },
-      service: publishCcPluginAgents(options.ctx),
+  // The authoritative plugin-agent snapshot rides the ROOT realm from whatever
+  // fiber mounts plugin agents (the glue's mountCcPlugin, exactly like
+  // CcPluginsService / mcpConnections) so a realm-interior PluginAgentIndex
+  // resolves it. The registry records ONLY scoped (`prefix:agent`) ids — a
+  // prefix-less (or ctx-less) mount is undiscoverable by Task by construction,
+  // so nothing records and nothing pretends to be mounted.
+  if (options.ctx === undefined || prefix === undefined) {
+    for (const definition of definitions) {
+      tally.addSkipped(
+        `skipped agent "${definition.agentType}": no ccPluginAgents publication context or namespace prefix (the agent would be undiscoverable)`,
+      )
     }
-    : undefined
+    return { disposers, tally, warnings: globWarnings }
+  }
+  const ctx = options.ctx
+  const root = ctx[Context.root] as unknown as {
+    get(key: string, optional?: boolean): unknown
+    set(key: string, value: unknown): void
+  }
+  const service = publishCcPluginAgents(ctx)
+  // One identity token per mount call: the claim/disposal pair is keyed on it,
+  // so two standing mounts (CC and VWA contributing the same scoped ids)
+  // dispose their own handles without erasing each other.
+  const owner = {}
+  const emitChange = (): void => {
+    ;(ctx as unknown as { emit(event: string): void }).emit('system-prompt/change')
+  }
   try {
     for (const definition of definitions) {
       // Colon guard (mirrors the file-registry guard in discovery): a colon
       // agentType would escape the plugin's scoped-id namespace, so it is
-      // warned and skipped — never registered verbatim.
+      // warned and skipped — never recorded verbatim.
       if (definition.agentType.includes(':')) {
         console.warn(`cc-plugin-loader: skipping agent "${definition.agentType}" from ${options.pluginRoot}: agent file names must be bare (a colon agent type would shadow plugin scoped ids)`)
         tally.addSkipped(`skipped agent "${definition.agentType}": agent type contains ":" and would escape the plugin namespace`)
         continue
       }
-      const scopedName = prefix !== undefined ? scopedType(prefix, definition.agentType) : definition.agentType
-      // Duplicate preflight: the harness seam throws on duplicate names, so
-      // record the collision and skip rather than leaking a partial mount.
-      if (subagents.getProvider(scopedName) !== undefined) {
-        tally.addSkipped(`skipped agent "${definition.agentType}": duplicate provider name "${scopedName}" is already registered`)
+      const scopedName = scopedType(prefix, definition.agentType)
+      const claim = service.record(scopedName, definition, owner)
+      if (claim.kind === 'conflict') {
+        // Local refusal: the incumbent entry is untouched, the reason is a
+        // named tally entry, and the mount itself stays loaded.
+        console.warn(`cc-plugin-loader: ${claim.reason} (agent "${definition.agentType}" from ${options.pluginRoot}; the conflicting definition was NOT recorded)`)
+        tally.addSkipped(`skipped agent "${definition.agentType}": ${claim.reason} [${CATALOG_CONFLICT_MARKER}]`)
         continue
       }
-      const provider = new AgentProvider(
-        definition,
-        subagents,
-        options.resolveModel,
-        ...prefix !== undefined ? [scopedName] : [],
-        options.gatePatterns,
-      )
-      const unregister = subagents.registerProvider(provider)
-      // Snapshot bookkeeping rides the provider's own disposer, so unmounting
-      // the plugin (or the transactional rollback below) drops the entry too;
-      // when the registry runs empty the root slot is cleared so consumers
+      // Both outcomes survive unload identically: the owner handle is released
+      // and only a visible REMOVAL (last owner gone) clears the publication.
+      // When the registry runs empty the root slot is cleared so consumers
       // degrade to undefined instead of holding a dead registry (CcPlugins
-      // clear-on-unload idiom).
-      if (registry !== undefined) {
-        registry.service.record(scopedName, definition)
-        const { root, service } = registry
-        disposers.push(() => {
-          unregister()
-          service.remove(scopedName)
+      // clear-on-unload idiom). A shared claim adds no new record, so it
+      // emits nothing; a fresh record is announced below.
+      disposers.push(() => {
+        const removed = service.remove(scopedName, owner)
+        if (removed) {
+          emitChange()
           if (service.size === 0 && root.get('ccPluginAgents', false) === service) {
             root.set('ccPluginAgents', undefined)
           }
-        })
-      } else {
-        disposers.push(unregister)
+        }
+      })
+      if (claim.kind === 'recorded') {
+        // Catalog invalidation (design §3): a record became visible.
+        emitChange()
       }
       tally.addLoaded()
     }
   } catch (error) {
-    // Transactional: dispose every provider THIS call already registered
-    // before propagating, so a mid-mount throw leaks no partial mount.
+    // Transactional: release every handle THIS call already recorded before
+    // propagating, so a mid-mount throw leaks no partial mount. Identity
+    // checking makes the rollback exact (entries shared with other owners
+    // survive untouched).
     for (const dispose of disposers) dispose()
     throw error
   }

@@ -68,6 +68,11 @@ Your concise coding and communication instructions here.
 
 当 `keep-coding-instructions` 为 `false` 时，所贡献的 section 会声明其取代默认编码指示 section；为 `true`（默认）时，默认编码指示会与该风格正文一起保留。格式错误或缺失的 frontmatter 会导致插件加载期明显失败。
 
+两个发现来源可配置：
+
+- `projectDiscovery`（默认 `'project-first'`，即上述两个目录）—— `'user-only'` 完全去掉项目/启动目录这一支，只读取 harness home；项目目录不再被探测，其风格也无法选择。
+- `dirs` 在给出时取代上述两个计算得到的目录。省略该键则沿用计算目录；显式空列表（`dirs: []`）关闭自定义风格加载。
+
 ### 选择
 
 当前风格是 `cc-output-styles` 命名空间中的 settings 键 `outputStyle`，叠加在插件组合 `outputStyle` 配置之上。没有 settings 提供器时以组合值为主；随后 `/output-style` 仍会在会话内切换。

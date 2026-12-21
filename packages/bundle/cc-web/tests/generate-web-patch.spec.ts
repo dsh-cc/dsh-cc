@@ -97,11 +97,17 @@ describe('generate-web-patch (T-C2)', () => {
     expect(data.find((row) => row.id === 'schedule')?.name).toBe('@deepseek-ai/dsh-schedule')
     expect(insertChildren(data).some((row: Row) => row?.name === '@dsh-cc/bundle-shell/schedule-mount')).toBe(false)
     expect(JSON.stringify(data)).not.toContain('bundle-shell/schedule-mount')
-    // The CC plugin layer row landed once, with the designed inject set.
-    const glueRows = data.filter((row) => row.id === 'cc-shell-glue')
-    expect(glueRows).toHaveLength(1)
-    expect(glueRows[0]!.name).toBe('@dsh-cc/bundle-shell')
-    expect(glueRows[0]!.inject).toEqual(['skills', 'commands', 'settings'])
+    // The CC mode preset row landed once; the plugin layer is no longer a
+    // bundle-level glue row — it lives inside the preset body.
+    const presetRows = data.filter((row) => row.id === 'preset-cc')
+    expect(presetRows).toHaveLength(1)
+    expect(presetRows[0]!.name).toBe('@deepseek-ai/dsh-agent-preset')
+    // Static double-mount guard: the patch-row duplicate scan CANNOT see
+    // preset-body rows, so this assertion is the guard — the bundle patch
+    // must never carry a `cc-shell-glue` id once the row moved into the body
+    // (a stale bundle row plus the body row would collide at mount).
+    expect(data.some((row) => row.id === 'cc-shell-glue')).toBe(false)
+    expect(JSON.stringify(data)).not.toContain('cc-shell-glue')
   })
 
   it('(d) fails loudly on a missing source row and on a duplicate id', () => {

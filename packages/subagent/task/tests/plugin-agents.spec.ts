@@ -1,26 +1,26 @@
 /**
- * Tests for the PluginAgentIndex: live enumeration of plugin agent providers
- * through the root-realm `ccPluginAgents` registry (§3.4.1 — the harness
- * subagents service no longer enumerates providers; the loader-written
- * snapshot is the authoritative source, and the provider EVENTS only
- * invalidate the catalog listener — they can no longer satisfy these tests).
- * The index reads the service lazily on every call, resolves by exact scoped
- * id, and renders its `isPluginAgentProvider` brand guard for the catalog's
- * event payloads.
+ * Tests for the PluginAgentIndex: live enumeration of plugin agent
+ * definitions through the root-realm `ccPluginAgents` registry (the loader-
+ * written snapshot is the ONLY source — design 2026-12-20-web-cc-mode-preset
+ * §3 removed every subagent provider surface: no `subagent/provider-*`
+ * consumers remain, and the catalog's invalidation rides the loader's
+ * `system-prompt/change` emission on record add/remove). The index reads the
+ * service lazily on every call and resolves by exact scoped id.
  */
 import { describe, expect, it, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { mountCcPlugin, AgentProvider } from '@dsh-cc/plugin-loader'
+import { mountCcPlugin } from '@dsh-cc/plugin-loader'
 import type { CcPluginAgentsService } from '@dsh-cc/plugin-loader'
 import { loadAgentsDir } from '@dsh-cc/claude-code-agents'
 import type { AgentDefinition } from '@dsh-cc/claude-code-agents'
-import { PluginAgentIndex, isPluginAgentProvider } from '../src/plugin-agents.ts'
+import { PluginAgentIndex } from '../src/plugin-agents.ts'
 import { registerTaskTool } from '../src/tool.ts'
 import { AgentRegistry } from '../src/registry.ts'
 import { renderCatalog } from '../src/catalog.ts'
+import { compositionOf, clearComposition } from '../src/composition-plan.ts'
 
 const tmpRoots: string[] = []
 
@@ -135,28 +135,6 @@ describe('PluginAgentIndex over the ccPluginAgents service', () => {
   })
 })
 
-describe('isPluginAgentProvider (the catalog event guard)', () => {
-  it('accepts a loader-built AgentProvider with a scoped name and definition', () => {
-    const provider = new AgentProvider(pluginDef('researcher'), (() => undefined) as never, undefined, 'p:researcher')
-    expect(isPluginAgentProvider(provider)).toBe(true)
-  })
-
-  it('rejects builtin providers, brandless shape-fakes, and unscoped providers', () => {
-    expect(isPluginAgentProvider({
-      name: 'spawn',
-      start: async () => ({}),
-    })).toBe(false)
-    // Shape-fake without the loader brand.
-    expect(isPluginAgentProvider({
-      name: 'p:fake',
-      start: async () => ({}),
-      definition: { agentType: 'fake', systemPrompt: 'You are fake.', whenToUse: 'fake' },
-    })).toBe(false)
-    // Unscoped loader provider (no namespacePrefix at mount).
-    expect(isPluginAgentProvider(new AgentProvider(pluginDef('bare'), (() => undefined) as never))).toBe(false)
-  })
-})
-
 /**
  * End-to-end Task dispatch of the REAL first-party plugin's agents
  * (docs/plans/2026-09-07-official-agents-plugin.md §5.2): the actual
@@ -174,11 +152,12 @@ describe('Task dispatch of the real dsh-cc-agents plugin (mounted from the repo)
 
   /**
    * A dispatch-capable subagents seam: a continuable-capable `spawn` provider
-   * plus the registerProvider/getProvider surface `mountAgents` consumes —
-   * deliberately WITHOUT any enumeration (rc.5: the service has no `list`;
-   * discovery rides the loader-written `ccPluginAgents` snapshot).
-   * `startActivation` mirrors the harness: it emits `subagent/start`,
-   * records the folded request, and settles the epoch.
+   * plus the presence faces (`getProvider`) — deliberately WITHOUT any
+   * enumeration and without ever receiving a plugin-agent provider (design
+   * §3: `mountAgents` records the catalog only; the Task tool's definition
+   * path dispatches through the plain `spawn` provider). `startActivation`
+   * mirrors the harness: it emits `subagent/start`, records the folded
+   * request, and settles the epoch.
    */
   function dispatchSeam(emit: (event: string, info: Record<string, unknown>) => void) {
     const providers = new Map<string, unknown>()
@@ -188,11 +167,15 @@ describe('Task dispatch of the real dsh-cc-agents plugin (mounted from the repo)
       start: async () => ({ result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: 'REASONED OUTPUT' }] }) }),
     })
     const continuable: Array<Record<string, unknown>> = []
+    const childIds: string[] = []
+    const paramSpecs: Array<Record<string, unknown>> = []
     const seam: Record<string, unknown> = {
       async startActivation(spec: Record<string, unknown>) {
         const providerName = spec['provider'] as string
         if (providers.get(providerName) === undefined) throw new Error(`unknown provider "${providerName}"`)
+        paramSpecs.push(spec)
         const childId = (spec['childId'] as string | undefined) ?? `child-${continuable.length + 1}`
+        childIds.push(childId)
         const runId = `run-${continuable.length + 1}`
         emit('subagent/start', { runId, provider: providerName, id: childId, local: true })
         // rc.5 flat spec: strip the envelope; the rest is the folded request.
@@ -221,7 +204,7 @@ describe('Task dispatch of the real dsh-cc-agents plugin (mounted from the repo)
         return () => { providers.delete((provider as { name: string }).name) }
       },
     }
-    return { seam, continuable }
+    return { seam, continuable, childIds, paramSpecs }
   }
 
   /** Mount the real plugin's agents exactly as cc-shell-glue does, plus the Task tool. */
@@ -230,31 +213,32 @@ describe('Task dispatch of the real dsh-cc-agents plugin (mounted from the repo)
     const emit = (event: string, info: Record<string, unknown>): void => {
       ;(ctx as unknown as { emit(event: string, info: unknown): void }).emit(event, info)
     }
-    const { seam, continuable } = dispatchSeam(emit)
+    const { seam, continuable, childIds, paramSpecs } = dispatchSeam(emit)
     ctx.provide('subagents', seam)
-    // Minimal built-in known-names set: the shipped lists sanitize untouched.
+    // Minimal built-in known-names set plus the dsh-cc names the shipped
+    // lists translate into (read at dispatch through `restrictableNames`).
+    const knownNames = new Set([
+      'bash', 'read', 'read_image', 'grep', 'glob', 'write', 'edit',
+      'job_output', 'job_kill', 'todo_write', 'NotebookEdit',
+      'handoff_put', 'handoff_get',
+    ])
     let taskDef: { execute(a: unknown, e: unknown): Promise<{ text: string; status?: string }> } | undefined
     ctx.provide('tools', {
       register: (def: never) => { taskDef = def as never; return () => {} },
       reserve: () => () => {},
       get: () => undefined,
-      view: () => ({
-        restrictableNames: new Set([
-          'bash', 'read', 'read_image', 'grep', 'glob', 'write', 'edit',
-          'job_output', 'job_kill', 'todo_write', 'NotebookEdit',
-        ]),
-      }),
+      restrictableNames: () => knownNames,
     })
     // The exact production mount path (ccPlugins.ts): the loader reads the
     // nested `.claude-plugin/plugin.json` (name `dsh-cc-agents`) and scopes
-    // the provider names with the manifest name.
+    // the catalog ids with the manifest name.
     const mount = await mountCcPlugin(ctx, { root: REAL_PLUGIN_DIR })
-    void mount // stays mounted: the providers must remain live for the dispatch
+    void mount // stays mounted: the catalog records must remain live for the dispatch
     const workspace = mkdtempSync(join(tmpdir(), 'plugin-agent-dispatch-'))
     tmpRoots.push(workspace)
     registerTaskTool(ctx, new AgentRegistry())
     expect(taskDef, 'Task tool registered').toBeDefined()
-    return { ctx, continuable, workspace, taskDef: taskDef! }
+    return { ctx, continuable, childIds, paramSpecs, seam, workspace, taskDef: taskDef! }
   }
 
   it('mountAgents publishes the ccPluginAgents snapshot (and its disposers maintain it)', async () => {
@@ -271,7 +255,7 @@ describe('Task dispatch of the real dsh-cc-agents plugin (mounted from the repo)
       'dsh-cc-agents:executor',
       'dsh-cc-agents:marathon',
     ])
-    // Unmount: the providers' own disposers drop the entries, and with the
+    // Unmount: the plugin's own disposers drop its entries, and with the
     // registry empty the root slot itself is cleared (no dead registry).
     first.dispose()
     expect(ctx[Context.root].get('ccPluginAgents', false)).toBeUndefined()
@@ -311,25 +295,66 @@ describe('Task dispatch of the real dsh-cc-agents plugin (mounted from the repo)
     expect(ctx[Context.root].get('ccPluginAgents', false)).toBeUndefined()
   })
 
-  it('dispatches dsh-cc-agents:critic foreground: collected text returns (persona travels via composition)', async () => {
-    const { continuable, workspace, taskDef } = await setup()
+  it('§3 test (b): getProvider(scopedId) === undefined while ccPluginAgents.get(scopedId) keeps the definition', async () => {
+    const { seam, ctx } = await setup()
+    const service = ctx.get('ccPluginAgents') as CcPluginAgentsService
+    const getProvider = (seam as Record<string, unknown>)['getProvider'] as (name: string) => unknown
+    for (const id of service.knownIds()) {
+      // The harness-owned lifecycle: NO provider is ever addressed by a
+      // plugin-agent scoped id; the catalog is the sole definition source.
+      expect(getProvider(id)).toBeUndefined()
+      expect(service.get(id)).toBeDefined()
+    }
+    // The spawn provider Task dispatches through DOES resolve — the two
+    // addresses are distinct by construction.
+    expect(getProvider('spawn')).toBeDefined()
+  })
+
+  it('§3 test (a): one dispatch spawns ONE child with the task prompt as its first message; the gated persona and the sanitized restriction ride the composition', async () => {
+    const { continuable, childIds, workspace, taskDef } = await setup()
     const result = await taskDef.execute(
       { subagent_type: 'dsh-cc-agents:critic', description: 'reason', prompt: 'think hard', run_in_background: false },
       { agent: agentAt(workspace), signal: new AbortController().signal, token: 'tok-1' },
     )
     expect(result.status).toBe('completed')
-    // R9: the completed foreground copy carries the arm-time grace clause.
     expect(result.text).toMatch(/^REASONED OUTPUT \(auto-released after 30 minutes of inactivity, expires \d{2}:\d{2}\)$/)
 
+    // ONE harness-owned child for the whole delegation — the definition path
+    // never nests an inner activation (the removed provider did exactly that,
+    // and the manager rejected it with DUPLICATE_CHILD).
     expect(continuable).toHaveLength(1)
     const request = continuable[0]!
+    // One dispatch, one spawn provider, and the TASK prompt (never the
+    // persona) is the child's first user message.
+    expect(request['prompt']).toEqual([{ type: 'text', text: 'think hard' }])
     // rc.5: persona/toolFilter no longer ride the start request — the
-    // composition slice applies the definition's prompt and restriction to
-    // the child.
+    // composition slice applies the definition's prompt and restriction.
     expect(request['persona']).toBeUndefined()
     expect(request['toolFilter']).toBeUndefined()
     // No routes service: the opus alias is unconfigured → no agentOptions.
     expect(request['agentOptions']).toBeUndefined()
+
+    // The composition captured for this one child carries the GATED persona
+    // (the actor-contract strip honored: 'opus' matches no glm-* pattern,
+    // so the marked block is stripped) and the sanitized tool restriction.
+    expect(childIds).toHaveLength(1)
+    const planned = compositionOf(childIds[0]!)
+    expect(planned).toBeDefined()
+    expect(planned!.persona).toBeDefined()
+    expect(planned!.persona).toContain('You are a Staff Engineer')
+    expect(planned!.persona).toContain('## Your strengths')
+    // The actor-contract block is stripped by the gate (markers gone with it).
+    expect(planned!.persona).not.toContain('actor-contract:')
+    expect(planned!.persona).not.toContain('read-only tool set')
+    // ...and the shipped restriction is applied, sanitized to the host's
+    // known names (the shipped mcp__ names drop on this built-in-only host).
+    expect(planned!.toolFilter).toBeDefined()
+    expect(planned!.toolFilter!.allow).toBeDefined()
+    expect(planned!.toolFilter!.allow!.some(name => name.startsWith('mcp__'))).toBe(false)
+    expect(planned!.toolFilter!.allow!).toEqual(
+      expect.arrayContaining(['bash', 'read', 'grep', 'glob', 'handoff_put', 'handoff_get']),
+    )
+    clearComposition(childIds[0]!)
   })
 
   it('the catalog lists all scoped ids', async () => {

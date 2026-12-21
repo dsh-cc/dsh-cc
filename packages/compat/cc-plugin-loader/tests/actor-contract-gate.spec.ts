@@ -6,8 +6,14 @@
  * DEFAULTS (KEEP IN SYNC by design — either mount order wins via
  * installSectionSafe's multi-owner semantics) but publishes NO cordis service:
  * the task package owns `ccActorContractGate`; this module only installs the
- * settings section and exposes a local live reader that `AgentProvider.start`
- * reads at spawn time.
+ * settings section and exposes a local live reader.
+ *
+ * Design 2026-12-20-web-cc-mode-preset §3: the provider face (`AgentProvider`)
+ * that consumed the loader-side patterns at `start` time is REMOVED — plugin
+ * agents execute through the Task tool's definition path, whose OWN gate
+ * (same namespace) does the spawn-time read. What remains here is the
+ * loader-side contract: the section mount, the local reader, and the
+ * catalog's raw-definition recording.
  */
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -22,71 +28,8 @@ import {
   gateCandidates,
   mountActorContractGate,
 } from '../src/actor-contract-gate.ts'
-import { mountAgents } from '../src/agents.ts'
 import { mountCcPlugin } from '../src/index.ts'
 import { tempPluginRoot, writeFileAt, makeContext } from './helpers.ts'
-import type { ActorContractGate } from '../src/actor-contract-gate.ts'
-
-/** A marked definition body; the sentinel identifies the gated block content. */
-const markedBody = (model: string | null): string => {
-  const modelLine = model === null ? '' : `model: ${model}\n`
-  return '---\ndescription: test agent\n' + modelLine + '---\n'
-    + 'INTRO\n\n'
-    + '<!-- actor-contract:start -->\n'
-    + '## Actor and evidence contract\n'
-    + 'NO-USER-IDENTITY-SENTINEL\n'
-    + '<!-- actor-contract:end -->\n\n'
-    + 'AFTER\n'
-}
-
-/** A capture-only seam whose `fork` backend echoes the delegation request. */
-function fakeSeam(): {
-  registerProvider: (p: unknown) => () => void
-  getProvider: (name: string) => unknown
-  startActivation: (spec: Record<string, unknown>) => Promise<unknown>
-  specs: Array<Record<string, unknown>>
-  providers: Array<{ name: string; start: (r: unknown) => Promise<unknown> }>
-} {
-  const providers: Array<{ name: string; start: (r: unknown) => Promise<unknown> }> = []
-  const specs: Array<Record<string, unknown>> = []
-  return {
-    providers,
-    specs,
-    registerProvider: (p) => { providers.push(p as never); return () => {} },
-    getProvider: (name) => (name === 'spawn' ? { name: 'spawn' } : undefined),
-    // rc.5: the provider routes through startActivation (delivery 'caller');
-    // the fake records the spec and returns activation material.
-    startActivation: async (spec: Record<string, unknown>) => {
-      specs.push(spec)
-      return { childId: 'fake-child', messageId: 'fake-m', result: Promise.resolve(), dispose: () => Promise.resolve() }
-    },
-  }
-}
-
-/** The prompt the child receives, read off the fake seam's recorded activation spec (rc.5 flat spec). */
-function promptOf(specs: Array<Record<string, unknown>>, index = 0): string {
-  return (specs[index]!['prompt'] as readonly { text: string }[])[0]!.text
-}
-
-/** Mount one agent over the seam, with the gate patterns threaded live. */
-async function mountOne(
-  body: string,
-  resolveModel?: (model: string | undefined) => { provider?: string; model?: string } | undefined,
-  gate?: ActorContractGate,
-): Promise<{ start(r: unknown): Promise<unknown>; specs: Array<Record<string, unknown>> }> {
-  const { root, dispose } = await tempPluginRoot()
-  await writeFileAt(root, 'agents/test.md', body)
-  const seam = fakeSeam()
-  await mountAgents({
-    pluginRoot: root,
-    manifest: { name: 'p', agents: [] } as never,
-    subagents: { registerProvider: seam.registerProvider, getProvider: seam.getProvider, startActivation: seam.startActivation },
-    ...(resolveModel !== undefined ? { resolveModel: resolveModel as never } : {}),
-    ...(gate !== undefined ? { gatePatterns: () => gate.patterns() } : {}),
-  })
-  await dispose()
-  return { start: r => seam.providers[0]!.start(r), specs: seam.specs }
-}
 
 describe('actor-contract gate reader (loader-local duplicate)', () => {
   it('defaults to ["glm-*"] when no settings provider exists', () => {
@@ -118,108 +61,44 @@ describe('gate candidate selection (mirror of the task seam)', () => {
   })
 })
 
-describe('AgentProvider.start persona gate', () => {
-  it('gate OPEN by default: sonnet resolves to glm-4.7 → block kept, markers gone', async () => {
-    const provider = await mountOne(
-      markedBody('sonnet'),
-      (m) => m === 'sonnet' ? { provider: 'glm', model: 'glm-4.7' } : undefined,
-      mountActorContractGate(new Context()),
-    )
-    await provider.start({})
-    const persona = promptOf(provider.specs)
-    expect(persona).toContain('NO-USER-IDENTITY-SENTINEL')
-    expect(persona).toContain('AFTER')
-    expect(persona).not.toContain('actor-contract:')
-  })
-
-  it('sonnet resolves to a non-glm model → stripped; unmarked definition byte-identical', async () => {
-    const gate = mountActorContractGate(new Context())
-    const gated = await mountOne(
-      markedBody('sonnet'),
-      (m) => m === 'sonnet' ? { model: 'claude-sonnet-4-20250514' } : undefined,
-      gate,
-    )
-    const plain = await mountOne('---\ndescription: p\n---\nPlain.\n', undefined, gate)
-    await gated.start({})
-    const persona = promptOf(gated.specs)
-    expect(persona).not.toContain('NO-USER-IDENTITY-SENTINEL')
-    expect(persona).not.toContain('actor-contract:')
-    await plain.start({})
-    expect(promptOf(plain.specs)).toBe('Plain.')
-  })
-
-  it('no resolver + literal glm-4.7 frontmatter → block present (raw-token fallback)', async () => {
-    const provider = await mountOne(markedBody('glm-4.7'), undefined, mountActorContractGate(new Context()))
-    await provider.start({})
-    expect(promptOf(provider.specs)).toContain('NO-USER-IDENTITY-SENTINEL')
-  })
-
-  it('model undefined (inherit) → stripped regardless of resolver', async () => {
-    const provider = await mountOne(
-      markedBody(null),
-      () => ({ model: 'glm-4.7' }),
-      mountActorContractGate(new Context()),
-    )
-    await provider.start({})
-    const persona = promptOf(provider.specs)
-    expect(persona).not.toContain('NO-USER-IDENTITY-SENTINEL')
-    expect(persona).not.toContain('actor-contract:')
-  })
-})
-
 describe('mountCcPlugin wiring', () => {
-  it('installs the section and threads the live gate: raw glm-4.7 frontmatter keeps the block by default', async () => {
+  it('the mount returns a live local gate reader (setSource/onChange flips patterns) and records the RAW definition into the catalog', async () => {
     const { root, dispose } = await tempPluginRoot()
     try {
       await writeFileAt(root, 'plugin.json', JSON.stringify({ name: 'p' }))
-      await writeFileAt(root, 'agents/gated.md', markedBody('glm-4.7'))
-      const ctx = new Context()
-      const seam = fakeSeam()
+      await writeFileAt(
+        root,
+        'agents/gated.md',
+        '---\ndescription: gating test\nmodel: glm-4.7\n---\n'
+          + 'INTRO\n\n'
+          + '<!-- actor-contract:start -->\nNO-USER-IDENTITY-SENTINEL\n<!-- actor-contract:end -->\n\nAFTER\n',
+      )
+      const ctx = makeContext()
       const mount = await mountCcPlugin(ctx, {
         root,
-        seams: {
-          subagents: {
-            registerProvider: seam.registerProvider,
-            getProvider: seam.getProvider,
-            startActivation: seam.startActivation,
-          },
-        },
+        // Presence-only (design §3): the catalog records the definition
+        // UNGATED — the spawn-time strip belongs to the Task tool's own gate,
+        // read from the same namespace at dispatch.
+        seams: { subagents: {} },
       })
-      expect(seam.providers).toHaveLength(1)
-      await seam.providers[0]!.start({})
-      expect(promptOf(seam.specs)).toContain('NO-USER-IDENTITY-SENTINEL')
-      mount.dispose()
-    } finally {
-      await dispose()
-    }
-  })
-
-  it('live pattern flip via the gate hooks (setSource/onChange): closed before, ["*"] open after', async () => {
-    const { root, dispose } = await tempPluginRoot()
-    try {
-      await writeFileAt(root, 'plugin.json', JSON.stringify({ name: 'p' }))
-      await writeFileAt(root, 'agents/gated.md', markedBody('sonnet'))
-      const ctx = new Context()
-      const seam = fakeSeam()
-      const mount = await mountCcPlugin(ctx, {
-        root,
-        seams: {
-          subagents: {
-            registerProvider: seam.registerProvider,
-            getProvider: seam.getProvider,
-            startActivation: seam.startActivation,
-          },
-        },
-      })
-      await seam.providers[0]!.start({})
-      expect(promptOf(seam.specs)).not.toContain('NO-USER-IDENTITY-SENTINEL')
-      // Hot-reload path without a full settings provider, per the Slice-2a
-      // test precedent: drive the gate hooks directly.
-      mount.gate.setSource(() => ({ models: ['*'] }))
-      mount.gate.onChange()
-      await seam.providers[0]!.start({})
-      expect(promptOf(seam.specs, 1)).toContain('NO-USER-IDENTITY-SENTINEL')
-      mount.dispose()
+      try {
+        // No settings provider: the mount's gate keeps the dispatch defaults.
+        expect(mount.gate.patterns()).toEqual([...DEFAULT_ACTOR_CONTRACT_MODELS])
+        mount.gate.setSource(() => ({ models: ['*'] }))
+        mount.gate.onChange()
+        expect(mount.gate.patterns()).toEqual(['*'])
+        mount.gate.setSource(() => ({ models: [] }))
+        mount.gate.onChange()
+        expect(mount.gate.patterns()).toEqual([])
+        // The catalog definition is the RAW parsed prompt — markers intact;
+        // Task's dispatch gate decides what survives.
+        const catalog = ctx.get('ccPluginAgents') as { knownIds(): readonly string[]; get(id: string): { systemPrompt: string } | undefined }
+        expect([...catalog.knownIds()]).toEqual(['p:gated'])
+        expect(catalog.get('p:gated')!.systemPrompt).toContain('NO-USER-IDENTITY-SENTINEL')
+        expect(catalog.get('p:gated')!.systemPrompt).toContain('actor-contract:start')
+      } finally {
+        mount.dispose()
+      }
     } finally {
       await dispose()
     }
@@ -321,3 +200,4 @@ describe('mountActorContractGate discoveryScope (web plugin layer)', () => {
     }
   })
 })
+

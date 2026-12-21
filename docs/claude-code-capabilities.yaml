@@ -3998,7 +3998,7 @@ capabilities:
     evidence:
       - { type: source, path: packages/preset/cc/agent.cordis.yml, anchor: "- id: cc-shell-glue" }
       - { type: source, path: packages/preset/cc/agent.cordis.yml, anchor: "- id: command-mcp" }
-      - { type: source, path: packages/bundle/cc-shell/src/index.ts, anchor: "resolveDefaultMcpPaths()" }
+      - { type: source, path: packages/bundle/cc-shell/src/index.ts, anchor: "resolveDefaultMcpPaths({ env: envLookup.record() })" }
       - { type: test, path: packages/bundle/cc-shell/tests/mcp-gating.spec.ts }
       - { type: test, path: packages/mcp/mcp-config/tests/paths.spec.ts }
       - { type: test, path: packages/mcp/mcp-config/tests/migrate.spec.ts }
