@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 13 — folded from round 12 (codex NO-GO 1×P0; critic pending at fold time). Goal 0's ENFORCEMENT was rejected on reproduction (the session controller substitutes the deployment directory BEFORE the agent exists, so no in-repo pre-default observation point exists): the rule is replaced by an honest, testable statement — every web surface resolves the SESSION's committed workspace (which may legitimately be the deployment default when the client omitted one; that is the session's own truth, not a cross-session leak), and the invariant that matters — no surface reads the PROCESS cwd instead of the session's workspace — stays enforced. Also: the glue keeps `pluginManager: false`; a dangling sentence fragment removed; the status line corrected (it still said Rev 11). grok seat absent (balance); round-13 re-review pending
+- **Status**: Rev 13 (final) — folded from round 12 (codex NO-GO 1×P0; critic NO-GO 1×P0+2×P1+2×P2 on the superseded Rev 12, all folded). Goal 0's ENFORCEMENT was rejected on reproduction (the session controller substitutes the deployment directory BEFORE the agent exists, so no in-repo pre-default observation point exists): the rule is replaced by an honest, testable statement — every web surface resolves the SESSION's committed workspace (which may legitimately be the deployment default when the client omitted one; that is the session's own truth, not a cross-session leak), and the invariant that matters — no surface reads the PROCESS cwd instead of the session's workspace — stays enforced. Also: the glue keeps `pluginManager: false`; a dangling sentence fragment removed; the status line corrected (it still said Rev 11). grok seat absent (balance); round-13 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -1171,9 +1171,11 @@ asserting their absence).
    plugin-agent suites green.
 5. **Two-workspace**: session A (workspace W1) and session B (W2) on one
    server: hooks resolve their own workdirs; Task discovery and resume
-   pins resolve each session's own workspace (a session created without
-   an explicit workspace is refused CC mode — Goal 0 — and may still
-   run `standard`); the `/plugin` project-write clause is REMOVED
+   pins resolve each session's own workspace; a THIRD session created
+   with no location field resolves the committed deployment default
+   CONSISTENTLY across every surface (Goal 0's invariant — the refusal
+   rule is gone: it had no in-repo observation point, round-12
+   codex/critic); the `/plugin` project-write clause is REMOVED
    (round-11 critic F3: that surface is deferred with the install
    pipeline); a W1 `.mcp.json` is NOT mounted for B (launch-dir only,
    filtered env). [round-12 codex: the orphaned fragment from the
