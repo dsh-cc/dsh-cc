@@ -1,0 +1,94 @@
+# The web wrapper for the CC mode preset.
+#
+# Design: docs/plans/2026-12-20-web-cc-mode-preset.md §1.
+#
+# The shared body (agent.shared.cordis.yml) is the SAME tree the TUI and
+# VWA wrappers mount; this wrapper is the only lane-varying layer, and it
+# applies patches at include time rather than forking the body. Every
+# patch targets a row that exists in the shared body's `cc-services`
+# group, so the enclosing group, its isolate realm and its child order are
+# retained (vendor/include/src/patch.ts applies a non-insert patch to the
+# named nested row only).
+#
+# The TUI (agent.cordis.yml) and VWA (agent.vwa.cordis.yml) wrappers carry
+# no patches — the web lane is the only one that differs.
+
+- id: cc-shared
+  name: '@deepseek-ai/cordis-plugin-include'
+  config:
+    path: ./agent.shared.cordis.yml
+    patches:
+      # An EXPLICIT empty config deletes configPath; a patch that merely
+      # omits the key would retain it.
+      - id: hooks-claude-code
+        config: {}
+      - id: cc-shell-glue
+        # Deterministic mount ordering over live host providers. The glue
+        # probes its seams at mount time, so every seam it consumes must be
+        # ready: skills/commands/settings for the v1 surface, and
+        # hooks/systemPrompt/subagents because the loader registers hook
+        # bridges, prompt sections and the plugin-agent catalog.
+        inject: [skills, commands, settings, hooks, systemPrompt, subagents]
+        config:
+          # User-scope-only discovery: user legs only, deterministic homes,
+          # per-record scope filtering.
+          discoveryScope: user
+          foreignRules: false
+          # No mutation-capable manager service is published on web: the
+          # `/plugin` surface is gated off below, so the manager would be an
+          # unused write path.
+          pluginManager: false
+          # Browser-side contribution names that throw on host-command
+          # collisions.
+          reservedCommandNames: [model, file]
+      # Web scopes for the two launch-directory consumers: without these the
+      # rows keep launch-directory discovery even though the preset is
+      # mounted per admission.
+      - id: tool-workflow-cc
+        config:
+          projectDiscovery: user-only
+      - id: cc-output-styles
+        config:
+          projectDiscovery: user-only
+      # The worktree tool is OFF on web until the ownership-protocol
+      # follow-up lands (docs/plans/2026-12-20-web-cc-mode-preset.md
+      # Non-goals): its removal drivers span four independent
+      # implementations and trust writable Git metadata.
+      - id: tool-git-worktree
+        disabled: true
+      # THE lane channel for every web-only Task policy, on one row. Absent
+      # config means today's TUI behavior, so the TUI is unchanged by
+      # construction:
+      #   worktreeIsolation: refuse  — ANY resolved definition declaring
+      #     `isolation: worktree` is refused at dispatch, before tool
+      #     preloading or Git activity (the worktree surface is off above).
+      #   actorContract: trusted     — the Task gate reads the trusted
+      #     section only (the web lane has no merged-settings trust story).
+      #   discoveryWorkspace: live   — definition discovery, catalog
+      #     generation and resume-pin capture resolve the session's live
+      #     committed workspace, bounded at the workspace root.
+      - id: tool-task
+        config:
+          worktreeIsolation: refuse
+          actorContract: trusted
+          discoveryWorkspace: live
+      # The `/plugin` SURFACE is OFF on web. A read-only variant was
+      # rejected on evidence: the surviving enable/disable verbs are
+      # settings writes that trigger a process-wide plugin rescan, the
+      # management reader reports a different record universe than
+      # discovery, and nothing in the four repaired component classes needs
+      # the command surface to LOAD plugins — loading happens through the
+      # glue row above.
+      - id: command-plugin
+        disabled: true
+
+# The selector's description and persona, matching the TUI's shape.
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    prefix: >-
+      You are a coding agent powered by the {{model}} model. Your working
+      directory is {{cwd}}.
+
+- id: command-preset
+  name: '@dsh-cc/command-preset'
