@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 6 — folded from review rounds 1-5 (round 5: codex NO-GO 3×P0, wrapper four-patch YAML runtime-verified sound; critic GO-WITH-CHANGES 1×P1+1×P2 — all folded; grok seat absent throughout: bridge balance exhausted); round-6 re-review pending
+- **Status**: Rev 7 — folded from review rounds 1-6 (round 6: codex NO-GO 2×P0+1×P1, both reproduced on a mock Git runner; critic GO-WITH-CONDITIONS 2×P1+3×P2 — all folded; grok seat absent throughout); round-7 re-review pending
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -213,9 +213,10 @@ group and its isolate realm):
   `pluginSubagents`) disappear with the row.
 - a patch on `hooks-claude-code`: `config: {}` (round-4 critic P2 —
   the explicit empty object, not a merely-omitted key, which would
-  retain `configPath`). Web hook sources are plugin declarations and
-  settings only — see §2 item 7 for the bridge's own remaining ambient
-  sources (round-4 codex P1). The TUI keeps
+  retain `configPath`). Web hook sources are plugin declarations,
+  settings, and the operator's `$DSH_HOME/hooks.json` (§2 item 7 —
+  round-6 codex: this note's older "declarations and settings only"
+  phrasing is deleted). The TUI keeps
   today's row untouched — including `configPath: hooks.json`, which
   resolves against the **process cwd at activation on the TUI, today's
   deliberate semantics, unchanged by this design** (round-2 critic P2:
@@ -373,9 +374,34 @@ workspace), expense-class on web.
      metadata), so a web-server restart does not orphan an on-disk
      tree. A post-restart operation on an unowned-or-stale-identity
      tree **never force-removes**: it preserves the tree and demands
-     explicit re-adoption or manual cleanup. Tests: a restart fixture —
+     explicit re-adoption or manual cleanup. **Re-adoption is
+     identity-checked** (round-6 critic P2: the record must match the
+     entering session's identity/lineage, not merely exist — the
+     record sits in the main repo's `.git/worktrees/<name>`, writable
+     by any session with write access to that `.git`; a forged record
+     cannot re-adopt another owner's tree). Tests: a restart fixture —
      the tree survives, a destructive exit without re-adoption is
-     refused;
+     refused, and a forged record does not re-adopt;
+   - **the launcher's startup sweep and named-reuse paths join the
+     same protocol** (round-6 codex P0, reproduced on a mock Git
+     runner — a NEW pre-existing defect, both lanes): the TUI
+     launcher's `sweepWorktrees()`
+     (`launcher/tui/worktree-lifecycle.mjs:170-179,260-279`) decides
+     ownership by directory convention, branch prefix, age, Git lock
+     and cleanliness alone — no persisted-owner check — and requested
+     `worktree remove --force` + `branch -D` on an old clean unlocked
+     convention tree; the named-reuse path
+     (`launcher/tui/bin/dsh-cc.js:310-340,369`) runs its reset
+     predicate BEFORE locking and requested `reset --hard` on another
+     owner's clean tree. Both consult the SAME persistent ownership
+     protocol: a tree with a live or re-adoptable owner is exempt from
+     the sweep and from named-reuse reset unless the entering identity
+     matches the record; Git-lock tolerance
+     (`workspace/tool-git-worktree/src/index.ts:291-300`,
+     `subagent/task/src/worktree-isolation.ts:227-233`) never reads as
+     "unlocked means unowned". Tests: an unlocked stale tree with a
+     persisted owner survives the sweep; named reuse of another live
+     owner's tree refuses the reset;
    - tests: interleaved sessions (B's enter/exit on A's worktree
      refused with an explicit error; a prohibited cross-session removal
      never reaches the branch delete); racing adoption (the loser
@@ -393,6 +419,18 @@ workspace), expense-class on web.
    `error-streak.ts:27-29` — stop/continuation/error limits) resolve
    through the SAME provenance-filtered lookup as §4, with
    poisoned-environment regression tests.
+8. **The executed hook's child environment is constructed, not
+   inherited** (round-6 critic P1 — the round-5 promise named no
+   mechanism): the dispatch layer builds the hook spawn environment as
+   the §4 filtered-lookup base (the same lookup object) plus
+   `CLAUDE_PROJECT_DIR` — the hook runner's `options.env`
+   (`hook-protocol/src/runner.ts:82-91`, forwarded at
+   `dispatch.ts:139`) carries that constructed record, and the bash
+   executor's layered `ENV_OVERRIDES + spec.env + dshEnv` merge
+   resolves `spec.env` from it (never a raw `process.env` pass-through).
+   Test: a launch-`.env`-poisoned variable does NOT reach the hook
+   child's observed environment, while a `user-env`-provenance variable
+   does.
 
 **Tests** (round-4 critic P1: the moved-workspace case is the fold's
 core scenario and must be pinned): a dispatch double asserting (a)
@@ -645,6 +683,25 @@ same-ID operations across two workspaces (disjoint), a mid-session
 workspace move (the moved workspace's records are selected), and a
 missing workspace (refused).
 
+**Marketplace removal is workspace-preflighted** (round-6 codex P0,
+reproduced — a NEW defect under the workspace-qualified record model):
+`marketplace.ts:444-460` enumerates every installation of the
+marketplace, deduplicates records to a SET OF SCOPES and uninstalls
+once per scope — with workspace-qualified records, two project
+installations of the same plugin in different workspaces collapse to
+one uninstall call, and the surviving workspace retains an
+installation whose marketplace source was removed (the guard also
+never checks its own project settings). The fix: marketplace removal
+**preflights every referencing record across workspaces** and REFUSES
+while a foreign-workspace record exists (naming it), unless the
+invocation carries an explicit authorized global cascade with
+per-record identity validation and transactional failure handling.
+The command is web-reachable
+(`interaction/command-plugin/src/manage.ts:163-166`). Tests: two
+workspaces with project installs from one marketplace — removal from
+W1 is refused while W2's record exists; the authorized cascade
+uninstalls both and the marketplace.
+
 **Installation storage is scope-isolated** (round-5 codex P0 — a NEW
 defect, both lanes): the manager's cache destination is derived solely
 from marketplace + plugin + version (`install.ts:51-53,139-143`), and
@@ -657,10 +714,37 @@ record. The fix: cached installations are **content-keyed and
 immutable** — an install into a path whose existing contents do not
 match the record's content identity is REFUSED (never overwritten);
 each (id, version) resolves to exactly one immutable cache entry,
-shared across scopes by reference. Tests: a same-ID/same-version
-project install against a mounted user installation does not change
-the user plugin's files or behavior (byte-compare plus a
-post-install rescan executing the ORIGINAL code).
+shared across scopes by reference. **The storage contract** (round-6
+codex P1 + critic P2):
+- **content identity** = a sorted digest of the materialized cache
+  directory (file contents and relative paths; symlinks resolved to
+  their targets; the `.orphaned_at` lifecycle marker EXCLUDED —
+  `install.ts:103-119,127-136` writes it inside unreferenced cache
+  dirs today, and it must not break a legitimate reinstall's
+  comparison); the digest is recorded in the installation record and
+  the cache manifest;
+- **legacy migration**: existing records without an identity get one
+  computed lazily at first read, with a one-time warning (never a
+  refusal — pre-existing installs stay usable);
+- **unversioned plugins** (`unknown`, `install.ts:68-82`): the
+  content digest IS the identity — each distinct materialization gets
+  its own entry, never a shared `(id, unknown)` slot;
+- **`update.ts:54-59`'s `upToDate` on version equality alone** gains
+  an integrity check (a corrupted cache entry is reported, not
+  silently executed);
+- **corruption recovery** (round-6 critic P1): a `--repair`/purge
+  action evicts an entry ONLY when no live record references it,
+  re-deriving content identity from the marketplace source;
+- **cross-process publish**: the destination publish is atomic
+  (temp-dir + rename), so two manager processes racing to publish the
+  same (id, version) converge on one entry.
+Tests: a same-ID/same-version project install against a mounted user
+installation does not change the user plugin's files or behavior
+(byte-compare plus a post-install rescan executing the ORIGINAL
+code); an `.orphaned_at` marker does not block reinstall; an
+`unknown`-version plugin publishes distinct entries per
+materialization; a corrupted entry fails the integrity check loudly;
+`--repair` evicts only unreferenced entries.
 
 **Tests**: (a) a plugin with `rules/` renders its text in an assembled
 web prompt's `cc:plugin-rules` section; (b) a `/plugin` project-scope
@@ -731,8 +815,10 @@ asserting their absence).
    of `@dsh-cc/preset-cc` cannot ship the web body and the include path
    fails (round-1 critic P2).
 2. **Focused suites**: settings / plugin-loader / skill-loader /
-   cc-shell / cc-web / hooks-claude-code / subagent-task / mcp-config —
-   all green (`CI=true vitest run <paths>`).
+   cc-shell / cc-web / hooks-claude-code / subagent-task / mcp-config /
+   tool-git-worktree / cc-plugin-manager (round-6 critic P2: §2 item 6
+   and §5 put their heaviest tests in the last two) — all green
+   (`CI=true vitest run <paths>`).
 3. **Live boot probe** (retargeted `web-cc-layer-probe.mjs`): boot the
    web profile, select the `cc` preset for a session (registry read/
    select through the settings seam), then the #502 ten assertion groups
