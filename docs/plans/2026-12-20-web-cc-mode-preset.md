@@ -1,6 +1,6 @@
 # The complete CC mode preset on the web lane
 
-- **Status**: Rev 16 — folded from round 15 (critic GO 1×P2; codex NO-GO 1×P1+2×P2 — the P1 was a reproduced MCP admission-boundary error: plugin-inline servers are GLUE-context scoped (CC sees and executes, standard reports unknown tool) while only the launch-dir file-backed servers are root-mounted; the doc said both were server-wide). Folded with a three-leg probe spec, plus the four residual P2s ("items 6-7" -> item 6, the unqualified cwd-inequality parenthetical, the stale refuse-rule cross-reference, and the agentless projections-registry context). grok seat absent (balance); round-16 re-review pending
+- **Status**: Rev 17 — CONVERGED. Round 16: critic GO (no new findings), codex GO (no P0/P1). The three codex P2s are folded here (intro ledger says four repaired classes, the promotion/probe skill lookup gains an explicit scope, the `/plugin` absence assertion is qualified to manager-contributed commands). Roster: two seats (critic + codex); grok absent for the whole design phase (balance exhausted, operator approved the reduction). Ready for implementation.
 - **Supersedes**: none; **builds on** the shipped CC plugin layer
   (PR #502, `docs/plans/2026-12-20-web-cc-plugin-layer.md`) and keeps its
   settings-overlay, loader and probe machinery.
@@ -20,9 +20,12 @@ no way to select it.
 
 PR #502 shipped the plugin layer at the **bundle** level with five
 component classes force-disabled (each with a recorded pre-existing
-defect). This document delivers the actual mode: a complete `cc` preset
-on web with those defects **fixed**, and the plugin layer relocated to
-live inside the mode, matching the TUI's architecture (there,
+defect). This document delivers the actual mode: a `cc` preset on web
+with **four** of those classes **fixed** — hooks, subagents, MCP,
+rules — while the fifth (`/plugin` management) is REMOVED from the web
+surface and deferred to the follow-up (round-16 codex P2: the ledger
+must say four, not five), and the plugin layer relocated to live inside
+the mode, matching the TUI's architecture (there,
 `cc-shell-glue` is a row of the preset's `cc-services` group,
 `agent.shared.cordis.yml:509-510` — not a bundle row).
 
@@ -137,8 +140,9 @@ live inside the mode, matching the TUI's architecture (there,
 - **The worktree tool on web (round-8 re-scope)** — `tool-git-worktree`
   is gated OFF in the web preset (a wrapper patch, like `foreignRules`:
   the row gains `disabled: true` semantics through the include patch
-  mechanism). It is NOT one of the five component classes this design
-  fixes; it rode in on the shared body, and rounds 3-7 established
+  mechanism). It is NOT one of the FOUR component classes this design
+  fixes (nor the fifth, deferred `/plugin` one); it rode in on the
+  shared body, and rounds 3-7 established
   that its ownership defects span **four independent removal
   implementations** (direct tools, Task isolation, the TUI exit driver,
   and the launcher sweep — `driver-run-local.ts:114,175-204,432-460`,
@@ -960,7 +964,13 @@ paths and must be web-scoped:
   another claimant — a W2 session would select W2 history and write W2
   memory while assessing promotion against LAUNCH-directory skills):
   history selection, memory application AND promotion claimant
-  discovery all take the one resolved invocation workspace. Test: a
+  discovery all take the one resolved invocation workspace **and pass
+  an explicit scope** (round-16 codex P2: `skills.list({ cwd })` with no
+  `scope` reads the GLOBAL layer alone — `skill/src/index.ts:130-132,
+  575-587` — so a plugin-contributed skill would be invisible to the
+  collision check; the call is `{ cwd: resolvedWorkspace, scope:
+  invocation.agent }`). The same applies to the probe's skill lookups.
+  Test: a
   promotion candidate whose name collides with a launch-directory skill
   but NOT with a W2 skill succeeds on a W2 session (and the mirrored
   case refuses).
@@ -1152,7 +1162,7 @@ materialization; a corrupted entry fails the integrity check loudly;
 **Tests [SHIPS]**: (a) a plugin with `rules/` renders its text in an
 assembled web prompt's `cc:plugin-rules` section; (b) **the `/plugin`
 surface is absent** on the web lane — the admitted session's command
-list carries no `/plugin` entry and a Remote dispatch of a management
+list carries no MANAGER-contributed `/plugin` entry and a Remote dispatch of a management
 verb returns the unknown-command result (round-11: the row is
 disabled, so absence is the assertion — there is no refusal path to
 test); (c) a launch-dir saved-workflow file and a launch-dir output
@@ -1253,7 +1263,13 @@ expectation.
    with inverted expectations (components loaded, hooks dispatched with
    the session workspace, one child per plugin-agent delegation,
    provenance-filtered MCP, rules section rendered, and — round-11
-   critic F1 — **no `/plugin` entry in the command list**, matching
+   critic F1 — **no MANAGER-contributed `/plugin` entry in the command
+   list** (round-16 codex P2: the bare name can legitimately be claimed
+   by an ordinary plugin command or a saved workflow —
+   `cc-plugin-loader/src/commands.ts:141,166-167`,
+   `tool-workflow/src/commands.ts:227-230,277` — so the assertion uses a
+   fixture with no such independent contributor, and separately asserts
+   the MANAGER SERVICE is absent), matching
    the disabled row rather than the withdrawn surface) plus: the
    standard-mode session on the SAME
    server mounts no CC plugin layer (the mode boundary).
