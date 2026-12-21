@@ -14,6 +14,7 @@ import * as HooksClaude from '@dsh-cc/hooks-claude-code'
 import { MockAdapter, maxTokensResponse, textResponse } from '@dsh-cc/agent-loop-mock'
 import { CONTINUATION_TEXT, createContinuation, lastAttemptHitCeiling } from '../src/continuation.ts'
 import { createErrorStreak } from '../src/error-streak.ts'
+import { createFilteredEnvLookup } from '../src/hook-env.ts'
 
 /**
  * Error-recovery parity tests (plan 2026-09-15 §2): A1 stop-on-error parity
@@ -160,7 +161,7 @@ describe('A2: agent-error streak surfacing', () => {
   it('trips once at 3 consecutive errors with one-shot semantics', () => {
     const { ctx, warn } = streakCtx()
     const surface = vi.fn()
-    const streak = createErrorStreak({ ctx, surfaceNotices: surface })
+    const streak = createErrorStreak({ ctx, env: createFilteredEnvLookup(ctx), surfaceNotices: surface })
     const agent = fakeAgent('a1', 's1')
     for (const _ of [0, 1]) streak.onError(agent, new Error('boom'))
     expect(surface).not.toHaveBeenCalled()
@@ -178,7 +179,7 @@ describe('A2: agent-error streak surfacing', () => {
   it('a settled turn resets the consecutive count', () => {
     const { ctx } = streakCtx()
     const surface = vi.fn()
-    const streak = createErrorStreak({ ctx, surfaceNotices: surface })
+    const streak = createErrorStreak({ ctx, env: createFilteredEnvLookup(ctx), surfaceNotices: surface })
     const agent = fakeAgent('a1', 's1')
     streak.onError(agent, new Error('boom'))
     streak.onError(agent, new Error('boom'))
@@ -191,7 +192,7 @@ describe('A2: agent-error streak surfacing', () => {
   it('trips the cumulative cap at 20 errors across reset streaks', () => {
     const { ctx } = streakCtx()
     const surface = vi.fn()
-    const streak = createErrorStreak({ ctx, surfaceNotices: surface })
+    const streak = createErrorStreak({ ctx, env: createFilteredEnvLookup(ctx), surfaceNotices: surface })
     const agent = fakeAgent('a1', 's1')
     // 20 errors in 2-error streaks (consecutive never reaches 3).
     for (let i = 0; i < 10; i++) {
@@ -207,7 +208,7 @@ describe('A2: agent-error streak surfacing', () => {
     process.env.CLAUDE_CODE_AGENT_ERROR_CONSECUTIVE_CAP = '2'
     const { ctx } = streakCtx()
     const surface = vi.fn()
-    const streak = createErrorStreak({ ctx, surfaceNotices: surface })
+    const streak = createErrorStreak({ ctx, env: createFilteredEnvLookup(ctx), surfaceNotices: surface })
     const agent = fakeAgent('a1', 's1')
     streak.onError(agent, new Error('boom'))
     expect(surface).not.toHaveBeenCalled()
@@ -218,7 +219,7 @@ describe('A2: agent-error streak surfacing', () => {
   it('resets the consecutive count on a real user prompt', () => {
     const { ctx } = streakCtx()
     const surface = vi.fn()
-    const streak = createErrorStreak({ ctx, surfaceNotices: surface })
+    const streak = createErrorStreak({ ctx, env: createFilteredEnvLookup(ctx), surfaceNotices: surface })
     const agent = fakeAgent('a1', 's1')
     streak.onError(agent, new Error('boom'))
     streak.onError(agent, new Error('boom'))
@@ -231,7 +232,7 @@ describe('A2: agent-error streak surfacing', () => {
   it('releaseSession frees the state so a later session can re-trip', () => {
     const { ctx } = streakCtx()
     const surface = vi.fn()
-    const streak = createErrorStreak({ ctx, surfaceNotices: surface })
+    const streak = createErrorStreak({ ctx, env: createFilteredEnvLookup(ctx), surfaceNotices: surface })
     const agent = fakeAgent('a1', 's1')
     for (const _ of [0, 1, 2]) streak.onError(agent, new Error('boom'))
     expect(surface).toHaveBeenCalledTimes(1)
@@ -355,7 +356,7 @@ describe('A3: output-token continuation', () => {
 
   it('per-agent chain state: two agents in one session continue independently', () => {
     const { ctx } = streakCtx()
-    const continuation = createContinuation({ ctx })
+    const continuation = createContinuation({ ctx, env: createFilteredEnvLookup(ctx) })
     const ceiling = { type: 'assistant/attempt', data: { stream: [{ type: 'chunk', time: 0, chunk: { type: 'finish', reason: { kind: 'max-tokens' } } }] } }
     const a1 = fakeAgent('a1', 's1')
     const a2 = fakeAgent('a2', 's1')
@@ -363,7 +364,7 @@ describe('A3: output-token continuation', () => {
     ;(a2.session as unknown as { snapshotEvents: () => unknown[] }).snapshotEvents = () => [ceiling]
     process.env.CLAUDE_CODE_OUTPUT_TOKEN_CONTINUATION_CAP = '1'
     // Caps are resolved at create time; rebuild with the override active.
-    const continuation2 = createContinuation({ ctx })
+    const continuation2 = createContinuation({ ctx, env: createFilteredEnvLookup(ctx) })
     expect(continuation2.tryContinue(a1, 1)).toBe(true)
     expect(continuation2.tryContinue(a1, 1)).toBe(false) // cap-1 chain consumed for a1
     expect(continuation2.tryContinue(a2, 1)).toBe(true) // a2's own chain

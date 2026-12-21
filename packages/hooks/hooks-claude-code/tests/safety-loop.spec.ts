@@ -310,9 +310,11 @@ echo '{"systemMessage":"${long}"}'
     expect(notices(agent).some(t => t === '(UserPromptSubmit hook message)')).toBe(true)
   }, 30_000)
 
-  it('the no-agent path warns instead of throwing (direct tool call)', async () => {
+  it('the no-agent path skips configured hooks with a warn instead of throwing (direct tool call)', async () => {
+    // §2 items 3+4: an agentless tool interception attests `session: null`;
+    // its hooks skip with a warn instead of running in the process launch dir.
     const d = dir()
-    const s = sh(d, 'h.sh', '#!/usr/bin/env bash\necho \'{"systemMessage":"heads up no agent"}\'\n')
+    const s = sh(d, 'h.sh', `#!/usr/bin/env bash\ntouch "${join(d, 'ran')}"\necho '{"systemMessage":"heads up no agent"}'\n`)
     const path = hooks(d, { PreToolUse: [{ hooks: [{ type: 'command', command: s }] }] })
     const ctx = await harness(path, new MockAdapter([]))
     const warn = vi.fn()
@@ -320,7 +322,8 @@ echo '{"systemMessage":"${long}"}'
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'ok' }] } }))
     const result = await executeModelToolFixture(ctx, { signal: new AbortController().signal, callId: ToolCallId('c1'), name: 'echo', arguments: {} })
     expect(result.isError).toBe(false)
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('heads up no agent'))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('PreToolUse hooks skipped: the dispatch holds no session'))
+    expect(existsSync(join(d, 'ran'))).toBe(false)
   })
 })
 

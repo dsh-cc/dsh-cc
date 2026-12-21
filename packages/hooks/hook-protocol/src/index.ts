@@ -21,7 +21,7 @@ export type {
 export { matcherDiagnostic, matchesMatcher } from './matcher.ts'
 export { parseHookOutput } from './codec.ts'
 export { DEFAULT_HOOK_TIMEOUT_MS, runHook } from './runner.ts'
-export type { RunHookOptions, RunHookResult } from './runner.ts'
+export type { HookChildEnv, RunHookOptions, RunHookResult, SandboxPolicyLike } from './runner.ts'
 export { DEFAULT_HTTP_HOOK_TIMEOUT_MS, interpolateEnvVars, runHttpHook } from './http.ts'
 export type { RunHttpHookOptions, RunHttpHookResult } from './http.ts'
 export { mergeHookOutputs } from './merge.ts'

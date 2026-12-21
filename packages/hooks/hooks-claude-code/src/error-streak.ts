@@ -13,6 +13,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { FilteredEnvLookup } from './hook-env.ts'
 
 /** The CC-parity consecutive-error cap, used when the env override is absent or invalid. */
 const DEFAULT_CONSECUTIVE_CAP = 3
@@ -22,10 +23,11 @@ const DEFAULT_TOTAL_CAP = 20
 /**
  * Resolve a positive-integer cap (the `resolveStopBlockCap` pattern): an
  * integer `> 0` wins; `0`, garbage, or an absent variable falls back to the
- * default.
+ * default. The read goes through the bridge's provenance-filtered lookup (§2
+ * item 7) — a launch-`.env` value never steers the breaker.
  */
-function resolvePositiveCap(envName: string, fallback: number): number {
-  const n = Number(process.env[envName])
+function resolvePositiveCap(env: FilteredEnvLookup, envName: string, fallback: number): number {
+  const n = Number(env.get(envName))
   return Number.isInteger(n) && n > 0 ? n : fallback
 }
 
@@ -59,11 +61,11 @@ interface Streak {
  * `@dsh-cc/hook-protocol` is a closed union and a notice-level signal does not
  * justify churning the protocol package.
  */
-export function createErrorStreak(deps: { ctx: Context; surfaceNotices: SurfaceNotices }): ErrorStreak {
+export function createErrorStreak(deps: { ctx: Context; env: FilteredEnvLookup; surfaceNotices: SurfaceNotices }): ErrorStreak {
   const { ctx } = deps
   const surfaceNotices = deps.surfaceNotices
-  const consecutiveCap = resolvePositiveCap('CLAUDE_CODE_AGENT_ERROR_CONSECUTIVE_CAP', DEFAULT_CONSECUTIVE_CAP)
-  const totalCap = resolvePositiveCap('CLAUDE_CODE_AGENT_ERROR_TOTAL_CAP', DEFAULT_TOTAL_CAP)
+  const consecutiveCap = resolvePositiveCap(deps.env, 'CLAUDE_CODE_AGENT_ERROR_CONSECUTIVE_CAP', DEFAULT_CONSECUTIVE_CAP)
+  const totalCap = resolvePositiveCap(deps.env, 'CLAUDE_CODE_AGENT_ERROR_TOTAL_CAP', DEFAULT_TOTAL_CAP)
   const streaks = new Map<string, Streak>()
   const agentSession = new Map<string, string>()
 
