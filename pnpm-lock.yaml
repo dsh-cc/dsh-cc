@@ -399,6 +399,9 @@ importers:
 
   packages/bundle/cc-web:
     dependencies:
+      '@dsh-cc/bundle-shell':
+        specifier: workspace:^
+        version: link:../cc-shell
       '@dsh-cc/claude-code-agents':
         specifier: workspace:^
         version: link:../../preset/claude-code-agents

@@ -119,3 +119,52 @@ describe('frontmatter field defaults', () => {
     expect(parsed.model).toBe('claude-sonnet-4')
   })
 })
+
+describe('parseCcFrontmatter tolerateMissingDescription (command path)', () => {
+  const tolerant = (doc: string) => parseCcFrontmatter(doc, { tolerateMissingDescription: true })
+
+  it('tolerates a missing description with otherwise valid frontmatter', () => {
+    const parsed = tolerant('---\nargument-hint: "[query]"\n---\n\nBody with $ARGUMENTS.\n')!
+    expect(parsed.description).toBeUndefined()
+    expect(parsed.argumentHint).toBe('[query]')
+    expect(parsed.userInvocable).toBe(true)
+  })
+
+  it('tolerates YAML-null description and hint (unquoted empty values)', () => {
+    const parsed = tolerant('---\ndescription:\nargument-hint:\n---\n\nBody.\n')!
+    expect(parsed.description).toBeUndefined()
+    expect(parsed.argumentHint).toBeUndefined()
+  })
+
+  it('normalizes empty-string and whitespace-only descriptions and hints to undefined', () => {
+    const empty = tolerant('---\ndescription: ""\nargument-hint: ""\n---\n\nBody.\n')!
+    expect(empty.description).toBeUndefined()
+    expect(empty.argumentHint).toBeUndefined()
+    const whitespace = tolerant('---\ndescription: "   "\nargument-hint: "  \t  "\n---\n\nBody.\n')!
+    expect(whitespace.description).toBeUndefined()
+    expect(whitespace.argumentHint).toBeUndefined()
+  })
+
+  it('trims descriptions and hints in tolerant mode', () => {
+    const parsed = tolerant('---\ndescription: "  do the thing  "\nargument-hint: "  [query]  "\n---\n\nBody.\n')!
+    expect(parsed.description).toBe('do the thing')
+    expect(parsed.argumentHint).toBe('[query]')
+  })
+
+  it('still rejects unrelated invalid description types (numbers, lists)', () => {
+    expect(() => tolerant('---\ndescription: 42\n---\n\nBody.\n')).toThrow(TypeError)
+    expect(() => tolerant('---\ndescription: [a, b]\n---\n\nBody.\n')).toThrow(TypeError)
+  })
+
+  it('still rejects an invalid hint type in tolerant mode', () => {
+    expect(() => tolerant('---\ndescription: ok\nargument-hint: 42\n---\n\nBody.\n')).toThrow(TypeError)
+  })
+
+  it('strict mode is unchanged: missing, null, and whitespace are tolerated nowhere', () => {
+    expect(() => parseCcFrontmatter('---\nname: x\n---\n\nB.')).toThrow(TypeError)
+    expect(() => parseCcFrontmatter('---\ndescription:\n---\n\nB.')).toThrow(TypeError)
+    expect(() => parseCcFrontmatter('---\ndescription: ok\nargument-hint:\n---\n\nB.')).toThrow(TypeError)
+    // A whitespace-only description parses as a plain string in strict mode.
+    expect(parseCcFrontmatter('---\ndescription: "  "\n---\n\nB.')!.description).toBe('  ')
+  })
+})

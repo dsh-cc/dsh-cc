@@ -90,6 +90,13 @@ export interface MountCommandsOptions {
   readonly manifest: CcPluginManifest
   /** The commands seam (probed; `undefined` to skip commands). */
   readonly commands: CommandsSeam | undefined
+  /**
+   * Host-reserved bare command names (web lane: the browser client throws
+   * when its own contribution collides with a host command). A command whose
+   * bare name is listed is skipped BEFORE registration with an explicit
+   * tally reason — never attempted, so the skip is attributable.
+   */
+  readonly reservedNames?: readonly string[]
 }
 
 /**
@@ -117,6 +124,7 @@ export function mountCommands(options: MountCommandsOptions): {
   const disposers: (() => void)[] = []
   const mounted: MountedPluginCommand[] = []
   const globWarnings: string[] = []
+  const reserved = new Set(options.reservedNames ?? [])
   if (options.commands === undefined) {
     tally.addSkipped('commands seam "commands" is not mounted')
     return { disposers, mounted, tally }
@@ -130,24 +138,34 @@ export function mountCommands(options: MountCommandsOptions): {
     return { disposers, mounted, tally, warnings: globWarnings }
   }
   for (const entry of entries) {
+    if (reserved.has(entry.name)) {
+      tally.addSkipped(`command "${entry.name}": bare name is reserved by the host command registry (reservedNames)`)
+      continue
+    }
     const rendered = renderCommand(options.pluginRoot, entry)
     if (rendered.error !== undefined) {
       tally.addFailed(`command "${entry.name}": ${rendered.error}`)
       continue
     }
-    const hint = entry.argumentHint ?? rendered.argumentHint
     const body = rendered.body ?? ''
+    // Normalization (design 2026-12-20 § Component fixes 2): trim; a missing
+    // or whitespace-only description falls back to a nonempty synthetic one;
+    // a `$ARGUMENTS` body with no declared hint surfaces the arguments hint.
+    const description = normalizeOptional(entry.description ?? rendered.description)
+      ?? `Plugin command from ${options.manifest.name}`
+    const hint = normalizeOptional(entry.argumentHint ?? rendered.argumentHint)
+      ?? (body.includes('$ARGUMENTS') ? 'arguments' : undefined)
     const info: CcPluginCommandInfo = {
       name: `${options.manifest.name}:${entry.name}`,
       plugin: options.manifest.name,
-      description: entry.description ?? rendered.description ?? '',
+      description,
       ...hint === undefined ? {} : { argumentHint: hint },
     }
     const run = (invocation: CommandInvocationLike) => dispatchCommandPrompt(invocation, body)
     try {
       disposers.push(options.commands.register({
         name: entry.name,
-        description: info.description,
+        description,
         ...hint === undefined ? {} : { input: { hint } },
         handler: run,
       }))
@@ -158,6 +176,13 @@ export function mountCommands(options: MountCommandsOptions): {
     }
   }
   return { disposers, mounted, tally, warnings: globWarnings }
+}
+
+/** Trim-normalize an optional description/hint: whitespace-only collapses to undefined. */
+function normalizeOptional(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined
+  const trimmed = value.trim()
+  return trimmed.length === 0 ? undefined : trimmed
 }
 
 /**
@@ -286,7 +311,10 @@ function renderCommand(pluginRoot: string, entry: CcCommand): {
     try {
       const raw = readFileSync(path, 'utf8')
       const document = parseCcFrontmatterDocument(raw)
-      const parsed = parseCcFrontmatter(raw)
+      // Command-path tolerance (design 2026-12-20 § Component fixes 2): a
+      // missing/null/empty/whitespace description or hint must NOT fail the
+      // command — the renderer normalizes and the caller applies fallbacks.
+      const parsed = parseCcFrontmatter(raw, { tolerateMissingDescription: true })
       if (document === undefined || parsed === undefined) return { body: raw }
       return {
         body: document.body,
