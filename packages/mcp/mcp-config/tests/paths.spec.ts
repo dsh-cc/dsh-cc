@@ -45,6 +45,30 @@ describe('resolveDefaultMcpPaths', () => {
     })
     expect(paths.claude).toEqual([join(root, 'claude', '.mcp.json'), '/home/u/.claude.json'])
   })
+
+  it('a provenance-filtered env record cannot carry a launch-.env CLAUDE_CONFIG_DIR/DSH_HOME redirect (design 2026-12-20-web-cc-mode-preset §4)', () => {
+    // The glue feeds the filtered lookup's record view here (design §4 site
+    // 6): the record simply does not contain the excluded launch-`.env`
+    // names, so the un-redirected defaults resolve. The ambient process.env
+    // values standing in for the materialized `.env` below are irrelevant —
+    // the injected record is authoritative.
+    const stagedClaude = process.env.CLAUDE_CONFIG_DIR
+    const stagedDsh = process.env.DSH_HOME
+    process.env.CLAUDE_CONFIG_DIR = join(root, 'poison-claude')
+    process.env.DSH_HOME = join(root, 'poison-dsh')
+    try {
+      const filtered: Record<string, string | undefined> = { DSH_HOME: join(root, 'allowed-dsh') }
+      const paths = resolveDefaultMcpPaths({ env: filtered, cwd: '/proj', home: join(root, 'home') })
+      expect(paths.claude).toEqual([join(root, 'home', '.claude', '.mcp.json'), join(root, 'home', '.claude.json')])
+      expect(paths.dsh).toEqual(['/proj/.mcp.json', join(root, 'allowed-dsh', '.mcp.json')])
+      expect(paths.target).toBe(join(root, 'allowed-dsh', '.mcp.json'))
+    } finally {
+      if (stagedClaude === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = stagedClaude
+      if (stagedDsh === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = stagedDsh
+    }
+  })
 })
 
 describe('readMcpServerNames', () => {
