@@ -60,13 +60,20 @@ import {
   wantsBackground,
   type SubagentsLike,
 } from './background-start.ts'
-import { dispatchEphemeral, EPHEMERAL_BACKGROUND_REJECT, EPHEMERAL_WORKTREE_REJECT, WORKTREE_ISOLATION_REFUSED, settle } from './ephemeral-dispatch.ts'
+import { dispatchEphemeral, EPHEMERAL_BACKGROUND_REJECT, EPHEMERAL_WORKTREE_REJECT, settle } from './ephemeral-dispatch.ts'
 import {
   dispatchWorktreeIsolation,
   mountWorktreeIsolation,
   SubagentWorktreeRegistry,
 } from './worktree-isolation.ts'
-import { resolveLiveDiscoveryWorkspace, type DiscoveryWorkspaceMode } from './discovery-workspace.ts'
+import {
+  assertWorktreeIsolationAllowed,
+  dispatchWorkspace,
+  type TaskArgs,
+  type TaskToolOptions,
+} from './lane-policy.ts'
+
+export type { TaskToolOptions } from './lane-policy.ts'
 
 export {
   MAX_LIVE_CONTINUABLE_CHILDREN,
@@ -94,8 +101,8 @@ export {
   EPHEMERAL_PIN_IGNORED_NOTICE,
   EPHEMERAL_PROMOTION_NOTICE,
   EPHEMERAL_WORKTREE_REJECT,
-  WORKTREE_ISOLATION_REFUSED,
 } from './ephemeral-dispatch.ts'
+export { WORKTREE_ISOLATION_REFUSED } from './ephemeral-dispatch.ts'
 
 /**
  * Tool names this composition keeps restrictable without registering a
@@ -114,43 +121,6 @@ export {
  */
 const RESERVED_TOOL_NAMES = ['subagent', 'workflow'] as const
 
-interface TaskArgs {
-  /** The CC agent type to dispatch to; omit for a plain spawn. */
-  subagent_type?: string
-  /** A short (3-5 word) task label, persisted with the child run. */
-  description: string
-  /** The task text delivered as the child's first user message. */
-  prompt: string
-  /**
-   * Start the child as a durable background agent and return immediately with
-   * its agent id; the child's report/finish notice arrives as a waking message.
-   * Default false (foreground, wait for the final text).
-   */
-  run_in_background?: boolean
-}
-
-/**
- * The web-only Task policies, threaded from `TaskPluginConfig` (design
- * 2026-12-20-web-cc-mode-preset §1/§5; absent = today's TUI behavior):
- */
-export interface TaskToolOptions {
-  /**
-   * `'refuse'`: ANY resolved definition declaring `isolation: worktree`
-   * (plugin, project and user sources alike) is refused at dispatch BEFORE
-   * tool preloading or any Git activity, with the
-   * {@linkcode WORKTREE_ISOLATION_REFUSED} wording class. The ephemeral
-   * rejection stays as-is.
-   */
-  readonly worktreeIsolation?: 'refuse'
-  /**
-   * `'live'`: definition discovery and the resume-pin capture resolve ONE
-   * non-coalescing live workspace (the session's committed working-directory
-   * projection), never `header.cwd ?? process.cwd()`. When no workspace is
-   * assigned the file layer is suppressed entirely (discovery subject has no
-   * workspace to read).
-   */
-  readonly discoveryWorkspace?: DiscoveryWorkspaceMode
-}
 
 /**
  * Register the Task tool.
@@ -288,16 +258,10 @@ export function registerTaskTool(
       const disposals = continuableDisposalsOf(ctx)
 
       const type = args.subagent_type?.trim()
-      // `discoveryWorkspace: live'` (design §5): ONE resolution per dispatch —
-      // definition discovery, the catalog and the resume-pin capture all ride
-      // it. `null` is the genuinely-absent marker (a committed workspace is
-      // missing entirely; the file layer and the pin capture are suppressed —
-      // never the launch directory). Absent config: no field, today's
-      // `cwdOf(parent)` fallback in the capture unchanged.
-      const workspace = resolveLiveDiscoveryWorkspace(ctx, agent, options.discoveryWorkspace === 'live')
-      const captureWorkspace = options.discoveryWorkspace === 'live'
-        ? workspace.cwd ?? null
-        : undefined
+      // ONE live resolution per dispatch (design §5); `null` marks genuinely
+      // absent so the file layer and the pin capture are suppressed.
+      const workspace = dispatchWorkspace(ctx, agent, options)
+      const { captureWorkspace } = workspace
       const base = {
         label: args.description,
         prompt: [{ type: 'text' as const, text: args.prompt }],
@@ -326,10 +290,8 @@ export function registerTaskTool(
             + 'run_in_background: true.',
           )
         }
-        // rc.5 flat spec: label/signal never ride inside a spread — destructure
-        // them out of `base`, spread the request rest (prompt/parent/maxDepth).
-        // `captureWorkspace` is capture-only metadata: stripped with the
-        // envelope so it can never reach an activation spec.
+        // rc.5 flat spec: label/signal never ride inside a spread.
+        // capture-only metadata: stripped so it never reaches an activation spec.
         const { label, signal, captureWorkspace: _captureMetadata, ...forkRequest } = base
         const activation = await seam.startActivation({
           provider: FORK_SENTINEL,
@@ -355,11 +317,9 @@ export function registerTaskTool(
         }
       }
 
-      // The discovery root rides the SAME resolution the pin capture got (one
-      // live workspace per dispatch). Under `discoveryWorkspace: live` a
-      // genuinely-absent workspace suppresses the file layer ENTIRELY: a
-      // server session never inherits a DIFFERENT workspace's (the launch
-      // directory's) agents. Absent config: `cwdOf(agent)`, as today.
+      // The discovery root rides the SAME resolution: a genuinely-absent
+      // workspace suppresses the file layer entirely (absent config keeps
+      // today's `cwdOf(agent)`).
       const root = workspace.cwd
       let definition = root === undefined
         ? undefined
@@ -391,14 +351,7 @@ export function registerTaskTool(
       const dispatchDefinition = async (definition: AgentDefinition): Promise<
         Awaited<ReturnType<typeof collectForeground>> | Awaited<ReturnType<typeof startBackground>>
       > => {
-        // `worktreeIsolation: refuse` (design §5 boundary, web lane): ANY
-        // resolved definition declaring `isolation: worktree` — plugin, project
-        // or user source — is refused HERE, before tool preloading or any Git
-        // activity, with the EPHEMERAL_WORKTREE_REJECT wording class. Absent
-        // config: today's dispatch (the TUI keeps the isolated lane).
-        if (options.worktreeIsolation === 'refuse' && definition.isolation === 'worktree') {
-          throw new Error(WORKTREE_ISOLATION_REFUSED)
-        }
+        assertWorktreeIsolationAllowed(options, definition)
         const routes = ctx.get('ccModelRoutes') as ModelRoutes | undefined
         const route = routes?.resolve(definition.model)
         // Precedence: resolver-resolved effort ($level suffix / alias target)
@@ -408,11 +361,8 @@ export function registerTaskTool(
         const agentOptions = spawnEffort === undefined
           ? toAgentOptions(route)
           : { ...toAgentOptions(route), reasoningEffort: spawnEffort }
-        // LIVE known set, read at execute time so MCP tools mounted or deferred
-        // after this plugin's apply (including hash-suffixed public names) are
-        // all restrictable candidates for the child's filter. Pass the calling
-        // agent: MCP tools live on the standing-scope layer, which the global
-        // view (no scope) does not include.
+        // LIVE known set at execute time (hash-suffixed deferred MCP names included);
+        // pass the agent: standing-scope MCP tools are absent from the global view.
         const knownNames = tools.restrictableNames?.(agent)
           ?? new Set((tools.definitions?.(agent) ?? tools.getAll?.(agent) ?? []).map(tool => tool.name))
         const toolFilter = definition.toolRestriction !== undefined

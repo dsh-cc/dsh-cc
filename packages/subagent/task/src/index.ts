@@ -17,6 +17,7 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
+import type { TaskLaneConfig } from './lane-policy.ts'
 import { PinStore } from '@dsh-cc/subagent-resume-pins'
 import {
   collectorFor,
@@ -223,37 +224,13 @@ export function mountBackgroundSection(ctx: Context): (() => void) | undefined {
 }
 
 /** Plugin configuration. */
-export interface TaskPluginConfig {
+export interface TaskPluginConfig extends TaskLaneConfig {
   /**
    * Spawn-time resume-pin capture (plan §4.3/§4.5) for continuable background
    * children. Absent (default) → zero behavior change: no pin writes, no
    * preflight, identical spawns.
    */
   readonly resumePins?: ResumePinsConfig
-  /**
-   * `'refuse'` (web lane, design 2026-12-20-web-cc-mode-preset §1/§5): ANY
-   * resolved definition declaring `isolation: worktree` (plugin, project and
-   * user sources alike) is refused at dispatch BEFORE tool preloading or any
-   * Git activity. Absent = today's behavior (the TUI keeps the isolated lane).
-   */
-  readonly worktreeIsolation?: 'refuse'
-  /**
-   * `'trusted'` (web lane, design §3 item 3): the Task actor-contract gate
-   * reads `trustedSection('actor-contract')` ONCE through the settings
-   * provider's trusted layers (user/flag/policy) and installs NO settings
-   * section — a launch-cwd project/local pattern can no longer influence the
-   * child persona. Absent = today's merged-settings reader (TUI unchanged).
-   */
-  readonly actorContract?: 'trusted'
-  /**
-   * `'live'` (web lane, design §5): definition discovery, catalog generation
-   * and the background-start resume-pin capture resolve ONE non-coalescing
-   * live workspace (the session's committed working-directory projection),
-   * never `header.cwd ?? process.cwd()`; the project layer's upward ascent is
-   * bounded at the resolved workspace root, and a session with no assigned
-   * workspace suppresses the project leg entirely. Absent = today's behavior.
-   */
-  readonly discoveryWorkspace?: 'live'
 }
 
 /**

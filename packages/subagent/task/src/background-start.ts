@@ -18,12 +18,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { outcomeToResult, promotedResult } from './collect-copy.ts'
 import type { AgentDefinition, ToolRestriction } from '@dsh-cc/claude-code-agents'
-import { cwdOf } from '@dsh-cc/memory'
 import type { DetailedRoute, ModelRoutes } from '@dsh-cc/model-aliases'
 import { collectFirstEpoch, type EpochEventBus } from './epoch-collector.ts'
 import { planComposition, type ChildComposition } from './composition-plan.ts'
 import { promoteGraceTier, recordGraceEntry } from './grace-window.ts'
 import { SpawnPinCapture } from './resume-capture.ts'
+import { writeSpawnPin } from './pin-write.ts'
 import type { CcContinuableDisposalsLike } from './continuable-disposals.ts'
 
 /** Fresh-child provider: no parent conversation (CC Task default). */
@@ -123,15 +123,7 @@ export type BackgroundRequest = {
    * `agent/created` (never forwarded to the seam).
    */
   composition?: ChildComposition
-  /**
-   * Capture-only metadata (never forwarded to the seam): the live
-   * discovery-workspace the dispatch resolved (`discoveryWorkspace: live`,
-   * design 2026-12-20-web-cc-mode-preset §5) so the recorded pin agrees with
-   * the spawn workspace. `null` is the genuinely-absent marker: no committed
-   * workspace exists, so pin capture is SKIPPED with an explicit warning (a
-   * pin must never record the launch directory). Field ABSENT = today's
-   * `cwdOf(parent)` fallback.
-   */
+  /** Capture-only: live workspace for the pin; `null` = genuinely absent (skip, never launch dir). */
   captureWorkspace?: string | null
   /**
    * The definition's RAW tool filter for pin capture. The pin records what the
@@ -261,26 +253,6 @@ export function continuableDisposalsOf(ctx: Context): CcContinuableDisposalsLike
 
 
 /**
- * The pin's workspace for one spawn (design §5 resume-pin fold): the explicit
- * request cwd (an isolated worktree), else the live-resolution field the
- * dispatcher threaded (`captureWorkspace`), else today's `cwdOf(parent)`
- * fallback — field ABSENT = legacy behavior byte-for-byte. Returns
- * `undefined` ONLY for the genuinely-absent live workspace (`null` marker):
- * capture must then be SKIPPED with an explicit warning rather than record
- * the launch directory.
- */
-function pinWorkspaceOf(request: BackgroundRequest, parent: Agent): string | undefined {
-  if (request.cwd !== undefined) return request.cwd
-  const live = request.captureWorkspace
-  if (live === null) return undefined
-  return live ?? cwdOf(parent)
-}
-
-/** The explicit capture-warning when a genuinely-absent workspace skips the pin (never a silent legacy-semantics launch). */
-const PIN_NO_WORKSPACE_SKIP =
-  'skipped: no committed session workspace (the pin must not record the launch directory)'
-
-/**
  * Dispatch a FOREGROUND non-fork call by collecting the child's first epoch
  * inline through the epoch collector (`docs/plans/2026-09-05-epoch-collector-dsh-cc.md`).
  * Performs the same pin preallocation, pre-start pin write, and
@@ -322,24 +294,10 @@ export async function collectForeground(
     // creation call; capture trouble becomes an explicit captureWarning line.
     let captureWarning: string | undefined
     if (capture !== undefined && childId !== undefined && captureSelector !== undefined) {
-      // The legacy `cwdOf(parent)` fallback evaluates ONLY here (capture
-      // armed): hermetic dispatches without capture never touch it.
-      const pinCwd = pinWorkspaceOf(request, parent)
-      captureWarning = pinCwd === undefined
-        ? PIN_NO_WORKSPACE_SKIP
-        : await capture.write({
-          parentSessionId: parent.id,
-          label,
-          childId,
-          definition: captureDefinition,
-          selector: captureSelector,
-          parentRoute: { ...parent.options, ...(parent.model?.current?.() ?? {}) },
-          ...(rest.captureToolFilter !== undefined ? { toolFilter: rest.captureToolFilter } : {}),
-          ...(rest.composition?.persona !== undefined ? { persona: rest.composition.persona } : {}),
-          cwd: pinCwd,
-          dispatchTier: 'foreground',
-          ...(request.autoReleaseMs !== undefined ? { autoReleaseMs: request.autoReleaseMs } : {}),
-        })
+      captureWarning = await writeSpawnPin({
+        capture, parent, request, label, childId, selector: captureSelector,
+        definition: captureDefinition, tier: 'foreground',
+      })
     }
     // R9 grace-window membership: recorded BEFORE the collect await — the
     // foreground collect's first `subagent/end` fires during that await. Tier
@@ -482,24 +440,10 @@ export async function startBackground(
     // silent: the returned reason becomes an explicit captureWarning line in
     // the tool result ("this child will resume with legacy semantics").
     if (capture !== undefined && childId !== undefined && captureSelector !== undefined) {
-      // The legacy `cwdOf(parent)` fallback evaluates ONLY here (capture
-      // armed): hermetic dispatches without capture never touch it.
-      const pinCwd = pinWorkspaceOf(request, parent)
-      captureWarning = pinCwd === undefined
-        ? PIN_NO_WORKSPACE_SKIP
-        : await capture.write({
-          parentSessionId: parent.id,
-          label,
-          childId,
-          definition: captureDefinition,
-          selector: captureSelector,
-          parentRoute: { ...parent.options, ...(parent.model?.current?.() ?? {}) },
-          ...(rest.captureToolFilter !== undefined ? { toolFilter: rest.captureToolFilter } : {}),
-          ...(rest.composition?.persona !== undefined ? { persona: rest.composition.persona } : {}),
-          cwd: pinCwd,
-          dispatchTier: 'background',
-          ...(request.autoReleaseMs !== undefined ? { autoReleaseMs: request.autoReleaseMs } : {}),
-        })
+      captureWarning = await writeSpawnPin({
+        capture, parent, request, label, childId, selector: captureSelector,
+        definition: captureDefinition, tier: 'background',
+      })
     }
     if (rest.composition !== undefined) planComposition(durableChildId, rest.composition)
     recordTier(durableChildId)

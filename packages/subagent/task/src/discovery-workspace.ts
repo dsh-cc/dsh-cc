@@ -23,6 +23,22 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
+/** The pin's workspace for one spawn (design §5 resume-pin fold). */
+export function pinWorkspaceOf(
+  request: { readonly cwd?: string; readonly captureWorkspace?: string | null },
+  parent: Agent,
+  legacyCwdOf: (agent: Agent) => string,
+): string | undefined {
+  if (request.cwd !== undefined) return request.cwd
+  const live = request.captureWorkspace
+  if (live === null) return undefined
+  return live ?? legacyCwdOf(parent)
+}
+
+/** The explicit capture-warning when a genuinely-absent workspace skips the pin. */
+export const PIN_NO_WORKSPACE_SKIP =
+  'skipped: no committed session workspace (the pin must not record the launch directory)'
+
 /** Structural face of the upstream `sessionProjections` registry. */
 interface SessionProjectionsLike {
   /** Sync, undefined-able cold read of one projection unit. */
