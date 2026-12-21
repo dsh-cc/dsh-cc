@@ -14,6 +14,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
+import type { FilteredEnvLookup } from './hook-env.ts'
 
 /** Message-source kind for this producer (converter same-name spelling, session-format-v3-to-v4 README). */
 declare module '@deepseek-ai/dsh-llm' {
@@ -38,10 +39,11 @@ export const CONTINUATION_TEXT =
 /**
  * Resolve the continuation cap: a non-negative-integer env value wins — `0`
  * DISABLES the feature; garbage or an absent variable falls back to the
- * default of 3.
+ * default of 3. The read goes through the bridge's provenance-filtered lookup
+ * (§2 item 7) — a launch-`.env` value never steers the chain.
  */
-export function resolveContinuationCap(): number {
-  const n = Number(process.env.CLAUDE_CODE_OUTPUT_TOKEN_CONTINUATION_CAP)
+export function resolveContinuationCap(env: FilteredEnvLookup): number {
+  const n = Number(env.get('CLAUDE_CODE_OUTPUT_TOKEN_CONTINUATION_CAP'))
   return Number.isInteger(n) && n >= 0 ? n : DEFAULT_CONTINUATION_CAP
 }
 
@@ -88,9 +90,9 @@ export interface Continuation {
  * the recorded chain turn resets the count (continuations run as next steps
  * INSIDE the same turn, so a new turn number means the chain is over).
  */
-export function createContinuation(deps: { ctx: Context }): Continuation {
+export function createContinuation(deps: { ctx: Context; env: FilteredEnvLookup }): Continuation {
   const { ctx } = deps
-  const cap = resolveContinuationCap()
+  const cap = resolveContinuationCap(deps.env)
   const chains = new Map<string, { turn: number; count: number }>()
   const agentSession = new Map<string, string>()
 

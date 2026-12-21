@@ -1,14 +1,17 @@
 /**
- * Live enumeration of plugin agent providers through the root-realm
+ * Live enumeration of plugin agent definitions through the root-realm
  * `ccPluginAgents` registry.
  *
- * The CC Task tool treats registered plugin agents purely as a DEFINITION
- * source: `cc-plugin-loader`'s `mountAgents` registers one `AgentProvider`
- * per plugin agent under the scoped id `` `${pluginName}:${agentType}` ``
- * (the `namespacePrefix` mechanism) and records the same ids into the
- * root-realm `ccPluginAgents` service at registration time (harness rc.5
- * removed the subagents service's provider enumeration, so that registry is
- * the authoritative snapshot). This index reads the service lazily on EVERY
+ * The CC Task tool treats recorded plugin agents purely as a DEFINITION
+ * source: `cc-plugin-loader`'s `mountAgents` records one parsed
+ * `AgentDefinition` per plugin agent under the scoped id
+ * `` `${pluginName}:${agentType}` `` (the `namespacePrefix` mechanism). No subagent providers are
+ * registered anywhere (design 2026-12-20-web-cc-mode-preset §3: the nested-
+ * activation `AgentProvider` was incompatible with the harness's one-child-
+ * per-run lifecycle contract), so the registry the loader writes is the sole
+ * read side and needs NO read-side guard — the loader itself owns the writes,
+ * and the catalog's invalidation rides the loader's `system-prompt/change`
+ * emission on record add/remove. This index reads the service lazily on EVERY
  * call — plugin mounts are effect-scoped Cordis contexts that may appear (or
  * disappear) after this plugin's `apply()`, so nothing is cached.
  *
@@ -19,28 +22,13 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { AgentDefinition } from '@dsh-cc/claude-code-agents'
 
 /**
- * The loader's brand key, duplicated as a `Symbol.for` lookup instead of a
- * runtime import of `@dsh-cc/plugin-loader` (a devDependency — a runtime
- * import here would break published consumers). Kept in lockstep with
- * `PLUGIN_AGENT_PROVIDER_BRAND` in the loader; both resolve to the same
- * registry symbol.
- */
-const PLUGIN_AGENT_PROVIDER_BRAND: unique symbol = Symbol.for('dsh-cc.plugin-agent-provider')
-
-/** Whether a value was created by the loader as a plugin agent provider. */
-function hasLoaderBrand(value: unknown): boolean {
-  return typeof value === 'object' && value !== null
-    && (value as Record<symbol, unknown>)[PLUGIN_AGENT_PROVIDER_BRAND] === true
-}
-
-/**
  * The root-realm `ccPluginAgents` service face this index consumes (duck
  * typed locally so a hermetic test can substitute it without cordis).
  */
 export interface CcPluginAgentsLike {
-  /** The currently registered scoped plugin-agent ids. */
+  /** The currently recorded scoped plugin-agent ids. */
   knownIds(): readonly string[]
-  /** The agent definition registered under one scoped id. */
+  /** The agent definition recorded under one scoped id. */
   get(id: string): AgentDefinition | undefined
 }
 
@@ -51,40 +39,6 @@ export interface PluginAgentIndexOptions {
    * to `ctx.get('ccPluginAgents')`, re-read on every call.
    */
   seam?: () => CcPluginAgentsLike | undefined
-}
-
-/**
- * The structural guard for a plugin agent provider payload: a `start`
- * function, a string `name` containing `:` (the scoped `plugin:agent` id),
- * and a `definition` with a string `agentType` and `systemPrompt`. Builtin
- * providers (spawn/fork/…) carry no definition and are excluded naturally.
- *
- * The guard additionally REQUIRES the loader brand (`Symbol.for(
- * 'dsh-cc.plugin-agent-provider')`, plan §9.4): the structural shape alone is
- * an accidental protocol any foreign provider could fake, so only providers
- * the loader actually created are adopted. Used by the catalog's
- * `subagent/provider-added` listener, whose event payload is a live provider
- * (untrusted) — unlike the `ccPluginAgents` snapshot, which the loader itself
- * writes at registration time and needs no read-side guard.
- *
- * Precondition (load-bearing): the provider only carries a scoped name when
- * `mountAgents` was given a `namespacePrefix` — no prefix at mount ⇒ the
- * agent is undiscoverable: neither addressable by Task nor listed in the
- * catalog (the loader records only scoped registrations into the service).
- */
-export function isPluginAgentProvider(provider: unknown): provider is {
-  name: string
-  start: unknown
-  definition: AgentDefinition
-} {
-  if (!hasLoaderBrand(provider)) return false
-  const candidate = provider as { name?: unknown; start?: unknown; definition?: unknown }
-  if (typeof candidate.name !== 'string' || !candidate.name.includes(':')) return false
-  if (typeof candidate.start !== 'function') return false
-  const def = candidate.definition
-  if (typeof def !== 'object' || def === null) return false
-  const shape = def as { agentType?: unknown; systemPrompt?: unknown }
-  return typeof shape.agentType === 'string' && typeof shape.systemPrompt === 'string'
 }
 
 /**
@@ -108,7 +62,7 @@ export class PluginAgentIndex {
   }
 
   /**
-   * List every plugin agent currently registered, as `{ id, definition }`
+   * List every plugin agent currently recorded, as `{ id, definition }`
    * pairs, from the `ccPluginAgents` snapshot. The scan is synchronous and
    * uncached; an absent service (no plugin loader mounted) reads as "no
    * plugin agents", never a crash.

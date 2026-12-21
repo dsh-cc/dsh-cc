@@ -46,6 +46,14 @@ export interface DiscoverCcPluginRootsOptions {
   /** Optional logger for project-scope cwd and skipped bare enablement keys. */
   readonly log?: { info(message: string): void; warn(message: string): void }
   /**
+   * Provenance-filtered per-name env lookup for the `CLAUDE_CONFIG_DIR` home
+   * default (design 2026-12-20-web-cc-mode-preset §4's discovery-home leg): a
+   * launch-directory `.env` value must not redirect which plugins load, hence
+   * the whole mounted surface. Absent falls back to the ambient `process.env`
+   * (today's behavior).
+   */
+  readonly env?: (name: string) => string | undefined
+  /**
    * Discovery scope (design 2026-12-20-web-cc-plugin-layer § Trust boundary 3).
    * `'user'` = web-lane user-scope-only mode: the enabled-keys merge reads
    * ONLY the user legs (no project/local settings, no local-root git probe),
@@ -114,11 +122,16 @@ export function findMarketplaceManifestPath(root: string): string | undefined {
 export function discoverCcPluginRoots(options: DiscoverCcPluginRootsOptions = {}): DiscoveredCcPlugin[] {
   if (options.pluginDirs === null || isEmptyList(options.pluginDirs)) return []
   if (options.pluginDirs !== undefined) return flattenPluginDirs(options.pluginDirs)
-  const claudeHome = resolveClaudeHome(options.claudeHome)
+  const claudeHome = resolveClaudeHome(options.claudeHome, options.env)
   // Option-level resolution (plan §3.1): explicit dsh → explicit claude
   // (legacy single-root) → resolveDshHome() ($DSH_HOME → ~/.dsh).
   const dshHome = options.dshHome ?? options.claudeHome ?? resolveDshHome()
-  return discoverInstalledEnabled(claudeHome, dshHome, options.cwd ?? process.cwd(), options.log, options.scope === 'user')
+  // User-scope discovery is cwd-free by design (design Goal 0, round-13): the
+  // project legs contribute nothing, so `process.cwd()` must not even be
+  // EVALUATED — pass an explicit `undefined` in user mode; the cascade below
+  // reads only the two user legs and never touches it.
+  const cwd = options.scope === 'user' ? undefined : options.cwd ?? process.cwd()
+  return discoverInstalledEnabled(claudeHome, dshHome, cwd, options.log, options.scope === 'user')
 }
 
 /** True when both homes point at the same directory: realpath when both exist, resolve-only fallback (§3.1). */
@@ -137,9 +150,9 @@ function isEmptyList(value: readonly string[] | undefined): boolean {
 }
 
 /** `$CLAUDE_CONFIG_DIR` if set, otherwise `~/.claude`. */
-export function resolveClaudeHome(explicit?: string): string {
+export function resolveClaudeHome(explicit?: string, env?: (name: string) => string | undefined): string {
   if (explicit !== undefined) return explicit
-  const fromEnv = process.env.CLAUDE_CONFIG_DIR
+  const fromEnv = (env ?? ((name: string) => process.env[name]))('CLAUDE_CONFIG_DIR')
   if (fromEnv !== undefined && fromEnv.length > 0) return fromEnv
   return join(homedir(), '.claude')
 }
@@ -191,7 +204,7 @@ function nameHintFromRoot(dir: string): string | undefined {
 function discoverInstalledEnabled(
   claudeHome: string,
   dshHome: string,
-  cwd: string,
+  cwd: string | undefined,
   log?: { info(message: string): void; warn(message: string): void },
   userScopeOnly = false,
 ): DiscoveredCcPlugin[] {
@@ -318,7 +331,7 @@ function compact(map: Record<string, string | undefined>): Record<string, string
 function enabledKeys(
   claudeHome: string,
   dshHome: string,
-  cwd: string,
+  cwd: string | undefined,
   log?: { info(message: string): void; warn(message: string): void },
   userScopeOnly = false,
 ): string[] {
@@ -326,20 +339,22 @@ function enabledKeys(
   // files overriding per key — equivalent to the doc's
   // local → project → dsh-user → claude-user first-defined-wins order.
   // User-scope mode reads ONLY the two user legs: the launch cwd's project
-  // settings and the git-root local settings never run (no cwd, no git probe).
+  // settings and the git-root local settings never run (no cwd, no git probe)
+  // — `process.cwd()` is never evaluated on that path (design Goal 0).
+  const projectCwd = userScopeOnly ? undefined : cwd ?? process.cwd()
   const cascade: { path: string; scope: 'user' | 'project' }[] = [
     { path: join(claudeHome, 'settings.json'), scope: 'user' },
     ...(sameHome(claudeHome, dshHome) ? [] : [{ path: join(dshHome, 'settings.json'), scope: 'user' as const }]),
-    ...userScopeOnly ? [] : [
-      { path: join(cwd, '.claude', 'settings.json'), scope: 'project' as const },
+    ...(projectCwd === undefined ? [] : [
+      { path: join(projectCwd, '.claude', 'settings.json'), scope: 'project' as const },
       {
         // Claude Code-parity: the *local* settings file is read from the git
         // main checkout root (linked worktree) or git toplevel (subdirectory
         // start); the project settings above stay at the launch cwd.
-        path: join(resolveLocalSettingsDir(cwd), '.claude', 'settings.local.json'),
+        path: join(resolveLocalSettingsDir(projectCwd), '.claude', 'settings.local.json'),
         scope: 'project' as const,
       },
-    ],
+    ]),
   ]
   const state: Record<string, boolean> = {}
   let projectScoped = false
@@ -351,7 +366,7 @@ function enabledKeys(
     if (file.scope === 'project' && Object.keys(block).length > 0) projectScoped = true
     extractEnabledPluginKeys(state, parsed)
   }
-  if (projectScoped) log?.info(`cc-plugin-loader: project-scope enabledPlugins read from cwd ${cwd}`)
+  if (projectScoped) log?.info(`cc-plugin-loader: project-scope enabledPlugins read from cwd ${projectCwd}`)
   const enabled: string[] = []
   for (const key of Object.keys(state)) {
     if (state[key] !== true) continue

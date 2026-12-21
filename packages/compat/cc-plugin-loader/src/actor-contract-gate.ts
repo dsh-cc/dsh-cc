@@ -3,8 +3,11 @@
  * 2026-09-21-subagent-actor-contract-prompts.md §3.2): the settings namespace
  * holding the model-pattern list that decides whether a marked actor-contract
  * block survives into a subagent persona. The section is installed at plugin
- * mount; `AgentProvider.start` reads the patterns live at spawn time so hot
- * reload and mid-session settings edits apply on the next spawn.
+ * mount. The spawn-time READ moved to the Task tool's own gate (same
+ * namespace): the `AgentProvider` that read this module's patterns at `start`
+ * time is removed (design 2026-12-20-web-cc-mode-preset §3), so this package
+ * now only OWNS the section mount and the local reader returned from
+ * `mountCcPlugin`.
  *
  * This package publishes NO cordis service: the task package owns
  * `ccActorContractGate`, and a duplicate provide would throw on co-mount.

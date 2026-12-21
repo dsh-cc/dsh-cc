@@ -17,6 +17,7 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
+import type { TaskLaneConfig } from './lane-policy.ts'
 import { PinStore } from '@dsh-cc/subagent-resume-pins'
 import {
   collectorFor,
@@ -223,7 +224,7 @@ export function mountBackgroundSection(ctx: Context): (() => void) | undefined {
 }
 
 /** Plugin configuration. */
-export interface TaskPluginConfig {
+export interface TaskPluginConfig extends TaskLaneConfig {
   /**
    * Spawn-time resume-pin capture (plan §4.3/§4.5) for continuable background
    * children. Absent (default) → zero behavior change: no pin writes, no
@@ -243,7 +244,12 @@ export interface TaskPluginConfig {
  * §4.10); with neither, capture is disabled.
  */
 export function apply(ctx: Context, config: TaskPluginConfig = {}): void {
-  const registry = new AgentRegistry()
+  const registry = new AgentRegistry({
+    // §5 `discoveryWorkspace: live`: the project leg's upward ascent is
+    // bounded at the resolved workspace root (web). Absent config keeps the
+    // registry's default walk (today).
+    ...(config.discoveryWorkspace === 'live' ? { discoveryWorkspace: 'live' as const } : {}),
+  })
   const pins = config.resumePins
   // Durability ordering (plan §4.6): when the resume-pins plugin is mounted
   // its `resumePinStore` is THE store — gate, overlay, and capture must share
@@ -288,10 +294,18 @@ export function apply(ctx: Context, config: TaskPluginConfig = {}): void {
   // ROOT realm BEFORE any tracked lane or release tool can run (both resolve
   // the service lazily at call time).
   publishContinuableDisposals(ctx)
-  registerTaskTool(ctx, registry, capture, pluginIndex, ledger)
+  registerTaskTool(ctx, registry, capture, pluginIndex, ledger, {
+    ...(config.worktreeIsolation === 'refuse' ? { worktreeIsolation: 'refuse' as const } : {}),
+    ...(config.discoveryWorkspace === 'live' ? { discoveryWorkspace: 'live' as const } : {}),
+  })
   registerReleaseAgentTool(ctx)
-  mountActorContractGate(ctx)
-  mountAgentCatalog(ctx, registry, pluginIndex)
+  // §3 item 3 (`actorContract: trusted`): the gate Task ACTUALLY reads gains
+  // the trusted-section mode on the web lane (the loader's gate is not the
+  // one Task reads); absent config keeps the merged reader.
+  mountActorContractGate(ctx, config.actorContract === 'trusted' ? { trusted: true } : undefined)
+  mountAgentCatalog(ctx, registry, pluginIndex, {
+    ...(config.discoveryWorkspace === 'live' ? { discoveryWorkspace: 'live' as const } : {}),
+  })
   mountBackgroundSection(ctx)
   mountStripWorkspaceInstructions(ctx)
   mountSettledNoticeSuppression(ctx)

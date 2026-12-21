@@ -45,7 +45,7 @@ const { mockConnect, mockClose, MockClient, mockGetCapabilities, instances } = v
 })
 
 vi.mock('@modelcontextprotocol/sdk/client/index.js', () => ({ Client: MockClient }))
-vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => ({ StdioClientTransport: vi.fn() }))
+vi.mock('@modelcontextprotocol/sdk/client/stdio.js', async importOriginal => ({ ...(await importOriginal<object>()), StdioClientTransport: vi.fn() }))
 vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({ StreamableHTTPClientTransport: vi.fn() }))
 vi.mock('@modelcontextprotocol/sdk/client/sse.js', () => ({ SSEClientTransport: vi.fn() }))
 

@@ -1,33 +1,27 @@
-# Hand-written web-composition additions (design docs/plans/2026-12-20-web-cc-plugin-layer.md).
+# Hand-written web-composition additions (design docs/plans/2026-12-20-web-cc-mode-preset.md).
 # Appended to the filtered permissions/shell union by scripts/generate-web-patch.mjs
 # BEFORE its duplicate-ID scan; entries go through the same entry-YAML
 # round-trip and shape checks. This file carries NO `!!js` expressions.
 #
-# One row: the CC plugin layer on the web lane, at user scope (skills,
-# commands, settings overlays only — the v1 surface). The id is fresh across
-# the base/web-app/cc-shell/cc-permissions patches.
+# One row: the selectable CC mode preset. The preset body is the SAME shared
+# tree the TUI mounts (packages/preset/cc/agent.shared.cordis.yml), wrapped
+# by the web-only agent.web.cordis.yml which carries the lane patches. The
+# plugin layer is no longer a bundle-level glue row — it lives inside the
+# mode, so a `standard`-admitted session sees none of its scoped surfaces.
+# The id is fresh across the base/web-app/cc-shell/cc-permissions patches.
 - insert:
-    - id: cc-shell-glue
-      name: '@dsh-cc/bundle-shell'
-      # Deterministic mount ordering over live host providers only: skills and
-      # commands are the base rows, settings is this bundle's settings-cc
-      # cascade. hooks/subagents/tools/mcp/systemPrompt are deliberately
-      # absent — the glue's remaining web surface has no consumer for them,
-      # and a listed-but-unconsumed inject would hold the glue PENDING.
-      inject: [skills, commands, settings]
+    - id: preset-cc
+      name: '@deepseek-ai/dsh-agent-preset'
       config:
-        # User-scope-only discovery: user legs only, deterministic homes,
-        # per-record scope filtering (§ Trust boundary 3).
-        discoveryScope: user
-        foreignRules: false
-        # § Trust boundary 2 — one knob, all five MCP sites.
-        pluginMcp: false
-        # § Non-goals: no rules seam/prompt section, no /plugin manager,
-        # no hooks bridge, no subagent providers (actor gate disarmed).
-        pluginRules: false
-        pluginManager: false
-        pluginHooks: false
-        pluginSubagents: false
-        # Browser-side contribution names that throw on host-command
-        # collisions (harness ui-commands candidates): model, file.
-        reservedCommandNames: [model, file]
+        id: cc
+        name: CC mode
+        description: >-
+          Full Standard-mode capability, plus the Claude Code surface —
+          .claude plugin directories, Claude hooks, slash commands,
+          persistent memory, and fetch-enabled Web tools.
+        order: 5
+        plugins:
+          - id: cc-composition
+            name: '@deepseek-ai/cordis-plugin-include'
+            config:
+              path: node_modules/@dsh-cc/preset-cc/agent.web.cordis.yml

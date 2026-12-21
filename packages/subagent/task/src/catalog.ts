@@ -26,9 +26,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { discoverBundledAgents, type AgentDefinition } from '@dsh-cc/claude-code-agents'
-import { cwdOf } from '@dsh-cc/memory'
 import type { AgentRegistry } from './registry.ts'
-import { PluginAgentIndex, isPluginAgentProvider } from './plugin-agents.ts'
+import { PluginAgentIndex } from './plugin-agents.ts'
 import { renderCatalogBudgeted } from './catalog-budget.ts'
 import type { SubagentCatalogSettings } from './catalog-budget.ts'
 import {
@@ -36,6 +35,7 @@ import {
   registerSubagentCatalogSettings,
 } from './catalog-settings.ts'
 import type { SubagentCatalogSettingsReader } from './catalog-settings.ts'
+import { resolveLiveDiscoveryWorkspace, type DiscoveryWorkspaceMode } from './discovery-workspace.ts'
 
 /** Default order slot for the catalog section (tool guidance owns 100–199). */
 export const CATALOG_SECTION_ORDER = 110
@@ -77,6 +77,19 @@ function agentFromScope(scope: unknown): Agent | undefined {
   return undefined
 }
 
+/** Options threading the web-only discovery-workspace policy into the catalog. */
+export interface AgentCatalogOptions {
+  /**
+   * `discoveryWorkspace: 'live'` (design 2026-12-20-web-cc-mode-preset §5):
+   * the per-scope workspace resolution reads the session's committed
+   * `workingDirectory` projection (never `header.cwd ?? process.cwd()`), and
+   * a scope with NO assigned workspace suppresses the file layer entirely
+   * (the section renders bundled + plugin agents only). Absent = today's
+   * `cwdOf(agent)` (TUI unchanged).
+   */
+  readonly discoveryWorkspace?: DiscoveryWorkspaceMode
+}
+
 /**
  * Owner of the cached catalog section text. Holds one sorted definition list
  * per workspace root so the synchronous section provider can compose the text,
@@ -96,13 +109,6 @@ export class AgentCatalogSection {
   private readonly bundled: readonly AgentDefinition[] = discoverBundledAgents()
   /** Roots whose background discovery has already been kicked off. */
   private readonly seen = new Set<string>()
-  /**
-   * The scoped ids whose providers passed the brand guard when
-   * `subagent/provider-added` delivered them — so a later
-   * `subagent/provider-removed` (which carries only the NAME, not the
-   * provider) can be brand-checked by membership here.
-   */
-  private readonly brandedIds = new Set<string>()
 
   /**
    * Create a catalog cache holder bound to a registry.
@@ -114,12 +120,14 @@ export class AgentCatalogSection {
    * @param settings - the live catalog budget reader (defaults to the design
    *   defaults, so a section constructed without a settings plane renders the
    *   same bytes an empty user section would).
+   * @param options - the web-only policy threading (absent = today).
    */
   constructor(
     private readonly ctx: Context,
     private readonly registry: AgentRegistry,
     private readonly pluginIndex: PluginAgentIndex = new PluginAgentIndex(ctx),
     private readonly settings: SubagentCatalogSettingsReader = () => DEFAULT_SUBAGENT_CATALOG_SETTINGS,
+    private readonly options: AgentCatalogOptions = {},
   ) {}
 
   /** Register the catalog section plus its assemble-waterfall reconciliation.
@@ -155,8 +163,10 @@ export class AgentCatalogSection {
       const result = await next()
       const agent = agentFromScope(context.scope)
       if (agent === undefined) return result
-      const root = cwdOf(agent)
-      if (this.snapshot.has(root)) return result
+      const root = this.rootOf(agent)
+      // No assigned workspace (live mode, genuinely absent): nothing to join —
+      // the placeholder fall-through already renders the suppressed state.
+      if (root === undefined || this.snapshot.has(root)) return result
       try {
         const defs = await withinBudget(this.registry.ensure(root), READINESS_BUDGET_MS)
         this.snapshot.set(
@@ -176,41 +186,28 @@ export class AgentCatalogSection {
           : section),
       }
     })
-    // Event-driven plugin invalidation (plan §9.3): the seam emits
-    // `subagent/provider-added` / `subagent/provider-removed` on the shared
-    // cordis bus. The events are declared via module augmentation in
-    // @deepseek-ai/dsh-subagent, which this package does not import — the
-    // augmentation is not in its type graph, so the same cast-through-
-    // `ctx.on` pattern other packages use applies (see
-    // packages/ui/tui/src/harness/driver-catalog.ts). The emit fires DIRECTLY
-    // from the listener — it is not mid-assembly, so no deferral is needed.
-    // A changed definition re-registers as remove+add, so no fingerprinting.
-    const providerAdded = 'subagent/provider-added' as Parameters<typeof this.ctx.on>[0]
-    const providerRemoved = 'subagent/provider-removed' as Parameters<typeof this.ctx.on>[0]
-    // Seed with providers that mounted BEFORE this listener started
-    // (production mounts cc-shell-glue before subagent-task): their add
-    // events already fired, but they are live in the `ccPluginAgents`
-    // snapshot (which `pluginIndex.knownIds()` now reads), so their removals
-    // must still invalidate the prompt — a removal is recognized only by
-    // membership in `brandedIds`.
-    for (const id of this.pluginIndex.knownIds()) this.brandedIds.add(id)
-    const disposeAdded = this.ctx.on(providerAdded, (provider: unknown) => {
-      if (!isPluginAgentProvider(provider)) return
-      this.brandedIds.add(provider.name)
-      this.ctx.emit('system-prompt/change')
-    })
-    const disposeRemoved = this.ctx.on(providerRemoved, (name: unknown) => {
-      // The removed event carries only the name; membership in `brandedIds`
-      // proves the provider passed the brand guard when it was added.
-      if (typeof name !== 'string' || !this.brandedIds.delete(name)) return
-      this.ctx.emit('system-prompt/change')
-    })
+    // Catalog invalidation (design 2026-12-20-web-cc-mode-preset §3): with no
+    // providers registered, the harness's one-shot `subagent/provider-*`
+    // events have no producers, and the listener pair is gone. The LOADER
+    // emits `system-prompt/change` whenever a `ccPluginAgents` record is
+    // added or removed (mount/unmount), which re-assembles the prompt; this
+    // section re-reads the live `ccPluginAgents` snapshot on every render,
+    // so no provider-lifecycle subscription remains here.
     return () => {
-      disposeAdded()
-      disposeRemoved()
       disposeListener()
       disposeSection()
     }
+  }
+
+  /**
+   * Resolve the workspace root for one scope. Under `discoveryWorkspace:
+   * live'` ONE non-coalescing live workspace (the session's committed
+   * working-directory projection) resolves; `undefined` is the genuinely-
+   * absent signal (the file layer is suppressed). Absent config:
+   * `cwdOf(agent)` — today, byte-for-byte.
+   */
+  private rootOf(agent: Agent): string | undefined {
+    return resolveLiveDiscoveryWorkspace(this.ctx, agent, this.options.discoveryWorkspace === 'live').cwd
   }
 
   /**
@@ -223,22 +220,24 @@ export class AgentCatalogSection {
   private render(scope: unknown): string {
     const agent = agentFromScope(scope)
     if (agent === undefined) return ''
-    const root = cwdOf(agent)
-    this.ensureDefs(root)
+    const root = this.rootOf(agent)
+    // No assigned workspace (live mode): the file layer is SUPPRESSED — no
+    // discovery, no snapshot; the section still renders the bundled seed and
+    // the plugin layer (neither is workspace state).
+    if (root !== undefined) this.ensureDefs(root)
     // Synchronous live scan, no caching: plugin mounts are effect-scoped and
     // may appear or disappear between renders. SIDE-EFFECT-FREE (plan §9.3):
-    // invalidation rides the seam's lifecycle events (subscribed in `start`),
-    // so render only reads current state.
+    // invalidation rides the harness `system-prompt/change` channel (the
+    // loader emits there on record add/remove), so render only reads current
+    // state.
     const pluginEntries = this.pluginIndex.list()
     const merged = [
       // Before discovery lands the snapshot is absent: render the bundled
       // seed so the placeholder still lists the in-package agents.
-      ...(this.snapshot.get(root) ?? this.bundled),
+      ...(root === undefined ? this.bundled : this.snapshot.get(root) ?? this.bundled),
       ...pluginEntries.map(entry => ({
         // Plugin entries render under their scoped id (`plugin:agent`), with
-        // the provider definition's whenToUse as the guide line. The guard is
-        // definition-presence — builtin seam providers (spawn/fork/…) carry no
-        // definition and are excluded naturally by the index.
+        // the definition's whenToUse as the guide line.
         agentType: entry.id,
         whenToUse: entry.definition.whenToUse,
       } as AgentDefinition)),
@@ -280,18 +279,20 @@ export class AgentCatalogSection {
  * @param registry - the per-workspace definition cache.
  * @param pluginIndex - the live plugin agent view (defaults to a fresh index
  *   over this context).
+ * @param options - the web-only policy threading (absent = today).
  * @returns the exact Cordis effect disposer, or undefined when the seam is absent.
  */
 export function mountAgentCatalog(
   ctx: Context,
   registry: AgentRegistry,
   pluginIndex?: PluginAgentIndex,
+  options: AgentCatalogOptions = {},
 ): (() => void) | undefined {
   if (ctx.get('systemPrompt') === undefined) return undefined
   // The `cc-subagent-catalog` namespace is registered once here; the reader is
   // re-read on every render, so budget edits apply to the next assembly.
   const settings = registerSubagentCatalogSettings(ctx)
-  return new AgentCatalogSection(ctx, registry, pluginIndex, settings).start()
+  return new AgentCatalogSection(ctx, registry, pluginIndex, settings, options).start()
 }
 
 /**

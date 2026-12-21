@@ -23,7 +23,7 @@ import type { CommandsSeam } from './commands.ts'
 import type { SettingsSeam } from './settings.ts'
 import type { ComponentKind, ComponentResult, DisabledComponents, PluginLoadReport } from './types.ts'
 import { mountSkills, type SkillsSeam } from './skills.ts'
-import { mountAgents, type ResolveModel, type SubagentsSeam } from './agents.ts'
+import { mountAgents, type SubagentsSeam } from './agents.ts'
 import { mountCommands, type MountedPluginCommand } from './commands.ts'
 import { mountHooks } from './hooks.ts'
 import { mountRules, type RulesSeam } from './rules.ts'
@@ -58,8 +58,9 @@ export {
   findMarketplaceManifestPath,
 } from './discovery.ts'
 export type { DiscoveredCcPlugin, DiscoverCcPluginRootsOptions } from './discovery.ts'
-export { AgentProvider, STANDARD_AGENTS_DIR, PLUGIN_AGENT_PROVIDER_BRAND, isPluginAgentProvider } from './agents.ts'
-export type { ResolveModel, CcPluginAgentsService } from './agents.ts'
+export { STANDARD_AGENTS_DIR } from './agents.ts'
+export type { ResolveModel, CcPluginAgentsService, CatalogClaim } from './agents.ts'
+export { pluginAgentDefinitionsCanonicallyEqual, CATALOG_CONFLICT_MARKER, mountAgents } from './agents.ts'
 export type { McpSeam, HooksSeam, RulesSeam } from './seams.ts'
 export { ComponentTally } from './seams.ts'
 export type { RuleEntry, TurnRuleChannel } from './types.ts'
@@ -106,8 +107,6 @@ export interface MountCcPluginOptions {
   readonly nameHint?: string
   /** Optional seam overrides; when omitted the loader probes `ctx.get(...)`. */
   readonly seams?: MountedSeams
-  /** Optional spawn-time model resolver threaded into every mounted agent. */
-  readonly resolveModel?: ResolveModel
   /**
    * Forced component skips (design 2026-12-20 § disabledComponents), applied
    * BEFORE seam probing — the skip never relies on seam absence, surfaces as
@@ -136,9 +135,10 @@ export interface CcPluginMount {
    * the Cordis effect, and a context teardown calls it automatically.
    */
   /**
-   * The plugin mount's local actor-contract gate (the live reader
-   * `AgentProvider.start` consults; drive `setSource`/`onChange` to simulate
-   * a settings hot reload).
+   * The plugin mount's local actor-contract gate (drive `setSource`/`onChange`
+   * to simulate a settings hot reload). The loader installs the settings
+   * section only — the pattern READ side moved to the Task tool's own gate
+   * once the provider face was removed (design §3).
    */
   gate: ActorContractGate
   dispose(): void
@@ -166,15 +166,15 @@ export async function mountCcPlugin(ctx: Context, options: MountCcPluginOptions)
   const components: ComponentResult[] = []
   const mountWarnings: string[] = []
   // Actor-contract gate (§3.2): with subagents enabled, install the settings
-  // section (no cordis service — the task package owns `ccActorContractGate`)
-  // and thread the live patterns into every mounted agent's spawn seam.
+  // section (no cordis service — the task package owns `ccActorContractGate`).
+  // The pattern READ side moved to the Task tool's own gate when the provider
+  // face was removed (design §3), so nothing is threaded into mountAgents.
   // With subagents disabled the gate must NOT install the section at all:
   // the mount keeps a plain default gate so the nonoptional `gate` property
   // survives (round-8 codex).
   const gate = disabled?.subagents === true
     ? new ActorContractGate()
     : mountActorContractGate(ctx, options.discoveryScope === undefined ? undefined : { discoveryScope: options.discoveryScope })
-  const gatePatterns = (): readonly string[] => gate.patterns()
 
   /** One forced-skip tally entry naming the disabling knob. */
   const disabledSkip = (kind: ComponentKind, knob: string): ComponentResult => {
@@ -200,11 +200,9 @@ export async function mountCcPlugin(ctx: Context, options: MountCcPluginOptions)
         pluginRoot: root,
         manifest,
         subagents: probed.subagents,
-        ...options.resolveModel !== undefined ? { resolveModel: options.resolveModel } : {},
-        gatePatterns,
         // Same name-resolution chain as the manifest itself: manifest name (the
         // parse/synthesis in resolve-manifest already falls back to nameHint,
-        // then the root basename), used to namespace agent provider names.
+        // then the root basename), used to namespace agent catalog ids.
         namespacePrefix: manifest.name,
       }), mountWarnings)
     }

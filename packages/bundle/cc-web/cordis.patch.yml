@@ -103,20 +103,17 @@
       config:
         apiKeyEnv: TAVILY_API_KEY
 - insert:
-    - id: cc-shell-glue
-      name: '@dsh-cc/bundle-shell'
-      inject:
-        - skills
-        - commands
-        - settings
+    - id: preset-cc
+      name: '@deepseek-ai/dsh-agent-preset'
       config:
-        discoveryScope: user
-        foreignRules: false
-        pluginMcp: false
-        pluginRules: false
-        pluginManager: false
-        pluginHooks: false
-        pluginSubagents: false
-        reservedCommandNames:
-          - model
-          - file
+        id: cc
+        name: CC mode
+        description: Full Standard-mode capability, plus the Claude Code surface —
+          .claude plugin directories, Claude hooks, slash commands, persistent
+          memory, and fetch-enabled Web tools.
+        order: 5
+        plugins:
+          - id: cc-composition
+            name: '@deepseek-ai/cordis-plugin-include'
+            config:
+              path: node_modules/@dsh-cc/preset-cc/agent.web.cordis.yml

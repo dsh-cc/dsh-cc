@@ -16,7 +16,7 @@ import { defineTool } from '@dsh-cc/tools'
 import type { ToolCallView, ToolResultView } from '@dsh-cc/tools'
 import type { WorkflowEngine } from '@deepseek-ai/dsh-workflow'
 import { startWorkflowRun, unknownKeyRefusal, BOTH_META_REFUSAL, META_FORM_PLACEHOLDER } from './launch.ts'
-import type { WorkflowLaunchReceipt, WorkflowToolParams } from './launch.ts'
+import type { ProjectDiscovery, WorkflowLaunchReceipt, WorkflowToolParams } from './launch.ts'
 import { mountCcWorkflowRunRegistry } from './registry.ts'
 import { mountSavedWorkflowCommands } from './commands.ts'
 
@@ -25,7 +25,7 @@ export const inject = ['tools', 'workflowEngine', 'systemPrompt']
 
 export { CcWorkflowRunRegistry, mountCcWorkflowRunRegistry } from './registry.ts'
 export { startWorkflowRun, resolveScriptSource, unknownKeyRefusal, BOTH_META_REFUSAL } from './launch.ts'
-export type { WorkflowLaunchReceipt, WorkflowToolParams } from './launch.ts'
+export type { ProjectDiscovery, WorkflowLaunchReceipt, WorkflowToolParams } from './launch.ts'
 export { extractInlineMeta, META_FORM } from './meta-extract.ts'
 export { mountSavedWorkflowCommands, metaShapeViolations } from './commands.ts'
 export type { CommandsSeamLike, SavedWorkflowCommandDefinition, SavedWorkflowCommandInvocation, SavedCommandResult } from './commands.ts'
@@ -40,11 +40,22 @@ export interface Config {
   toolName?: string
   /** Consolidated-delivery ceiling, in characters: a longer JSON value is truncated with a notice (default 50000). */
   maxResultChars?: number
+  /**
+   * Which saved-workflow legs discovery consults (default `project-first` =
+   * today's behavior: the launch-relative project directory shadows the user
+   * one). `user-only` suppresses the project/launch-directory leg entirely, so
+   * a launch directory contributes nothing to the `/<name>` mount set OR to
+   * named execution (`scriptPath` and inline `script` are explicit and exempt).
+   */
+  projectDiscovery?: ProjectDiscovery
 }
 
 export const Config: z<Config> = z.object({
   toolName: z.string().default('workflow'),
   maxResultChars: z.natural().min(1).default(50_000),
+  projectDiscovery: z.union(
+    ['project-first', 'user-only'] as unknown as [ProjectDiscovery, ...ProjectDiscovery[]],
+  ).default('project-first'),
 })
 
 /**
@@ -104,6 +115,7 @@ export async function apply(ctx: Context, config: Config): Promise<() => void> {
   const resolved = Config(config)
   const toolName = resolved.toolName ?? 'workflow'
   const maxResultChars = resolved.maxResultChars ?? 50_000
+  const projectDiscovery = resolved.projectDiscovery ?? 'project-first'
   const disposeRegistry = mountCcWorkflowRunRegistry(ctx)
   // Session-start scan mounting saved workflows as `/<name>` commands (plan
   // §3.1). Scan cwd pinned to process.cwd(): no agent/session exists at apply
@@ -114,8 +126,10 @@ export async function apply(ctx: Context, config: Config): Promise<() => void> {
   // compositions; a resumed session started elsewhere) the mounted `/<name>`
   // set can diverge from what the tool resolves — a recorded deviation (plan
   // §3.1); a miss surfaces the tool's "probed <dirs>" error, with `scriptPath`
-  // as the escape hatch.
-  const disposeCommands = mountSavedWorkflowCommands(ctx, process.cwd())
+  // as the escape hatch. `projectDiscovery: 'user-only'` is how a session-less
+  // composition whose launch directory is not a workspace (the web preset)
+  // keeps that directory out of both the mount set and named execution.
+  const disposeCommands = mountSavedWorkflowCommands(ctx, process.cwd(), projectDiscovery)
   const registry = ctx.ccWorkflowRunRegistry
   const logger = ctx.logger
 
@@ -172,7 +186,13 @@ export async function apply(ctx: Context, config: Config): Promise<() => void> {
       // launch prefix is fully synchronous, and `exec.signal` is passed to the
       // engine seam directly (plan §3.5 step 1).
       return startWorkflowRun(
-        { engine: ctx.workflowEngine as WorkflowEngine, registry, maxResultChars, warn: m => logger.warn(m) },
+        {
+          engine: ctx.workflowEngine as WorkflowEngine,
+          registry,
+          maxResultChars,
+          warn: m => logger.warn(m),
+          projectDiscovery,
+        },
         params,
         { agent: exec.agent, signal: exec.signal, parent: exec.parent },
       )

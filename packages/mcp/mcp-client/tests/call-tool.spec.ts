@@ -42,7 +42,7 @@ const { mockConnect, mockClose, mockListTools, mockSetNotificationHandler, mockR
 })
 
 vi.mock('@modelcontextprotocol/sdk/client/index.js', () => ({ Client: MockClient }))
-vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => ({ StdioClientTransport: vi.fn() }))
+vi.mock('@modelcontextprotocol/sdk/client/stdio.js', async importOriginal => ({ ...(await importOriginal<object>()), StdioClientTransport: vi.fn() }))
 vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({ StreamableHTTPClientTransport: vi.fn() }))
 
 import { apply } from '@dsh-cc/mcp-client/src/index.ts'

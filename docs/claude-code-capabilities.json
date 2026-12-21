@@ -6372,7 +6372,7 @@
         {
           "type": "source",
           "path": "packages/bundle/cc-shell/src/index.ts",
-          "anchor": "resolveDefaultMcpPaths()"
+          "anchor": "resolveDefaultMcpPaths({ env: envLookup.record() })"
         },
         {
           "type": "test",

@@ -61,19 +61,63 @@ export const BOTH_META_REFUSAL =
   'workflow: both an inline `export const meta` block and the transitional `meta` parameter were supplied — they are mutually exclusive; keep exactly one'
 
 /**
- * The two saved-workflow directories in lookup order — project first, so
- * `<cwd>/.claude/workflows` shadows the user workflows directory on a name
- * collision. The one rule for saved-workflow lookup, shared by the tool's
- * `name` resolution (`resolveScriptSource`) and the session-start `/<name>`
- * command scan (`commands.ts`), per plan §3.1's structural one-rule.
+ * Which directory legs saved-workflow discovery consults. `'project-first'`
+ * (the default) is today's launch-relative project directory shadowing the
+ * user directory; `'user-only'` (the web configuration) suppresses the
+ * project/launch-directory leg entirely, so a launch directory contributes
+ * nothing to listing OR to named execution.
  */
-export function savedWorkflowDirs(cwd: string): string[] {
-  return [join(cwd, '.claude', 'workflows'), join(resolveDshHome(), 'workflows')]
+export type ProjectDiscovery = 'project-first' | 'user-only'
+
+/** One discovery leg: the directory plus the run-source identity it produces. */
+interface SavedWorkflowDir {
+  readonly dir: string
+  readonly source: 'project-saved' | 'user-saved'
 }
 
-/** Resolve the script source by precedence; a miss on `name` lists the probed directories. */
-export function resolveScriptSource(params: WorkflowToolParams, cwd: string):
-  { script: string; source: ToolWorkflowRunSource; fileName?: string } {
+/**
+ * The saved-workflow discovery legs in lookup order — project first by
+ * default, so `<cwd>/.claude/workflows` shadows the user workflows directory
+ * on a name collision. The one rule for saved-workflow lookup, shared by the
+ * tool's `name` resolution (`resolveScriptSource`) and the session-start
+ * `/<name>` command scan (`commands.ts`), per plan §3.1's structural one-rule.
+ * `discovery: 'user-only'` drops the project leg from the returned set, which
+ * is what makes the knob govern execution as well as listing.
+ * @param cwd - the session/launch directory the project leg is rooted at.
+ * @param discovery - which legs contribute (default: today's project-first).
+ * @returns the legs, each tagged with the run source it resolves to.
+ */
+export function savedWorkflowEntries(cwd: string, discovery: ProjectDiscovery = 'project-first'): SavedWorkflowDir[] {
+  const user = { dir: join(resolveDshHome(), 'workflows'), source: 'user-saved' as const }
+  if (discovery === 'user-only') return [user]
+  return [{ dir: join(cwd, '.claude', 'workflows'), source: 'project-saved' as const }, user]
+}
+
+/**
+ * The saved-workflow directories in lookup order (see
+ * {@link savedWorkflowEntries} for the knob's effect).
+ * @param cwd - the session/launch directory the project leg is rooted at.
+ * @param discovery - which legs contribute (default: today's project-first).
+ * @returns the directories, project first unless the project leg is suppressed.
+ */
+export function savedWorkflowDirs(cwd: string, discovery: ProjectDiscovery = 'project-first'): string[] {
+  return savedWorkflowEntries(cwd, discovery).map(entry => entry.dir)
+}
+
+/**
+ * Resolve the script source by precedence; a miss on `name` lists the probed
+ * directories. `discovery` narrows the directories `name` probes (see
+ * {@link savedWorkflowEntries}); `scriptPath` and inline `script` are explicit
+ * and unaffected by it.
+ * @param params - the model-facing tool parameters.
+ * @param cwd - the session cwd resolving relative paths and the project leg.
+ * @param discovery - which saved-workflow legs contribute (default project-first).
+ */
+export function resolveScriptSource(
+  params: WorkflowToolParams,
+  cwd: string,
+  discovery: ProjectDiscovery = 'project-first',
+): { script: string; source: ToolWorkflowRunSource; fileName?: string } {
   if (typeof params.scriptPath === 'string' && params.scriptPath.length > 0) {
     // An arbitrary path relative to the session cwd; a file-policy denial
     // surfaces verbatim (same posture as the `read` tool).
@@ -86,20 +130,17 @@ export function resolveScriptSource(params: WorkflowToolParams, cwd: string):
   }
   if (typeof params.name === 'string' && params.name.length > 0) {
     const safeName = params.name.replaceAll('..', '').replaceAll('/', '')
-    const dirs = savedWorkflowDirs(cwd)
-    const probed = dirs.map(dir => join(dir, `${safeName}.js`))
-    for (const [candidate, source] of [
-      [probed[0]!, 'project-saved'],
-      [probed[1]!, 'user-saved'],
-    ] as const) {
+    const legs = savedWorkflowEntries(cwd, discovery)
+    const probed = legs.map(leg => join(leg.dir, `${safeName}.js`))
+    for (const [index, leg] of legs.entries()) {
       try {
-        return { script: readFileSync(candidate, 'utf8'), source, fileName: safeName }
+        return { script: readFileSync(probed[index]!, 'utf8'), source: leg.source, fileName: safeName }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
     }
     throw new Error(
-      `workflow: no saved workflow named "${params.name}" — probed ${probed[0]} and ${probed[1]} ` +
+      `workflow: no saved workflow named "${params.name}" — probed ${probed.join(' and ')} ` +
       '(save it first with the write tool: project `.claude/workflows/<name>.js` or the user workflows directory)',
     )
   }
@@ -112,6 +153,8 @@ export interface LaunchDeps {
   maxResultChars: number
   /** Log-grade sink for the saved-name disagreement note. */
   warn?: (message: string) => void
+  /** Which saved-workflow legs `name` resolution probes (default project-first). */
+  projectDiscovery?: ProjectDiscovery
 }
 
 export interface LaunchExec {
@@ -151,7 +194,10 @@ export function startWorkflowRun(deps: LaunchDeps, params: WorkflowToolParams, e
     resumeOf = params.resumeFromRunId as WorkflowRunId
   }
   const cwd = exec.agent.session.header.cwd ?? process.cwd()
-  const { script, source, fileName } = resolveScriptSource(params, cwd)
+  // Under `user-only` the launch directory contributes no saved workflow, so
+  // named execution resolves through the SAME set the `/<name>` scan mounted —
+  // a same-name project file can never shadow the user entry that advertised it.
+  const { script, source, fileName } = resolveScriptSource(params, cwd, deps.projectDiscovery)
 
   let body: string
   let meta: unknown

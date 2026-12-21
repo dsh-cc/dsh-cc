@@ -432,6 +432,9 @@ importers:
       '@dsh-cc/plugin-manager':
         specifier: workspace:^
         version: link:../../compat/cc-plugin-manager
+      '@dsh-cc/preset-cc':
+        specifier: workspace:^
+        version: link:../../preset/cc
       '@dsh-cc/session-cwd':
         specifier: workspace:^
         version: link:../../workspace/session-cwd
@@ -3699,6 +3702,9 @@ importers:
       '@dsh-cc/memory':
         specifier: workspace:^
         version: link:../../memory/memory
+      '@dsh-cc/session-cwd':
+        specifier: workspace:^
+        version: link:../../workspace/session-cwd
       '@dsh-cc/session-forensics':
         specifier: workspace:^
         version: link:../session-forensics

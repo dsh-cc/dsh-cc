@@ -218,6 +218,54 @@ describe('/output-style human command', () => {
   })
 })
 
+describe('projectDiscovery: user-only (the web configuration)', () => {
+  /** A launch directory and a harness home that each hold one custom style. */
+  async function twoLegs(): Promise<{ projectRoot: string; harnessHome: string }> {
+    const root = await mkdtemp(join(tmpdir(), 'cc-output-styles-discovery-'))
+    const projectRoot = join(root, 'project')
+    const harnessHome = join(root, 'home')
+    await mkdir(join(projectRoot, '.claude', 'output-styles'), { recursive: true })
+    await mkdir(join(harnessHome, 'output-styles'), { recursive: true })
+    await writeFile(
+      join(projectRoot, '.claude', 'output-styles', 'launch-style.md'),
+      '---\ndescription: Launch directory style.\n---\nBe terse.',
+    )
+    await writeFile(
+      join(harnessHome, 'output-styles', 'user-style.md'),
+      '---\ndescription: User style.\n---\nBe thorough.',
+    )
+    return { projectRoot, harnessHome }
+  }
+
+  it('keeps the default project-first discovery (TUI/VWA unchanged)', async () => {
+    const { projectRoot, harnessHome } = await twoLegs()
+    const h = await harness({ projectRoot, harnessHome })
+    const result = await runOutputStyle(h)
+    expect(result.kind).toBe('success')
+    expect(result.text).toContain('launch-style')
+    expect(result.text).toContain('user-style')
+    await h.ctx.fiber.dispose()
+  })
+
+  it('hides a launch-directory style while user-level styles stay selectable', async () => {
+    const { projectRoot, harnessHome } = await twoLegs()
+    const h = await harness({ projectRoot, harnessHome, projectDiscovery: 'user-only' })
+    const listed = await runOutputStyle(h)
+    expect(listed.kind).toBe('success')
+    expect(listed.text).toContain('user-style')
+    expect(listed.text).not.toContain('launch-style')
+    // Selecting the launch-directory style is refused: it is not in the library.
+    const selected = await runOutputStyle(h, ' launch-style')
+    expect(selected.kind).toBe('error')
+    expect(selected.text).toContain('Unknown output style "launch-style"')
+    // The user-level style still selects and renders.
+    const userSelected = await runOutputStyle(h, ' user-style')
+    expect(userSelected.kind).toBe('success')
+    expect(await styleSectionTextOf(h)).toContain('Be thorough.')
+    await h.ctx.fiber.dispose()
+  })
+})
+
 describe('custom style loading over the composition', () => {
   it('loads custom styles from configured directories and renders the selected one', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cc-output-styles-lib-'))
