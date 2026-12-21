@@ -1094,8 +1094,10 @@ asserting their absence).
    session committed the selection), then the #502 ten assertion groups
    with inverted expectations (components loaded, hooks dispatched with
    the session workspace, one child per plugin-agent delegation,
-   provenance-filtered MCP, rules section rendered, `/plugin`
-   descriptors present) plus: the standard-mode session on the SAME
+   provenance-filtered MCP, rules section rendered, and — round-11
+   critic F1 — **no `/plugin` entry in the command list**, matching
+   the disabled row rather than the withdrawn surface) plus: the
+   standard-mode session on the SAME
    server mounts no CC plugin layer (the mode boundary).
 4. **TUI regression**: `smoke:profile-boot` green (the TUI boots the
    same shared body with the provider removal); the Task-tool
