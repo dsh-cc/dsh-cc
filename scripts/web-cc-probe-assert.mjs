@@ -1,27 +1,65 @@
 /**
- * web-cc-probe-assert.mjs — the design's § Verification 3/7 in-process probe
- * (docs/plans/2026-12-20-web-cc-plugin-layer.md), mounted as a web-composition
- * row by scripts/web-cc-layer-probe.mjs.
+ * web-cc-probe-assert.mjs — the CC-mode-preset design's § Verification 3/5/7
+ * in-process probe (docs/plans/2026-12-20-web-cc-mode-preset.md), mounted as a
+ * web-composition row by scripts/web-cc-layer-probe.mjs.
  *
- * It contributes NOTHING to production services: it interrogates the live,
- * fully-composed web tree from inside the settled root context and stages every
- * assertion's outcome as JSON to `config.resultFile` (rewritten after each
- * step, so a watchdog kill still leaves the latest stage for the driver).
+ * RETARGETED from the #502 glue-row probe: the CC plugin layer is no longer a
+ * bundle-level glue row mounted for every web session with five component
+ * classes force-disabled. It is now the SELECTABLE agent preset `cc`
+ * (web-additions.cordis.yml), so this probe:
+ *
+ *   1. asserts the `cc` preset is PRESENT and NOT BROKEN after the web tree
+ *      settles, that the web default stays `standard`, and that a session
+ *      COMMITS the selection — through the session Remote endpoint
+ *      (`sessionController.create` readback) and through `@Remote('select')`
+ *      (`agentPresets.select` + the session projection), never a bare registry
+ *      read;
+ *   2. asserts the fixture plugin's components are EXPECTED LOADED under the
+ *      committed preset — skills, commands, settings overlay, plugin agents
+ *      (Task catalog), hooks, MCP, rules — with NO forced-skip expectations;
+ *   3. asserts the glue row is NOT PENDING (the six-seam inject satisfied);
+ *   4. asserts the wrapper patches: no worktree tool in the CC session's
+ *      schema, `isolation: worktree` agents REFUSED with the named error, and
+ *      no manager-contributed `/plugin` command entry;
+ *   5. asserts the three-legged MCP boundary with distinct sentinel names
+ *      (standard admission sees no CC-scoped surfaces; plugin-inline servers
+ *      visible+executable only under `cc`; launch-dir `.mcp.json` visible and
+ *      executable under BOTH admissions; a workspace `.mcp.json` never mounts);
+ *   6. asserts two sessions with DIFFERENT explicit workspaces on one server:
+ *      hooks run in their own session workspace, and Task discovery + resume
+ *      pins resolve each session's own workspace.
  *
  * Import discipline: this file imports ONLY node builtins. Anything it needs
  * from the tree it reads through `ctx.get(...)`, so it can be mounted from any
  * path without creating a second module instance of a host package.
  *
+ * The apply returns immediately: the interrogation runs in a detached async
+ * task because `agentPresets.list()`/`compositionInventory()` re-audit rows
+ * through the Host Loader settlement — a read issued while this row's own
+ * activation is in flight would wait on itself. Every step's outcome is staged
+ * to `config.resultFile` (rewritten after each step, so a watchdog kill still
+ * leaves the latest stage for the driver).
+ *
  * Overlay config:
- *   resultFile   absolute path of the staged JSON output
- *   fixtureName  the fixture manifest name (its overlay namespace is plugin-<name>)
- *   fixtureSkill kebab-case skill name the fixture ships
- *   deadlineMs   per-wait upper bound
+ *   resultFile      absolute path of the staged JSON output
+ *   fixtureName     the main fixture manifest name (skills/commands/settings/
+ *                   hooks/agents/rules — NO mcpServers by design, leg 5a)
+ *   fixtureSkill    kebab-case skill name the main fixture ships
+ *   mcpFixtureName  the inline-MCP fixture manifest name (mcpServers only)
+ *   sentinel        { inlineTool, inlineToken, fileTool, fileToken, w1Tool }
+ *                   distinct sentinel tool names/tokens per MCP leg
+ *   workspaces      { launch, w1, w2, w3 } absolute workspace paths
+ *   pinsRoot        resume-pin store root ($DSH_HOME/sessions/resume-pins)
+ *   modeSkill       optional shipped mode skill name (presence-gated leg)
+ *   deadlineMs      per-wait upper bound
  */
 
-import { writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 
 const POLL_MS = 250
+/** Numeric FiberState from @deepseek-ai/cordis (PENDING, LOADING, ACTIVE, …). */
+const FIBER_ACTIVE = 2
+const FIBER_PENDING = 0
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -43,13 +81,64 @@ async function waitService(ctx, name, deadlineMs) {
   }
 }
 
-/** Every component kind the web v1 surface must skip, with the reason fragment. */
-const FORCED_SKIPS = ['mcpServers', 'hooks', 'agents', 'rules']
+/** Bounded poll until `probe()` returns a truthy value (returned), else undefined. */
+async function until(probe, deadlineMs) {
+  const deadline = Date.now() + deadlineMs
+  for (;;) {
+    const value = await probe()
+    if (value) return value
+    if (Date.now() >= deadline) return undefined
+    await sleep(POLL_MS)
+  }
+}
+
+/** Reject `promise` with a bounded timeout so a stuck Remote call fails the step, not the boot. */
+function withTimeout(promise, label, timeoutMs = 60_000) {
+  return Promise.race([
+    promise,
+    sleep(timeoutMs).then(() => {
+      throw new Error(`${label} did not settle within ${timeoutMs}ms`)
+    }),
+  ])
+}
+
+/** Flatten tool-result content blocks into one text string. */
+function textOf(result) {
+  if (result === undefined || result === null) return ''
+  const blocks = Array.isArray(result.content) ? result.content : []
+  return blocks.map(block => (block?.type === 'text' ? String(block.text ?? '') : '')).join('\n')
+}
+
+/** Canonicalize a path for comparison (macOS /private symlinks). */
+function canon(path) {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
 
 export async function apply(ctx, config) {
-  const deadlineMs = config.deadlineMs ?? 60_000
+  const task = run(ctx, config).catch((error) => {
+    try {
+      ctx.logger.error(`web-cc-layer probe failed: ${String(error instanceof Error ? error.message : error)}`)
+    } catch {
+      /* logger unavailable — the staged result still carries the failure */
+    }
+  })
+  // Never block this row's own activation: registry diagnostics re-audit rows
+  // through the Host Loader settlement, which this fiber is part of.
+  void task
+  return undefined
+}
+
+async function run(ctx, config) {
+  const deadlineMs = config.deadlineMs ?? 120_000
   const fixtureName = config.fixtureName
+  const mcpFixtureName = config.mcpFixtureName
   const overlayNs = `plugin-${fixtureName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+  const sentinel = config.sentinel
+  const workspaces = config.workspaces
   const result = { ok: false, steps: {}, failures: [], startedAt: new Date().toISOString(), env: {} }
   const stage = () => writeFileSync(config.resultFile, JSON.stringify(result, null, 2))
   const record = (step, verdict) => {
@@ -66,64 +155,255 @@ export async function apply(ctx, config) {
   }
   stage()
 
+  /** Execute one tool call in the given session's agent scope; never throws. */
+  const executeTool = async (tools, agent, name, args, timeoutMs = 30_000) => {
+    try {
+      const signal = AbortSignal.timeout(timeoutMs)
+      const batch = await tools.execute({
+        calls: [{ type: 'tool-call', id: `probe-${Date.now()}-${Math.random().toString(36).slice(2)}`, name, arguments: JSON.stringify(args) }],
+        signal,
+        agent,
+      })
+      const outcome = batch?.results?.[0]?.result
+      if (outcome === undefined) return { isError: true, errorMessage: 'ctx.tools.execute returned no result for the call' }
+      return {
+        isError: outcome.isError === true,
+        text: textOf(outcome),
+        errorMessage: outcome.error?.message,
+      }
+    } catch (error) {
+      return { isError: true, errorMessage: String(error instanceof Error ? error.message : error) }
+    }
+  }
+
   try {
-    // ---- 1. the plugin layer mounted the fixture -------------------------
+    // ---- 0. the services every leg needs ---------------------------------
+    const agentPresets = await waitService(ctx, 'agentPresets', deadlineMs)
+    const sessions = await waitService(ctx, 'sessionController', deadlineMs)
+    const agents = await waitService(ctx, 'agents', deadlineMs)
+    const tools = await waitService(ctx, 'tools', deadlineMs)
     const ccPlugins = await waitService(ctx, 'ccPlugins', deadlineMs)
-    const listed = ccPlugins.list()
-    const fixture = listed.find(entry => entry.name === fixtureName)
-    record('fixture_mounted', {
-      pass: fixture !== undefined,
-      listed: listed.map(entry => entry.name),
-      reason: fixture === undefined ? `ccPlugins.list() lacks "${fixtureName}"` : undefined,
+    const settings = await waitService(ctx, 'settings', deadlineMs)
+    const skillCatalog = await waitService(ctx, 'sessionSkillCatalog', deadlineMs)
+    const commandsRegistry = await waitService(ctx, 'commands', deadlineMs)
+    const mcpConnections = await waitService(ctx, 'mcpConnections', deadlineMs)
+
+    // ---- 1a. the cc preset is present, ordered, and NOT broken -----------
+    const roster = await agentPresets.list()
+    const ccRow = roster.find(row => row.id === 'cc')
+    const standardRow = roster.find(row => row.id === 'standard')
+    record('preset_row_present_not_broken', {
+      pass: ccRow !== undefined
+        && ccRow.broken === undefined
+        && ccRow.order === 5
+        && standardRow !== undefined
+        && standardRow.broken === undefined,
+      roster: roster.map(row => ({ id: row.id, order: row.order, broken: row.broken })),
+      reason: ccRow === undefined
+        ? `agentPresets.list() lacks "cc": ${JSON.stringify(roster.map(row => row.id))}`
+        : ccRow.broken !== undefined
+          ? `the cc preset is broken: ${ccRow.broken}`
+          : ccRow.order !== 5
+            ? `cc order is ${String(ccRow.order)} (expected 5)`
+            : standardRow === undefined
+              ? 'the roster lacks "standard"'
+              : standardRow.broken !== undefined
+                ? `the standard preset is broken: ${standardRow.broken}`
+                : undefined,
     })
 
-    // ---- 2. the four forced skips carry the explicit disabled reason -----
-    const skips = {}
-    if (fixture !== undefined) {
-      for (const kind of FORCED_SKIPS) {
-        const component = fixture.components.find(entry => entry.kind === kind)
-        const reasons = component?.reasons ?? []
-        const disabledReason = reasons.find(reason => /disabled/i.test(reason))
-        skips[kind] = {
-          present: component !== undefined,
-          skipped: component?.skipped ?? 0,
-          loaded: component?.loaded ?? 0,
-          reasons,
-          pass: component !== undefined && component.loaded === 0 && component.failed === 0 && disabledReason !== undefined,
-          reason: component === undefined
-            ? `no ${kind} component result`
-            : component.loaded > 0
-              ? `${kind} loaded ${String(component.loaded)} despite the forced skip`
-              : component.failed > 0
-                ? `${kind} failed instead of being skipped`
-                : disabledReason === undefined
-                  ? `${kind} skipped without a "disabled" reason: ${JSON.stringify(reasons)}`
-                  : undefined,
-        }
+    // ---- 1b. the web default stays `standard` ----------------------------
+    const defaults = await agentPresets.remoteExportList()
+    record('web_default_stays_standard', {
+      pass: defaults.presets.find(row => row.id === 'standard')?.isDefault === true
+        && defaults.presets.find(row => row.id === 'cc')?.isDefault !== true,
+      defaults: defaults.presets.filter(row => row.isDefault === true).map(row => row.id),
+      reason: defaults.presets.find(row => row.id === 'standard')?.isDefault === true
+        ? defaults.presets.find(row => row.id === 'cc')?.isDefault === true
+          ? 'the cc preset is marked default — the web default must stay standard'
+          : undefined
+        : `default preset is not standard: ${JSON.stringify(defaults.presets.map(row => [row.id, row.isDefault]))}`,
+    })
+
+    // ---- 3. the glue row is ACTIVE (every inject seam satisfied) ---------
+    // Entry ids are prefixed per nested include tree (cc-composition:cc-shared:…).
+    const inventory = await agentPresets.compositionInventory()
+    const ccComposition = inventory.find(row => row.id === 'cc')
+    const rows = ccComposition?.rows ?? []
+    const byRowId = wanted => rows.find(row => row.entryId === wanted || String(row.entryId).endsWith(`:${wanted}`))
+    const glueRow = byRowId('cc-shell-glue')
+    const unsettled = rows.filter(row => row.enabled === true
+      && row.fiberState !== FIBER_ACTIVE)
+    const worktreeRow = byRowId('tool-git-worktree')
+    const managerRow = byRowId('command-plugin')
+    record('glue_row_not_pending', {
+      pass: ccComposition !== undefined
+        && ccComposition.broken === undefined
+        && glueRow !== undefined
+        && glueRow.enabled === true
+        && glueRow.fiberState === FIBER_ACTIVE
+        && unsettled.length === 0,
+      glueRow: glueRow === undefined ? undefined : { enabled: glueRow.enabled, fiberState: glueRow.fiberState },
+      pendingOrFailedRows: unsettled.map(row => ({ id: row.entryId, state: row.fiberState })),
+      seams: ['skills', 'commands', 'settings', 'hooks', 'systemPrompt', 'subagents'],
+      reason: ccComposition === undefined
+        ? 'compositionInventory() lacks the cc preset'
+        : ccComposition.broken !== undefined
+          ? `cc composition broken: ${ccComposition.broken}`
+          : glueRow === undefined
+            ? `composition rows lack cc-shell-glue: ${JSON.stringify(rows.map(row => row.entryId))}`
+            : glueRow.enabled !== true || glueRow.fiberState !== FIBER_ACTIVE
+              ? `cc-shell-glue is ${glueRow.enabled !== true ? 'disabled' : glueRow.fiberState === FIBER_PENDING ? 'PENDING (an inject seam is unsatisfied)' : `state ${String(glueRow.fiberState)}`}`
+              : unsettled.length > 0
+                ? `unsettled rows: ${unsettled.map(row => `${String(row.entryId)}=${String(row.fiberState)}`).join(',')}`
+                : undefined,
+    })
+    // The wrapper-disabled rows ride here (they belong to the same settled tree).
+    record('wrapper_disabled_rows', {
+      pass: worktreeRow?.enabled === false && managerRow?.enabled === false,
+      worktreeRow: worktreeRow === undefined ? 'absent' : { enabled: worktreeRow.enabled, state: worktreeRow.fiberState },
+      managerRow: managerRow === undefined ? 'absent' : { enabled: managerRow.enabled, state: managerRow.fiberState },
+      reason: worktreeRow?.enabled === false
+        ? managerRow?.enabled === false
+          ? undefined
+          : `command-plugin enabled=${String(managerRow?.enabled)} (the web wrapper must disable it)`
+        : `tool-git-worktree enabled=${String(worktreeRow?.enabled)} (the web wrapper must disable it)`,
+    })
+
+    // ---- 1c. sessions COMMIT the selection -------------------------------
+    // A: the cc preset committed at creation, read back through the session
+    // Remote endpoint (round-9 codex P2: never a bare registry read).
+    const createdA = await withTimeout(sessions.create({ cwd: workspaces.w1, agentPreset: 'cc' }), 'session create (cc)')
+    const createdS = await withTimeout(sessions.create({ cwd: workspaces.w3, agentPreset: 'standard' }), 'session create (standard)')
+    const agentA = await until(() => {
+      try { return agents.get(createdA.sessionId) } catch { return undefined }
+    }, deadlineMs)
+    const agentS = await until(() => {
+      try { return agents.get(createdS.sessionId) } catch { return undefined }
+    }, deadlineMs)
+    const committedA = agentA === undefined ? undefined : agentPresets.presetForSession(agentA.session)
+    record('session_commit_create_remote', {
+      pass: createdA.agentPreset === 'cc'
+        && createdS.agentPreset === 'standard'
+        && agentA !== undefined
+        && agentS !== undefined
+        && committedA === 'cc',
+      createReadback: { cc: createdA.agentPreset, standard: createdS.agentPreset },
+      projectionReadback: committedA,
+      reason: createdA.agentPreset !== 'cc'
+        ? `session Remote endpoint read back agentPreset=${String(createdA.agentPreset)} for the cc request`
+        : createdS.agentPreset !== 'standard'
+          ? `standard request read back ${String(createdS.agentPreset)}`
+          : agentA === undefined || agentS === undefined
+            ? 'a created session never published its agent'
+            : committedA !== 'cc'
+              ? `the cc session's log projection records ${String(committedA)}, not "cc"`
+              : undefined,
+    })
+
+    // B: created WITHOUT a preset (reads back the standard default), then
+    // switched to cc through the Remote `select` while blank.
+    const createdB = await withTimeout(sessions.create({ cwd: workspaces.w2 }), 'session create (default)')
+    const agentB = await until(() => {
+      try { return agents.get(createdB.sessionId) } catch { return undefined }
+    }, deadlineMs)
+    let selectCommit = null
+    if (agentB !== undefined) {
+      try {
+        const selected = await withTimeout(agentPresets.select(agentB, 'cc'), 'agentPresets.select')
+        const after = agentPresets.presetForSession(agentB.session)
+        const composed = await agentPresets.remoteComposedPreset(agentB)
+        selectCommit = { selected, projection: after, composed }
+      } catch (error) {
+        selectCommit = { error: String(error instanceof Error ? error.message : error) }
       }
     }
-    record('forced_skips', {
-      pass: FORCED_SKIPS.every(kind => skips[kind]?.pass === true),
-      components: skips,
-      reason: FORCED_SKIPS.filter(kind => skips[kind]?.pass !== true).join(','),
+    record('session_commit_select_remote', {
+      pass: createdB.agentPreset === 'standard'
+        && agentB !== undefined
+        && selectCommit !== null
+        && selectCommit.selected === 'cc'
+        && selectCommit.projection === 'cc'
+        && selectCommit.composed === 'cc',
+      defaultReadback: createdB.agentPreset,
+      select: selectCommit,
+      reason: createdB.agentPreset !== 'standard'
+        ? `a preset-less create read back ${String(createdB.agentPreset)} (expected the standard default)`
+        : agentB === undefined
+          ? 'the blank session never published its agent'
+          : selectCommit === null
+            ? undefined
+            : selectCommit.error !== undefined
+              ? `agentPresets.select(cc) threw: ${selectCommit.error}`
+              : selectCommit.selected !== 'cc' || selectCommit.projection !== 'cc' || selectCommit.composed !== 'cc'
+                ? `the committed selection did not read back as cc: ${JSON.stringify(selectCommit)}`
+                : undefined,
     })
 
-    // ---- 3. the overlay namespace: readable, pared, never a durable user --
-    const settings = await waitService(ctx, 'settings', deadlineMs)
+    const sessionIds = {
+      cc: createdA.sessionId,
+      standard: createdS.sessionId,
+      switched: createdB.sessionId,
+    }
+
+    // ---- 2. fixture components are EXPECTED LOADED -----------------------
+    const listed = ccPlugins.list()
+    const fixture = listed.find(entry => entry.name === fixtureName)
+    const mcpFixture = listed.find(entry => entry.name === mcpFixtureName)
+    const tallyOf = (summary, kind) => summary?.components.find(entry => entry.kind === kind)
+    const mainKinds = ['skills', 'commands', 'settings', 'hooks', 'agents', 'rules']
+    const tallies = {}
+    let componentsPass = fixture !== undefined && mcpFixture !== undefined
+    for (const kind of mainKinds) {
+      const component = tallyOf(fixture, kind)
+      const pass = component !== undefined
+        && component.loaded > 0
+        && component.failed === 0
+        && (kind === 'commands' ? component.skipped === 1 : component.skipped === 0)
+      tallies[kind] = {
+        present: component !== undefined,
+        loaded: component?.loaded ?? 0,
+        skipped: component?.skipped ?? 0,
+        failed: component?.failed ?? 0,
+        reasons: component?.reasons ?? [],
+        pass,
+      }
+      if (!pass) componentsPass = false
+    }
+    const mcpComponent = tallyOf(mcpFixture, 'mcpServers')
+    const mcpTallyPass = mcpComponent !== undefined && mcpComponent.loaded > 0 && mcpComponent.failed === 0 && mcpComponent.skipped === 0
+    record('components_expected_loaded', {
+      pass: componentsPass && mcpTallyPass,
+      listed: listed.map(entry => entry.name),
+      fixture: tallies,
+      inlineMcp: {
+        present: mcpComponent !== undefined,
+        loaded: mcpComponent?.loaded ?? 0,
+        skipped: mcpComponent?.skipped ?? 0,
+        failed: mcpComponent?.failed ?? 0,
+        reasons: mcpComponent?.reasons ?? [],
+      },
+      reason: fixture === undefined
+        ? `ccPlugins.list() lacks "${fixtureName}"`
+        : mcpFixture === undefined
+          ? `ccPlugins.list() lacks "${mcpFixtureName}"`
+          : [
+            ...Object.entries(tallies).filter(([, entry]) => entry.pass !== true).map(([kind]) => kind),
+            ...(mcpTallyPass ? [] : ['mcpServers(inline fixture)']),
+          ].map(kind => `${kind} not clean-loaded`).join('; ') || undefined,
+    })
+
+    // ---- 2a. settings overlay: readable, pared, never a durable user -----
     const descriptors = settings.describe()
     const overlayDescriptor = descriptors.find(entry => entry.ns === overlayNs)
     const resolved = settings.get(overlayNs)
-    record('settings_overlay', {
+    record('settings_overlay_loaded', {
       pass: overlayDescriptor !== undefined
         && typeof resolved === 'object' && resolved !== null && resolved.agent !== undefined
         && overlayDescriptor.user === undefined,
       namespace: overlayNs,
-      descriptorPresent: overlayDescriptor !== undefined,
-      descriptorKeys: overlayDescriptor === undefined ? undefined : Object.keys(overlayDescriptor),
       hasUserField: overlayDescriptor === undefined ? undefined : overlayDescriptor.user !== undefined,
       resolved,
-      allNamespaces: descriptors.map(entry => String(entry.ns)),
-      settingsComponent: fixture?.components.find(entry => entry.kind === 'settings'),
       reason: overlayDescriptor === undefined
         ? `describe() lacks ${overlayNs}`
         : resolved?.agent === undefined
@@ -133,106 +413,70 @@ export async function apply(ctx, config) {
             : undefined,
     })
 
-    // ---- 4. actor-contract stays unregistered (subagents off) ------------
+    // ---- 2b. trusted actor-contract threading stays off the surface ------
     const actorContract = descriptors.find(entry => entry.ns === 'actor-contract')
-    record('actor_contract_absent', {
+    record('actor_contract_trusted_absent', {
       pass: actorContract === undefined,
-      namespaces: descriptors.map(entry => String(entry.ns)),
-      reason: actorContract === undefined ? undefined : 'actor-contract is registered on the web lane',
+      reason: actorContract === undefined
+        ? undefined
+        : 'actor-contract is a web-visible namespace (with actorContract: trusted the gate must NOT install a section)',
     })
 
-    // ---- 5. the plugin manager service is not mounted --------------------
+    // ---- 2c. the plugin manager service is not mounted (web re-scope) ----
     record('plugin_manager_absent', {
       pass: getService(ctx, 'ccPluginManager') === undefined,
       reason: getService(ctx, 'ccPluginManager') === undefined ? undefined : 'ccPluginManager is mounted',
     })
 
-    // ---- 6. the fixture skill is in the session catalog with provenance --
-    const skills = await waitService(ctx, 'skills', deadlineMs)
-    const catalog = await skills.list({ cwd: process.cwd() })
-    const skillNames = catalog.map(summary => summary.name)
-    const fixtureSkill = config.fixtureSkill
-    const summary = catalog.find(entry => entry.name === fixtureSkill)
-    let skill = undefined
-    let skillError
+    // ---- 2d. the fixture skill is in the CC session catalog --------------
+    // Provider attribution needs the viewing scope: a bare root-registry read
+    // sees only the global layer, whereas plugin skills register on the preset
+    // scope the committed agent descended from.
+    const scopedSkills = agentPresets.serviceFor(agentA, 'skills') ?? getService(ctx, 'skills')
+    const ccSkillList = await skillCatalog.list({ sessionId: sessionIds.cc }, AbortSignal.timeout(deadlineMs))
+    const skillHit = ccSkillList.skills.find(entry => entry.name === config.fixtureSkill)
+    let skillProvider
+    let skillGetError
     try {
-      skill = await skills.get(fixtureSkill, { cwd: process.cwd() })
+      const definition = await scopedSkills?.get?.(config.fixtureSkill, { cwd: workspaces.w1, scope: agentA })
+      skillProvider = definition?.provider
     } catch (error) {
-      skillError = String(error instanceof Error ? error.message : error)
+      skillGetError = String(error instanceof Error ? error.message : error)
     }
-    const provider = skill?.provider ?? summary?.provider
-    record('skill_catalog', {
-      pass: summary !== undefined && typeof provider === 'string' && provider.includes('cc-plugin-loader'),
-      fixtureSkill,
-      catalogHasSkill: summary !== undefined,
-      provider,
-      path: skill?.path ?? summary?.path,
-      skillError,
-      reason: summary === undefined
-        ? `skill catalog lacks "${fixtureSkill}"`
-        : provider === undefined || !String(provider).includes('cc-plugin-loader')
-          ? `skill provider is ${String(provider)} (expected cc-plugin-loader)`
+    record('cc_skill_catalog', {
+      pass: skillHit !== undefined
+        && typeof skillProvider === 'string' && skillProvider.includes('cc-plugin-loader'),
+      skill: config.fixtureSkill,
+      catalogHit: skillHit !== undefined,
+      provider: skillProvider,
+      skillGetError,
+      reason: skillHit === undefined
+        ? `the cc session's skill catalog lacks "${config.fixtureSkill}": ${JSON.stringify(ccSkillList.skills.map(entry => entry.name))}`
+        : String(skillProvider).includes('cc-plugin-loader') !== true
+          ? `skill provider is ${String(skillProvider)} (expected cc-plugin-loader)`
           : undefined,
     })
 
-    // ---- 6b. the shipped /dsh-cc-mode skill resolves through the loader ---
-    const modeSkill = config.modeSkill
-    if (modeSkill !== undefined) {
-      const modeSummary = catalog.find(entry => entry.name === modeSkill)
-      let modeDefinition = undefined
-      let modeError
-      try {
-        modeDefinition = await skills.get(modeSkill, { cwd: process.cwd() })
-      } catch (error) {
-        modeError = String(error instanceof Error ? error.message : error)
-      }
-      const modeProvider = modeDefinition?.provider ?? modeSummary?.provider
-      const modePath = modeDefinition?.path ?? modeSummary?.path
-      record('mode_skill', {
-        pass: modeSummary !== undefined
-          && String(modeProvider).includes('cc-plugin-loader')
-          && typeof modePath === 'string' && modePath.includes('dsh-cc-mode'),
-        skill: modeSkill,
-        catalogHasSkill: modeSummary !== undefined,
-        provider: modeProvider,
-        path: modePath,
-        modeError,
-        reason: modeSummary === undefined
-          ? `${String(modeSkill)} missing from the session skill catalog`
-          : String(modeProvider).includes('cc-plugin-loader') !== true
-            ? `mode skill provider is ${String(modeProvider)}`
-            : typeof modePath !== 'string' || !modePath.includes('dsh-cc-mode')
-              ? `mode skill path is ${String(modePath)} (expected inside the dsh-cc-mode installation)`
-              : undefined,
-      })
-    }
-
-    // ---- 6c. the launch-dir project-scope enabledPlugins is inert --------
-    record('project_scope_inert', {
-      pass: !ccPlugins.list().some(entry => entry.name === 'project-only'),
-      listed: ccPlugins.list().map(entry => entry.name),
-      reason: ccPlugins.list().some(entry => entry.name === 'project-only')
-        ? 'a project-scope enabledPlugins entry reached the user-scope web lane'
-        : undefined,
-    })
-
-    // ---- 7. commands: registered, reserved ones skipped with a reason ----
-    const commands = ccPlugins.listPluginCommands()
-    const commandNames = commands.map(entry => entry.name)
-    const reservedSkip = fixture === undefined
-      ? undefined
-      : (fixture.components.find(entry => entry.kind === 'commands')?.reasons ?? [])
-        .find(reason => /reserved/i.test(reason))
-    record('commands', {
+    // ---- 2e. plugin commands surface in the CC session; reserved stays ---
+    const pluginCommands = ccPlugins.listPluginCommands()
+    const commandNames = pluginCommands.map(entry => entry.name)
+    const ccCommandList = commandsRegistry.list(agentA).map(entry => entry.name)
+    const reservedSkip = (tallyOf(fixture, 'commands')?.reasons ?? []).find(reason => /reserved/i.test(reason))
+    const hostModel = ccCommandList.includes('model')
+    record('cc_commands_surface', {
       pass: commandNames.some(name => name.endsWith(':hello'))
         && commandNames.some(name => name.endsWith(':args'))
         && !commandNames.some(name => name.endsWith(':model'))
+        && ccCommandList.includes('hello')
+        && ccCommandList.includes('args')
         && reservedSkip !== undefined,
-      commandNames,
+      pluginInventory: commandNames,
+      sessionCommands: ccCommandList,
+      hostModelCommand: hostModel,
       reservedSkip,
-      reason: !commandNames.some(name => name.endsWith(':hello'))
-        ? 'the bare command did not register'
-        : !commandNames.some(name => name.endsWith(':args'))
+      reason: !commandNames.some(name => name.endsWith(':hello')) || !ccCommandList.includes('hello')
+        ? 'the bare fixture command did not reach the CC session registry'
+        : !commandNames.some(name => name.endsWith(':args')) || !ccCommandList.includes('args')
           ? 'the no-hint $ARGUMENTS command did not register'
           : commandNames.some(name => name.endsWith(':model'))
             ? 'the reserved "model" command registered despite reservedCommandNames'
@@ -241,19 +485,383 @@ export async function apply(ctx, config) {
               : undefined,
     })
 
-    // ---- 8. no MCP connection was opened for the fixture -----------------
-    const connections = getService(ctx, 'mcpConnections')
-    const entries = connections !== undefined && typeof connections.entries === 'function'
-      ? Array.from(connections.entries()).map(entry => String(entry?.[0] ?? entry?.name ?? entry))
-      : []
-    record('mcp_connections', {
-      pass: !entries.some(name => name.includes('fixture-mcp')),
-      connectionService: connections !== undefined,
-      entries,
-      reason: entries.some(name => name.includes('fixture-mcp'))
-        ? `a fixture MCP connection was opened: ${JSON.stringify(entries)}`
+    // ---- 2f. plugin agents reach the Task catalog ------------------------
+    const pluginAgents = await waitService(ctx, 'ccPluginAgents', deadlineMs)
+    const agentIds = [...pluginAgents.knownIds()]
+    record('plugin_agents_task_catalog', {
+      pass: agentIds.includes(`${fixtureName}:helper`) && agentIds.includes(`${fixtureName}:worktree-helper`),
+      knownIds: agentIds,
+      reason: agentIds.includes(`${fixtureName}:helper`)
+        ? agentIds.includes(`${fixtureName}:worktree-helper`)
+          ? undefined
+          : `ccPluginAgents lacks ${fixtureName}:worktree-helper`
+        : `ccPluginAgents lacks ${fixtureName}:helper`,
+    })
+
+    // ---- 2g. plugin rules render into the CC session prompt --------------
+    const systemPrompt = await waitService(ctx, 'systemPrompt', deadlineMs)
+    const assembleFor = async agent => {
+      try {
+        const assembly = await systemPrompt.assemble({ scope: agent })
+        return { sections: (assembly.sections ?? []).map(section => ({ name: section.name, text: String(section.text ?? '') })) }
+      } catch (error) {
+        return { error: String(error instanceof Error ? error.message : error) }
+      }
+    }
+    const assemblyA = await assembleFor(agentA)
+    const rulesSection = assemblyA.sections?.find(section => section.name === 'cc:plugin-rules')
+    const assemblyS = await assembleFor(agentS)
+    const standardRules = assemblyS.sections?.find(section => section.name === 'cc:plugin-rules')
+    record('rules_section_rendered', {
+      pass: rulesSection !== undefined
+        && rulesSection.text.includes(sentinel.rulesMarker)
+        && (standardRules === undefined || !standardRules.text.includes(sentinel.rulesMarker)),
+      ccSection: rulesSection === undefined ? undefined : { name: rulesSection.name, chars: rulesSection.text.length, hasMarker: rulesSection.text.includes(sentinel.rulesMarker) },
+      standardSectionHasMarker: standardRules?.text.includes(sentinel.rulesMarker) ?? false,
+      assembleError: assemblyA.error ?? assemblyS.error,
+      reason: assemblyA.error !== undefined || assemblyS.error !== undefined
+        ? `systemPrompt.assemble failed: ${String(assemblyA.error ?? assemblyS.error)}`
+        : rulesSection === undefined
+          ? `the cc session prompt has no cc:plugin-rules section: ${JSON.stringify(assemblyA.sections?.map(section => section.name))}`
+          : !rulesSection.text.includes(sentinel.rulesMarker)
+            ? 'the rules section carries no fixture rule marker'
+            : standardRules !== undefined && standardRules.text.includes(sentinel.rulesMarker)
+              ? 'the fixture rules section leaked into the standard admission'
+              : undefined,
+    })
+
+    // ---- 2h. foreign rules stay OFF on web (the one surviving knob) ------
+    const foreignSection = assemblyA.sections?.find(section => section.name === 'cc:foreign-rules')
+    const foreignLeak = [foreignSection, ...assemblyA.sections ?? []].some(section => section?.text.includes(sentinel.foreignMarker))
+    record('foreign_rules_absent', {
+      pass: foreignSection === undefined && !foreignLeak,
+      sectionPresent: foreignSection !== undefined,
+      markerLeaked: foreignLeak,
+      reason: foreignSection !== undefined
+        ? 'the cc:foreign-rules section is mounted (foreignRules: false must leave it out)'
+        : foreignLeak
+          ? `the launch-dir foreign marker leaked into the cc session prompt: ${sentinel.foreignMarker}`
+          : undefined,
+    })
+
+    // ---- 4a. no worktree tool in the CC session's tool schema ------------
+    const schemasAwaited = await until(() => {
+      const names = tools.schemas(agentA).map(schema => schema.name)
+      return names.length > 0 ? names : undefined
+    }, deadlineMs)
+    const worktreeNames = (schemasAwaited ?? []).filter(name => /worktree/i.test(name))
+    record('worktree_tool_absent', {
+      pass: schemasAwaited !== undefined && worktreeNames.length === 0,
+      worktreeNames,
+      schemaCount: schemasAwaited?.length,
+      reason: schemasAwaited === undefined
+        ? 'the CC session never produced a tool schema'
+        : worktreeNames.length > 0
+          ? `worktree tools visible in the CC session: ${worktreeNames.join(',')}`
+          : undefined,
+    })
+
+    // ---- 4c. no manager-contributed /plugin entry in the command list ----
+    record('plugin_command_entry_absent', {
+      pass: !ccCommandList.includes('plugin'),
+      sessionCommands: ccCommandList,
+      reason: ccCommandList.includes('plugin')
+        ? 'the command list carries a "plugin" entry (command-plugin must be disabled on web)'
         : undefined,
     })
+
+    // ---- 4b. isolation: worktree fixture agent is REFUSED ----------------
+    const refusal = await executeTool(tools, agentA, 'subagent_fork', {
+      subagent_type: `${fixtureName}:worktree-helper`,
+      description: 'probe worktree refusal',
+      prompt: 'probe',
+    })
+    const refusalText = `${refusal.text ?? ''}\n${refusal.errorMessage ?? ''}`
+    const namedRefusal = refusalText.includes('agents cannot use `isolation: worktree` on this host')
+      && refusalText.includes('worktreeIsolation: refuse')
+    record('worktree_agent_refused_named', {
+      pass: refusal.isError === true && namedRefusal,
+      isError: refusal.isError,
+      text: refusalText.slice(0, 400),
+      reason: refusal.isError !== true
+        ? `dispatching ${fixtureName}:worktree-helper was NOT refused: ${refusalText.slice(0, 200)}`
+        : namedRefusal
+          ? undefined
+          : `the refusal text is not the named worktreeIsolation: refuse error: ${refusalText.slice(0, 300)}`,
+    })
+
+    // ---- 5a. the standard admission sees no CC-plugin scoped surfaces ----
+    const standardSkillList = await skillCatalog.list({ sessionId: sessionIds.standard }, AbortSignal.timeout(deadlineMs))
+    const standardCommands = commandsRegistry.list(agentS).map(entry => entry.name)
+    const standardSchemas = tools.schemas(agentS).map(schema => schema.name)
+    const inlinePublic = `mcp__probe-ink__${sentinel.inlineTool}`
+    const filePublic = `mcp__probe-file__${sentinel.fileTool}`
+    const w1Public = `mcp__probe-w1__${sentinel.w1Tool}`
+    const standardLeak = {
+      skills: standardSkillList.skills.filter(entry => entry.name === config.fixtureSkill).map(entry => entry.name),
+      commands: standardCommands.filter(name => ['hello', 'args', 'plugin'].includes(name)),
+      inlineTools: standardSchemas.filter(name => name === inlinePublic || name.startsWith('mcp__probe-ink__')),
+    }
+    record('mcp_boundary_standard_admission', {
+      pass: standardLeak.skills.length === 0 && standardLeak.commands.length === 0 && standardLeak.inlineTools.length === 0,
+      standardSkillNames: standardSkillList.skills.map(entry => entry.name),
+      leak: standardLeak,
+      reason: [
+        standardLeak.skills.length > 0 ? `fixture skill visible: ${standardLeak.skills.join(',')}` : undefined,
+        standardLeak.commands.length > 0 ? `fixture commands visible: ${standardLeak.commands.join(',')}` : undefined,
+        standardLeak.inlineTools.length > 0 ? `inline MCP tools visible: ${standardLeak.inlineTools.join(',')}` : undefined,
+      ].filter(Boolean).join('; ') || undefined,
+    })
+
+    // ---- 5b. plugin-inline mcpServers: CC-visible+executable, standard-404
+    const readConnection = name => mcpConnections.entries().find(candidate => candidate.name === name)
+    const inlineReady = await until(() => readConnection('probe-ink')?.state === 'ready', deadlineMs)
+    const inlineReadyEntry = readConnection('probe-ink')
+    const ccSchemas = await until(() => {
+      const names = tools.schemas(agentA).map(schema => schema.name)
+      return names.includes(inlinePublic) ? names : undefined
+    }, deadlineMs)
+    const inlineExec = await executeTool(tools, agentA, inlinePublic, {})
+    const inlineStandard = await executeTool(tools, agentS, inlinePublic, {})
+    const inlineExecutedText = `${inlineExec.text ?? ''}`
+    const inlineStandardText = `${inlineStandard.text ?? ''}\n${inlineStandard.errorMessage ?? ''}`
+    record('mcp_inline_dual_admission', {
+      pass: inlineReady === true
+        && ccSchemas !== undefined
+        && inlineExec.isError !== true
+        && inlineExecutedText.includes(sentinel.inlineToken)
+        && inlineStandard.isError === true
+        && inlineStandardText.includes(`unknown tool "${inlinePublic}"`),
+      connection: inlineReadyEntry,
+      ccSchemaHasTool: ccSchemas !== undefined,
+      ccExecution: { isError: inlineExec.isError, text: inlineExecutedText.slice(0, 200) },
+      standardExecution: { isError: inlineStandard.isError, text: inlineStandardText.slice(0, 200) },
+      reason: inlineReady !== true
+        ? `probe-ink connection is not ready: ${JSON.stringify(inlineReadyEntry)}`
+        : ccSchemas === undefined
+          ? `${inlinePublic} never appeared in the CC session schema`
+          : inlineExec.isError === true || !inlineExecutedText.includes(sentinel.inlineToken)
+            ? `the CC session could not execute the inline tool: ${JSON.stringify(inlineExec).slice(0, 300)}`
+            : inlineStandard.isError !== true || !inlineStandardText.includes(`unknown tool "${inlinePublic}"`)
+              ? `the standard session did not report ${inlinePublic} as an unknown tool: ${inlineStandardText.slice(0, 200)}`
+              : undefined,
+    })
+
+    // ---- 5c. the launch-dir .mcp.json server runs under BOTH admissions --
+    const fileReady = await until(() => readConnection('probe-file')?.state === 'ready', deadlineMs)
+    const fileReadyEntry = readConnection('probe-file')
+    const fileExecA = await executeTool(tools, agentA, filePublic, {})
+    const fileExecS = await executeTool(tools, agentS, filePublic, {})
+    record('mcp_file_both_admissions', {
+      pass: fileReady === true
+        && fileExecA.isError !== true
+        && `${fileExecA.text ?? ''}`.includes(sentinel.fileToken)
+        && fileExecS.isError !== true
+        && `${fileExecS.text ?? ''}`.includes(sentinel.fileToken),
+      connection: fileReadyEntry,
+      ccExecution: { isError: fileExecA.isError, text: `${fileExecA.text ?? ''}`.slice(0, 200) },
+      standardExecution: { isError: fileExecS.isError, text: `${fileExecS.text ?? ''}`.slice(0, 200) },
+      reason: fileReady !== true
+        ? `probe-file connection is not ready: ${JSON.stringify(fileReadyEntry)}`
+        : fileExecA.isError === true || !`${fileExecA.text ?? ''}`.includes(sentinel.fileToken)
+          ? `the CC session could not execute the file tool: ${JSON.stringify(fileExecA).slice(0, 300)}`
+          : fileExecS.isError === true || !`${fileExecS.text ?? ''}`.includes(sentinel.fileToken)
+            ? `the standard session could not execute the file tool (root-mounted residue must stay server-wide): ${JSON.stringify(fileExecS).slice(0, 300)}`
+            : undefined,
+    })
+
+    // ---- 5d. a session-workspace .mcp.json never mounts ------------------
+    const w1Entry = mcpConnections.entries().find(candidate => candidate.name === 'probe-w1')
+    const w1Visible = {
+      cc: tools.schemas(agentA).some(schema => schema.name.startsWith('mcp__probe-w1__')),
+      standard: tools.schemas(agentS).some(schema => schema.name.startsWith('mcp__probe-w1__')),
+      switched: tools.schemas(agentB).some(schema => schema.name.startsWith('mcp__probe-w1__')),
+    }
+    record('mcp_workspace_file_ignored', {
+      pass: w1Entry === undefined && !w1Visible.cc && !w1Visible.standard && !w1Visible.switched,
+      connection: w1Entry,
+      visible: w1Visible,
+      reason: w1Entry !== undefined
+        ? `a session-workspace .mcp.json server connected: ${JSON.stringify(w1Entry)} (launch-dir only)`
+        : Object.entries(w1Visible).filter(([, seen]) => seen).map(([scope]) => `${w1Public} visible in the ${scope} admission`).join('; ') || undefined,
+    })
+
+    // ---- 6a. hooks run in each session's OWN workspace --------------------
+    const bashName = (ccSchemas ?? []).includes('bash') ? 'bash' : (ccSchemas ?? []).includes('Bash') ? 'Bash' : undefined
+    const hookRuns = []
+    if (bashName !== undefined) {
+      const runA = await executeTool(tools, agentA, bashName, { command: `echo ${sentinel.hookMarkA}` })
+      const runB = await executeTool(tools, agentB, bashName, { command: `echo ${sentinel.hookMarkB}` })
+      hookRuns.push({ session: 'cc(A)', run: { isError: runA.isError, text: `${runA.text ?? runA.errorMessage ?? ''}`.slice(0, 160) } })
+      hookRuns.push({ session: 'switched(B)', run: { isError: runB.isError, text: `${runB.text ?? runB.errorMessage ?? ''}`.slice(0, 160) } })
+    }
+    const hookFileA = await until(() => {
+      const file = `${workspaces.w1}/probe-pre-hook.json`
+      return existsSync(file) ? readFileSync(file, 'utf8') : undefined
+    }, Math.min(deadlineMs, 20_000))
+    const hookFileB = await until(() => {
+      const file = `${workspaces.w2}/probe-pre-hook.json`
+      return existsSync(file) ? readFileSync(file, 'utf8') : undefined
+    }, Math.min(deadlineMs, 20_000))
+    const hookAOk = hookFileA !== undefined
+      && hookFileA.includes(sentinel.hookMarkA)
+      && !hookFileA.includes(sentinel.hookMarkB)
+      && hookFileA.includes(canon(workspaces.w1))
+    const hookBOk = hookFileB !== undefined
+      && hookFileB.includes(sentinel.hookMarkB)
+      && !hookFileB.includes(sentinel.hookMarkA)
+      && hookFileB.includes(canon(workspaces.w2))
+    record('hooks_session_workdir', {
+      pass: bashName !== undefined && hookAOk && hookBOk,
+      bash: bashName,
+      runs: hookRuns,
+      w1Hook: hookFileA === undefined ? 'not written' : { hasOwnMark: hookFileA.includes(sentinel.hookMarkA), hasOtherMark: hookFileA.includes(sentinel.hookMarkB), cwdIsW1: hookFileA.includes(canon(workspaces.w1)) },
+      w2Hook: hookFileB === undefined ? 'not written' : { hasOwnMark: hookFileB.includes(sentinel.hookMarkB), hasOtherMark: hookFileB.includes(sentinel.hookMarkA), cwdIsW2: hookFileB.includes(canon(workspaces.w2)) },
+      reason: bashName === undefined
+        ? 'no bash tool in the CC session schema (hook trigger unavailable)'
+        : !hookAOk
+          ? hookFileA === undefined
+            ? 'the PreToolUse hook never wrote into session A\'s workspace'
+            : 'the W1 hook payload does not prove session A\'s own workspace'
+          : !hookBOk
+            ? hookFileB === undefined
+              ? 'the PreToolUse hook never wrote into session B\'s workspace'
+              : 'the W2 hook payload does not prove session B\'s own workspace'
+            : undefined,
+    })
+
+    // ---- 6b. Task discovery resolves each session's own workspace --------
+    const discoveryProbe = async (agent, missingType) => {
+      const outcome = await executeTool(tools, agent, 'subagent_fork', {
+        subagent_type: missingType,
+        description: 'probe discovery workspace',
+        prompt: 'probe',
+      })
+      const text = `${outcome.text ?? ''}\n${outcome.errorMessage ?? ''}`
+      const marker = 'available in this workspace: '
+      const at = text.indexOf(marker)
+      // Only the first line of the availability fragment is the workspace
+      // roster; the error message duplicates the full text after a newline.
+      return {
+        isError: outcome.isError,
+        unknownNamed: text.includes(`unknown subagent_type "${missingType}"`),
+        available: at >= 0 ? text.slice(at + marker.length).split('\n', 1)[0] : undefined,
+        text: text.slice(0, 400),
+      }
+    }
+    const probeOnA = await discoveryProbe(agentA, 'w2beta')
+    const probeOnB = await discoveryProbe(agentB, 'w1alpha')
+    const discoveryAOk = probeOnA.isError === true
+      && probeOnA.unknownNamed === true
+      && typeof probeOnA.available === 'string'
+      && probeOnA.available.includes('w1alpha')
+      && !probeOnA.available.includes('w2beta')
+    const discoveryBOk = probeOnB.isError === true
+      && probeOnB.unknownNamed === true
+      && typeof probeOnB.available === 'string'
+      && probeOnB.available.includes('w2beta')
+      && !probeOnB.available.includes('w1alpha')
+    record('task_discovery_workspace', {
+      pass: discoveryAOk && discoveryBOk,
+      sessionA: { unknownNamed: probeOnA.unknownNamed, available: probeOnA.available },
+      sessionB: { unknownNamed: probeOnB.unknownNamed, available: probeOnB.available },
+      reason: !discoveryAOk
+        ? `session A did not resolve its own workspace (expected available=w1alpha, no w2beta): ${probeOnA.text.slice(0, 300)}`
+        : !discoveryBOk
+          ? `session B did not resolve its own workspace (expected available=w2beta, no w1alpha): ${probeOnB.text.slice(0, 300)}`
+          : undefined,
+    })
+
+    // ---- 6c. resume pins resolve each session's own workspace ------------
+    const readPins = () => {
+      try {
+        return readdirSync(config.pinsRoot)
+          .filter(name => name.endsWith('.json'))
+          .map(name => {
+            try { return JSON.parse(readFileSync(`${config.pinsRoot}/${name}`, 'utf8')) } catch { return undefined }
+          })
+          .filter(pin => pin !== undefined)
+      } catch {
+        return []
+      }
+    }
+    const pinDispatch = async agent => {
+      try {
+        return await executeTool(tools, agent, 'subagent_fork', {
+          subagent_type: `${fixtureName}:helper`,
+          description: 'probe pin capture',
+          prompt: 'probe',
+          run_in_background: true,
+        }, 45_000)
+      } catch (error) {
+        return { isError: true, errorMessage: String(error instanceof Error ? error.message : error) }
+      }
+    }
+    const dispatchA = await pinDispatch(agentA)
+    const dispatchB = await pinDispatch(agentB)
+    await sleep(500)
+    const pins = await until(() => {
+      const found = readPins()
+      const w1Hit = found.some(pin => canon(String(pin.workspace?.cwd ?? '')) === canon(workspaces.w1))
+      const w2Hit = found.some(pin => canon(String(pin.workspace?.cwd ?? '')) === canon(workspaces.w2))
+      return w1Hit && w2Hit ? found : undefined
+    }, Math.min(deadlineMs, 30_000))
+    const pinsNow = pins ?? readPins()
+    const launchPin = pinsNow.some(pin => canon(String(pin.workspace?.cwd ?? '')) === canon(workspaces.launch))
+    record('resume_pins_workspace', {
+      pass: pins !== undefined && !launchPin,
+      dispatch: {
+        sessionA: { isError: dispatchA.isError, text: `${dispatchA.text ?? dispatchA.errorMessage ?? ''}`.slice(0, 200) },
+        sessionB: { isError: dispatchB.isError, text: `${dispatchB.text ?? dispatchB.errorMessage ?? ''}`.slice(0, 200) },
+      },
+      pins: pinsNow.map(pin => ({ childId: pin.childId, cwd: pin.workspace?.cwd })),
+      reason: pins === undefined
+        ? `no pin pair settled with workspace.cwd W1 and W2 (pins seen: ${JSON.stringify(pinsNow.map(pin => pin.workspace?.cwd))})`
+        : launchPin
+          ? 'a resume pin recorded the launch directory (the live workspace resolution must feed the capture)'
+          : undefined,
+    })
+
+    // ---- 6d. the launch-dir project-scope enabledPlugins stays inert -----
+    record('project_scope_inert', {
+      pass: !ccPlugins.list().some(entry => entry.name === 'project-only'),
+      listed: ccPlugins.list().map(entry => entry.name),
+      reason: ccPlugins.list().some(entry => entry.name === 'project-only')
+        ? 'a project-scope enabledPlugins entry reached the user-scope web lane'
+        : undefined,
+    })
+
+    // ---- R1. the shipped /dsh-cc-mode skill resolves through the loader --
+    const modeSkill = config.modeSkill
+    if (modeSkill !== undefined) {
+      const modeHit = ccSkillList.skills.find(entry => entry.name === modeSkill)
+      let modeDefinition
+      let modeError
+      try {
+        modeDefinition = await scopedSkills?.get?.(modeSkill, { cwd: workspaces.w1, scope: agentA })
+      } catch (error) {
+        modeError = String(error instanceof Error ? error.message : error)
+      }
+      const modeProvider = modeDefinition?.provider
+      const modePath = modeDefinition?.path ?? modeHit?.path
+      record('mode_skill_loaded', {
+        pass: modeHit !== undefined
+          && String(modeProvider).includes('cc-plugin-loader')
+          && typeof modePath === 'string' && modePath.includes('dsh-cc-mode'),
+        skill: modeSkill,
+        catalogHit: modeHit !== undefined,
+        provider: modeProvider,
+        path: modePath,
+        modeError,
+        reason: modeHit === undefined
+          ? `${String(modeSkill)} missing from the CC session skill catalog`
+          : String(modeProvider).includes('cc-plugin-loader') !== true
+            ? `mode skill provider is ${String(modeProvider)}`
+            : typeof modePath !== 'string' || !modePath.includes('dsh-cc-mode')
+              ? `mode skill path is ${String(modePath)} (expected inside the dsh-cc-mode installation)`
+              : undefined,
+      })
+    }
   } catch (error) {
     result.failures.push({ step: 'abort', reason: String(error instanceof Error ? error.message : error) })
   }
@@ -262,6 +870,8 @@ export async function apply(ctx, config) {
   result.finishedAt = new Date().toISOString()
   stage()
   if (!result.ok) {
+    // Log-only: the driver reads the staged result; throwing here would not
+    // reach it (apply() already returned).
     throw new Error(`web-cc-layer probe failed: ${result.failures.map(failure => `${failure.step}: ${String(failure.reason)}`).join('; ')}`)
   }
 }
