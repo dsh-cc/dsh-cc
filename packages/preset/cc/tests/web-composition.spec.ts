@@ -24,9 +24,13 @@ const repoRoot = resolve(presetDir, '../../..')
  * machine: the repo-root `deepseek-harness` symlink (a developer worktree) and
  * the side-by-side checkout (CI). Prefer the symlink; both are the same pin.
  */
-const HARNESS_ROOT = ['deepseek-harness']
-  .map(relative => resolve(repoRoot, relative))
-  .find(candidate => existsSync(join(candidate, 'vendor/include/lib/index.js')))
+const HARNESS_ROOT = [
+  // Developer worktrees carry a repo-root symlink to the pinned sibling;
+  // CI checks the repository out one level down with `deepseek-harness/`
+  // beside it and no in-repo symlink.
+  resolve(repoRoot, 'deepseek-harness'),
+  resolve(repoRoot, '../deepseek-harness'),
+].find(candidate => existsSync(join(candidate, 'vendor/include/lib/index.js')))
 if (!HARNESS_ROOT) throw new Error('harness include runtime not found at the branch pin')
 
 const { applyEntryPatches } = req(join(HARNESS_ROOT, 'vendor/include/lib/index.js'))
