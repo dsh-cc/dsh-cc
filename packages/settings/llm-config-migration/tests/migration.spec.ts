@@ -15,7 +15,8 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { boot, initProfile, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import ConfigEditor from '@deepseek-ai/dsh-config-editor'
 import DefaultModel from '@deepseek-ai/dsh-agent-default-model'
-import { SettingsProvider, readUserSection, type SettingsNamespace } from '@dsh-cc/settings'
+import { SettingsProvider, type SettingsNamespace } from '@dsh-cc/settings'
+import { SettingsCascadeProvider } from '@dsh-cc/settings/cascade'
 import {
   DEFAULT_MODEL_ENTRY_ID,
   PROVIDER_ENTRY_ID,
@@ -25,10 +26,21 @@ import { isWellFormed, markerPathFor, readMarker, runMigration } from '../src/in
 
 class MemorySettings extends SettingsProvider {
   doc: Record<string, unknown>
+  /** The user-layer document the migration's raw source read resolves (D3). */
+  private readonly file: string
 
-  constructor(ctx: ConstructorParameters<typeof SettingsProvider>[0], options?: { doc?: Record<string, unknown> }) {
+  constructor(
+    ctx: ConstructorParameters<typeof SettingsProvider>[0],
+    options?: { doc?: Record<string, unknown>; path?: string },
+  ) {
     super(ctx)
     this.doc = structuredClone(options?.doc ?? {})
+    this.file = options?.path ?? join(tmpdir(), `memory-settings-${Math.random().toString(36).slice(2)}.json`)
+    writeFileSync(this.file, JSON.stringify(this.doc))
+  }
+
+  get documentPath(): string {
+    return this.file
   }
 
   protected load(): Promise<Record<string, unknown>> {
@@ -37,6 +49,7 @@ class MemorySettings extends SettingsProvider {
 
   protected async persist(ns: SettingsNamespace, section: Record<string, unknown>): Promise<void> {
     this.doc[ns] = structuredClone(section)
+    writeFileSync(this.file, JSON.stringify(this.doc))
   }
 
   get writable(): boolean {
@@ -73,7 +86,7 @@ async function mount(opts: { userDoc?: Record<string, unknown> } = {}) {
     installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [], telemetryDisabledEnv: undefined,
   }
   const root = new Context()
-  await root.plugin(MemorySettings, { doc: opts.userDoc ?? {} })
+  await root.plugin(MemorySettings, { doc: opts.userDoc ?? {}, path: join(home, 'settings.json') })
   const settings = root.get('settings') as MemorySettings
   const warns: unknown[] = []
   const warn = vi.fn((message: unknown) => warns.push(message))
@@ -218,4 +231,77 @@ it('headless-shaped boot — a preset-scope mount with no TUI plane migrates', a
   await runMigration(migrationCtx)
   expect(marker().namespaces['llm-pi-ai']?.rows).toEqual({ 'user-a': 'copied', 'user-b': 'copied' })
   expect(readOverrideProviderRecord(migrationCtx, 'user-a')).toEqual({ baseURL: 'https://a.example' })
+}, 30_000)
+
+/**
+ * Direct-upgrade composition (design
+ * docs/plans/2026-12-22-web-model-config-entry-routing.md Verification item 3):
+ * the cascade with the ROUTE TABLE mounted alongside the migration. The
+ * migration's `llm-pi-ai` registration must SUCCEED on the routed cascade
+ * (a routed registration returns an inert scope that throws only on USE, and
+ * the migration discards it), the migration's raw-file source read must still
+ * resolve the legacy settings.json, and the legacy-only provider must reach
+ * the profile patch.
+ */
+it('migration × route composition — a routed registration succeeds and a legacy-only provider reaches the patch', async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'llm-config-migration-routed-')))
+  const dir = join(home, 'profiles', 'test')
+  onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+  initProfile(dir, ['test-bundle'])
+  const bundle = join(dir, 'node_modules', 'test-bundle')
+  mkdirSync(bundle, { recursive: true })
+  writeFileSync(join(home, 'package.json'), '{"name":"test-installation"}\n')
+  writeFileSync(join(bundle, 'package.json'), JSON.stringify({ name: 'test-bundle', version: '1.0.0', dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
+  const userPath = join(home, 'settings.json')
+  const legacyDoc = { 'llm-pi-ai': { providers: { 'legacy-only': { baseURL: 'https://legacy.example' } } } }
+  writeFileSync(userPath, JSON.stringify(legacyDoc))
+  writeFileSync(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [
+    { id: 'config-editor', name: 'cordis:editor' },
+    {
+      id: 'settings',
+      name: 'cordis:settings',
+      config: {
+        projectDir: home,
+        dshHome: home,
+        userSettingsPath: userPath,
+        projectSettingsPath: join(home, 'project.json'),
+        localSettingsPath: join(home, 'local.json'),
+        entryRoutes: [{ ns: PROVIDER_ENTRY_ID, entryId: PROVIDER_ENTRY_ID }],
+      },
+    },
+    { id: PROVIDER_ENTRY_ID, name: 'cordis:llm', config: { providers: { 'llm-inherited': { baseURL: 'https://inherited.example' } } } },
+    { id: DEFAULT_MODEL_ENTRY_ID, name: 'cordis:model', config: { provider: 'bundle-provider', model: 'bundle-model' } },
+  ] }]))
+  writeFileSync(join(dir, 'cordis.yml'), '[]\n')
+  const profile: ProfileContext = {
+    name: 'test', startedBundles: ['test-bundle'], dir, patchPath: join(dir, 'cordis.patch.yml'),
+    installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [], telemetryDisabledEnv: undefined,
+  }
+  const warns: unknown[] = []
+  const warn = vi.fn((message: unknown) => warns.push(message))
+  const ctx = await boot('test', join(dir, 'cordis.yml'), readProfilePatches('test', profile), (bctx) => {
+    bctx.provide('profileContext', profile)
+    bctx.provide('appReady', { onReady: (listener: () => void) => { listener(); return () => {} } })
+    Object.assign(bctx.loader.builtins, {
+      editor: ConfigEditor, model: DefaultModel, settings: SettingsCascadeProvider, llm: FakeLlmBuiltin,
+    })
+  })
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  const editor = (ctx as unknown as { configEditor: { documentPath: string } }).configEditor
+  const migrationCtx = {
+    get: (key: string) => key === 'settings' ? (ctx as unknown as { settings: unknown }).settings
+      : key === 'logger' ? { warn }
+        : (ctx as unknown as Record<string, unknown>)[key],
+    logger: { warn },
+  } as never as Parameters<typeof runMigration>[0]
+  const markerPath = markerPathFor(editor.documentPath)!
+
+  // The routed registration must not throw (the migration classifies any
+  // non-"already registered" registration throw as a hard failure).
+  await runMigration(migrationCtx)
+  expect(warns).toEqual([])
+  expect(readMarker(markerPath).namespaces[PROVIDER_ENTRY_ID]?.rows).toEqual({ 'legacy-only': 'copied' })
+  expect(readOverrideProviderRecord(migrationCtx, 'legacy-only')).toEqual({ baseURL: 'https://legacy.example' })
+  // The migration's source read never touches the raw settings.json document.
+  expect(readFileSync(userPath, 'utf8')).toBe(JSON.stringify(legacyDoc))
 }, 30_000)

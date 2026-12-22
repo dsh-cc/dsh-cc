@@ -162,6 +162,13 @@ For a routed ns:
   describe pass (exactly what the harness does; the only retained state
   is the revision-previous map). External patch edits are therefore
   visible on the next read with no cache machinery to invalidate.
+- **Implementation finding (live-probed)**: the config-reload refresh
+  MUST run on a MACROTASK (timer), not a microtask — the reload event
+  fires from inside the HMR exclusive operation, and a microtask refresh
+  re-enters the editor/loader mid-operation, deadlocking the exclusive
+  queue so every later `configEditor.edit` hangs (reproduced: with the
+  route row mounted, `settings.mutate` and the bridge mirror both hung;
+  a timer lands after the operation completes and everything works).
 - **Notification boundary, stated honestly** (round-2 fold): after a
   routed write commits, the cascade emits `settings/document-updated`
   for that ns (the page's pushed-refresh trigger). After an observed

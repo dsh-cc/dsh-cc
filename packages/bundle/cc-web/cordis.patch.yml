@@ -120,3 +120,9 @@
 - id: ui-permission
   name: '@deepseek-ai/dsh-client-ui-permission-presets'
   disabled: true
+- id: settings-cc
+  name: '@dsh-cc/settings/cascade'
+  config:
+    entryRoutes:
+      - ns: llm-pi-ai
+        entryId: llm-pi-ai
