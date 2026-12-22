@@ -111,8 +111,14 @@ export function bumpRevision(deps: CommitDeps, registration: SettingsRegistratio
   emitDocumentUpdated(deps, registration.ns, registration.revision)
 }
 
-/** Contained fan-out of `settings/document-updated`, mirroring {@link commit}'s. */
-function emitDocumentUpdated(deps: CommitDeps, ns: SettingsNamespace, revision: number): void {
+/**
+ * Announce one namespace's RAW section change with contained fan-out of
+ * `settings/document-updated`, mirroring {@link commit}'s ({@link bumpRevision}
+ * is the durable-registration caller; the cascade's entry-routed faces call
+ * this directly for their own revision mirror — design
+ * 2026-12-22-web-model-config-entry-routing D1).
+ */
+export function emitDocumentUpdated(deps: CommitDeps, ns: SettingsNamespace, revision: number): void {
   let invariantFailure: unknown
   const args = ['settings/document-updated', ns, revision]
   for (const listener of deps.ctx.events.dispatch('emit', args) as Array<(...listenerArgs: unknown[]) => unknown>) {

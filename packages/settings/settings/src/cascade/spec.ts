@@ -21,6 +21,14 @@ export interface CascadePolicyConfig {
   userPath?: string
 }
 
+/** One entry-backed namespace route (design 2026-12-22 D1). */
+export interface EntryRouteConfig {
+  /** Settings namespace served by the entry's config. */
+  ns: string
+  /** Loader entry id whose config the namespace maps to. */
+  entryId: string
+}
+
 /** Plugin configuration: source file locations and switches. */
 export interface Config {
   /** Launch directory: seeds the project settings path and the git probe for the local settings path. */
@@ -46,6 +54,12 @@ export interface Config {
     /** How often a settling file is polled for further changes. */
     pollIntervalMs?: number
   }
+  /**
+   * Entry-backed namespace routes: a routed namespace's reads and writes
+   * resolve against the loader entry's config through `configEditor` instead
+   * of this cascade's user layer.
+   */
+  entryRoutes?: EntryRouteConfig[]
 }
 
 /** Fully resolved provider parameters; defaulting happens here, never inline. */
@@ -62,6 +76,7 @@ export interface ResolvedSpec {
     userPath: string | undefined
     remoteSettings: unknown
   }
+  entryRoutes: readonly EntryRouteConfig[]
 }
 
 /**
@@ -90,5 +105,6 @@ export function resolveSpec(config: Config, deps?: LocalRootDeps): ResolvedSpec 
       systemPath: config.policy?.systemPath,
       userPath: config.policy?.userPath,
     },
+    entryRoutes: config.entryRoutes ?? [],
   }
 }

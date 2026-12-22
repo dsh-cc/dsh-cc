@@ -102,6 +102,13 @@ describe('generate-web-patch (T-C2)', () => {
     const presetRows = data.filter((row) => row.id === 'preset-cc')
     expect(presetRows).toHaveLength(1)
     expect(presetRows[0]!.name).toBe('@deepseek-ai/dsh-agent-preset')
+    // The settings-cc entry-route override lands on the existing union entry
+    // without adding an entry (design 2026-12-22 D3).
+    const settingsCascade = data.find((row) => row.id === 'settings-cc')
+    expect(settingsCascade?.name).toBe('@dsh-cc/settings/cascade')
+    expect((settingsCascade?.config as { entryRoutes?: unknown } | undefined)?.entryRoutes).toEqual([
+      { ns: 'llm-pi-ai', entryId: 'llm-pi-ai' },
+    ])
     // Static double-mount guard: the patch-row duplicate scan CANNOT see
     // preset-body rows, so this assertion is the guard — the bundle patch
     // must never carry a `cc-shell-glue` id once the row moved into the body
@@ -120,6 +127,70 @@ describe('generate-web-patch (T-C2)', () => {
     expect(permissionRows).toHaveLength(1)
     expect(permissionRows[0]!.name).toBe('@deepseek-ai/dsh-client-ui-permission-presets')
     expect(permissionRows[0]!.disabled).toBe(true)
+  })
+
+  it('(i) composes the settings-cc entry-route override row (design 2026-12-22 D3)', () => {
+    const rows = buildWebPatch(sources)
+    const text = renderWebPatch(rows, stringifyEntryYaml)
+    // Walk the parsed rows: the override is a TOP-LEVEL non-insert row after
+    // the filtered union (the union row itself lives inside the permissions
+    // insert list).
+    const parsed = parseEntryYaml(text) as Row[]
+    const overrides = parsed.filter((row) => row?.id === 'settings-cc')
+    expect(overrides).toHaveLength(1)
+    expect(overrides[0]!.name).toBe('@dsh-cc/settings/cascade')
+    expect(overrides[0]!.insert).toBeUndefined()
+    expect((overrides[0]!.config as { entryRoutes?: unknown }).entryRoutes).toEqual([
+      { ns: 'llm-pi-ai', entryId: 'llm-pi-ai' },
+    ])
+  })
+
+  it('(j) rejects a contained-in additions row whose (id, name) matches no union row', () => {
+    // name mismatch: the compositor would silently skip the override and the
+    // route would vanish — the generator must fail instead.
+    const mismatchedName = {
+      ...sources,
+      additions: [
+        ...sources.additions,
+        { id: 'settings-cc', name: '@dsh-cc/settings/typo', config: { entryRoutes: [] } },
+      ],
+    }
+    expect(() => buildWebPatch(mismatchedName)).toThrow(PatchGenerationError)
+    expect(() => buildWebPatch(mismatchedName)).toThrow(/settings-cc.*matches no union row/)
+    // id absent from the union: same silent-skip hazard.
+    const unknownId = {
+      ...sources,
+      additions: [...sources.additions, { id: 'no-such-union-row', name: 'x', config: {} }],
+    }
+    expect(() => buildWebPatch(unknownId)).toThrow(PatchGenerationError)
+    expect(() => buildWebPatch(unknownId)).toThrow(/no-such-union-row.*matches no union row/)
+  })
+
+  it('(k) keeps rejecting additions rows that duplicate a union id without the override shape', () => {
+    // a key outside {id, name, config} is not the override allowance
+    const withExtraKey = {
+      ...sources,
+      additions: [
+        ...sources.additions,
+        { id: 'settings-cc', name: '@dsh-cc/settings/cascade', config: {}, disabled: true },
+      ],
+    }
+    expect(() => buildWebPatch(withExtraKey)).toThrow(/unexpected duplicate id in the composed patch: settings-cc/)
+    // an insert row duplicating a union id is still a duplicate
+    const withInsert = {
+      ...sources,
+      additions: [
+        ...sources.additions,
+        { insert: [{ id: 'settings-cc', name: '@dsh-cc/settings/cascade' }] },
+      ],
+    }
+    expect(() => buildWebPatch(withInsert)).toThrow(/unexpected duplicate id in the composed patch: settings-cc/)
+    // contained-in keys but missing the required `config`
+    const missingConfig = {
+      ...sources,
+      additions: [...sources.additions, { id: 'settings-cc', name: '@dsh-cc/settings/cascade' }],
+    }
+    expect(() => buildWebPatch(missingConfig)).toThrow(/unexpected duplicate id in the composed patch: settings-cc/)
   })
 
   it('(d) fails loudly on a missing source row and on a duplicate id', () => {
