@@ -25,3 +25,12 @@
             name: '@deepseek-ai/cordis-plugin-include'
             config:
               path: node_modules/@dsh-cc/preset-cc/agent.web.cordis.yml
+# The harness permission chip (composer seat, /permission popup decoration,
+# General-settings row) reads the process-level permissionPresets catalog —
+# a different system from the CC permission modes, and its picks submit the
+# retired /permission line. The TUI composes none of these client rows; this
+# patch row brings the web profile to the same single-entry-point shape:
+# /permissions, on every session (the retired line already redirects there).
+- id: ui-permission
+  name: '@deepseek-ai/dsh-client-ui-permission-presets'
+  disabled: true

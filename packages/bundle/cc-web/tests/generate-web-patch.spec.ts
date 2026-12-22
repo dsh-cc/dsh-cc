@@ -17,7 +17,7 @@ import { HARNESS_PIN, HARNESS_VERSION, harnessUrl } from './harness-root.ts'
 const include = await loadInclude()
 const { applyEntryPatches, parseEntryYaml, stringifyEntryYaml } = include
 
-type Row = { id?: unknown; name?: unknown; insert?: unknown; inject?: unknown; config?: unknown }
+type Row = { id?: unknown; name?: unknown; insert?: unknown; inject?: unknown; config?: unknown; disabled?: unknown }
 
 /** Collect every `!!js` expression string carried by a parsed entry list. */
 function jsExpressions(value: unknown, out: string[] = []): string[] {
@@ -108,6 +108,18 @@ describe('generate-web-patch (T-C2)', () => {
     // (a stale bundle row plus the body row would collide at mount).
     expect(data.some((row) => row.id === 'cc-shell-glue')).toBe(false)
     expect(JSON.stringify(data)).not.toContain('cc-shell-glue')
+  })
+
+  it('(h) carries the ui-permission disable patch row (design 2026-12-22)', () => {
+    const rows = buildWebPatch(sources)
+    const text = renderWebPatch(rows, stringifyEntryYaml)
+    // Walk the parsed rows: top-level rows plus every `- insert:` child.
+    const parsed = parseEntryYaml(text) as Row[]
+    const all: Row[] = [...parsed, ...(insertChildren(parsed) as Row[])]
+    const permissionRows = all.filter(row => row?.id === 'ui-permission')
+    expect(permissionRows).toHaveLength(1)
+    expect(permissionRows[0]!.name).toBe('@deepseek-ai/dsh-client-ui-permission-presets')
+    expect(permissionRows[0]!.disabled).toBe(true)
   })
 
   it('(d) fails loudly on a missing source row and on a duplicate id', () => {
