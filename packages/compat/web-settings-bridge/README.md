@@ -6,7 +6,10 @@ Makes `~/.dsh/settings.json`'s `web.searchProvider` reach the `web` entry's conf
 provider can be selected by editing a settings file — no plugin row, no code. It also registers the
 web client's welcome-notice acknowledgement namespace on the settings cascade, so the browser
 welcome step can persist its acknowledgement instead of reporting
-"The acknowledgement could not be saved. Please try again.".
+"The acknowledgement could not be saved. Please try again.". And it registers the
+`agent-preset-registry` namespace and mirrors `agent-preset-registry.selectedDefault` into the
+registry entry's config, so switching the default agent preset in the web UI persists and takes
+effect instead of throwing `settings namespace "agent-preset-registry" is not registered`.
 
 ## Why this exists
 
@@ -30,11 +33,23 @@ settles during the preset mount sweep, so registration defers to its arrival) an
 registration, and a stored section the schema rejects degrades to a log line instead of an escaped
 throw in the deferred callback.
 
+The same gap strands the browser's default-preset switch: the harness `ui-agent-preset` client
+writes `agent-preset-registry.selectedDefault` through the settings service, and the cascade
+throws on the unregistered namespace. The bridge registers that namespace with a plain
+`z.object({ selectedDefault: z.string() })` — deliberately narrower than the registry entry's own
+Config (its non-volatile `default` stays unwritable from the browser) — and mirrors the value into
+the registry entry's config, which is exactly the mechanism the upstream settings service itself
+uses for that write (a `configEditor.edit` profile override feeding the volatile field).
+
 ## What it does
 
-On every trigger it reads `$DSH_HOME/settings.json`, extracts `web.searchProvider`, and writes that
-value into the live `web` entry through `configEditor.edit` — only when the entry's config does not
-already carry it. Removing the key removes it from the entry, which unselects the provider.
+Each mirror is data-described — `{ ns, sourceKey, entryId, configKey }` — and two ship: the
+`web.searchProvider` mirror and the `agent-preset-registry.selectedDefault` mirror. On every
+trigger each mirror reads `$DSH_HOME/settings.json`, extracts its key, and writes that value into
+its live entry through `configEditor.edit` — only when the entry's config does not already carry
+it. Removing the key removes it from the entry (unselecting the provider, or falling the default
+preset back to the composition default). One shared directory watcher (a `SettingsWatcher` in
+`src/watcher.ts`) fans every trigger out to both mirrors; there is no per-mirror watcher.
 
 Triggers:
 
@@ -114,6 +129,7 @@ override to pin a selection instead.
 ## API
 
 `apply`, `name`, `inject`, `WebSettingsBridge`, `WebSettingsSchema`, `HomeOwnedError`,
-`WELCOME_NOTICE_NAMESPACE`, `WelcomeNoticeSchema`, and the
+`WELCOME_NOTICE_NAMESPACE`, `WelcomeNoticeSchema`, `AGENT_PRESET_SETTINGS_NAMESPACE`,
+`AgentPresetSettingsSchema`, `MirrorSpec`, `SettingsWatcher`, and the
 helpers `readSource`, `classify`, `ownsWebConfig`, `homeOwnsWebConfig`, `homeOwnsWebConfigSync`,
 `homePatchPath`.

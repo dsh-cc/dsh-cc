@@ -5,14 +5,34 @@ import { join } from 'node:path'
 import { classify, readSource } from '@dsh-cc/web-settings-bridge'
 import { ownsWebConfig, homeOwnsWebConfig, homeOwnsWebConfigSync } from '@dsh-cc/web-settings-bridge/src/ownership.ts'
 import {
+  AGENT_PRESET_MIRROR,
+  AGENT_PRESET_SETTINGS_NAMESPACE,
+  AgentPresetSettingsSchema,
   HomeOwnedError,
   REJECTION_BUDGET,
+  SELECTED_DEFAULT_KEY,
   WebSettingsBridge,
   WebSettingsSchema,
+  WEB_MIRROR,
   type BridgeOptions,
 } from '@dsh-cc/web-settings-bridge/src/index.ts'
+import { SettingsWatcher } from '@dsh-cc/web-settings-bridge/src/watcher.ts'
 
 const LIVE_NAME = '@deepseek-ai/dsh-web'
+const PRESET_LIVE_NAME = '@deepseek-ai/dsh-agent-preset-registry'
+
+/** The home patch row that makes the editor target the home layer for the registry entry. */
+const PRESET_OWNED_ROW = `- id: agent-preset-registry\n  name: ${PRESET_LIVE_NAME}\n  config:\n    selectedDefault: nope\n`
+
+/** Poll until `predicate` holds, so a detached trigger chain can settle. */
+async function until(predicate: () => boolean, budgetMs = 3_000): Promise<boolean> {
+  const deadline = Date.now() + budgetMs
+  while (Date.now() < deadline) {
+    if (predicate()) return true
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  return predicate()
+}
 
 /** A home patch row that makes the editor choose the home layer as its write target. */
 const OWNED_ROW = `- id: web\n  name: ${LIVE_NAME}\n  config:\n    searchProvider: nope\n`
@@ -28,6 +48,11 @@ function scratch(): { dir: string; settings: string; home: string; cleanup: () =
 /** A live `web` entry the bridge can read and rewrite. */
 function entry(config: Record<string, unknown> = { fetchProvider: 'http' }, name: string = LIVE_NAME) {
   return { options: { id: 'web', name, config } }
+}
+
+/** A live `agent-preset-registry` entry the preset mirror can read and rewrite. */
+function presetEntry(config: Record<string, unknown> = { default: 'standard' }, name: string = PRESET_LIVE_NAME) {
+  return { options: { id: 'agent-preset-registry', name, config } }
 }
 
 /** A configEditor double recording every edit it is asked to perform. */
@@ -49,6 +74,25 @@ function editorDouble(
       // Model the editor's real effect: the live entry now carries the new config.
       ;(target as ReturnType<typeof entry>).options.config = next
       calls.push(next)
+      return undefined
+    },
+  }
+}
+
+/** A configEditor double over several live entries, recording each edit under its entry id. */
+function multiEditor(liveEntries: Array<ReturnType<typeof entry> | ReturnType<typeof presetEntry>>) {
+  const calls: Array<{ id: string; config: Record<string, unknown> }> = []
+  return {
+    calls,
+    /** The configs written to one entry, in order. */
+    edits: (id: string) => calls.filter(call => call.id === id).map(call => call.config),
+    entries: () => liveEntries,
+    edit: async (target: unknown, change: (config: Record<string, unknown>) => Record<string, unknown>) => {
+      const live = target as { options: { id: string; config?: Record<string, unknown> } }
+      const next = change({ ...(live.options.config ?? {}) })
+      // Model the editor's real effect: the live entry now carries the new config.
+      live.options.config = next
+      calls.push({ id: live.options.id, config: next })
       return undefined
     },
   }
@@ -467,5 +511,144 @@ describe('plugin surface', () => {
     expect(String(WebSettingsSchema({}))).toBeDefined()
     expect(WebSettingsSchema({ searchProvider: 'tavily' })).toEqual({ searchProvider: 'tavily' })
     expect(() => WebSettingsSchema({ searchProvider: 123 })).toThrow()
+  })
+
+  it('registers a selectedDefault-only schema for the preset registry namespace', () => {
+    expect(String(AgentPresetSettingsSchema({}))).toBeDefined()
+    expect(AgentPresetSettingsSchema({ selectedDefault: 'cc' })).toEqual({ selectedDefault: 'cc' })
+    expect(() => AgentPresetSettingsSchema({ selectedDefault: 123 })).toThrow()
+  })
+})
+
+describe('mirror specifications', () => {
+  it('pins the shipped web/searchProvider mirror unchanged', () => {
+    expect(WEB_MIRROR).toEqual({ ns: 'web', sourceKey: 'searchProvider', entryId: 'web', configKey: 'searchProvider' })
+  })
+
+  it('pins the agent-preset-registry mirror', () => {
+    expect(AGENT_PRESET_SETTINGS_NAMESPACE).toBe('agent-preset-registry')
+    expect(SELECTED_DEFAULT_KEY).toBe('selectedDefault')
+    expect(AGENT_PRESET_MIRROR).toEqual({
+      ns: 'agent-preset-registry',
+      sourceKey: 'selectedDefault',
+      entryId: 'agent-preset-registry',
+      configKey: 'selectedDefault',
+    })
+  })
+})
+
+describe('second mirror — agent-preset-registry.selectedDefault', () => {
+  const PRESET = { mirror: AGENT_PRESET_MIRROR }
+
+  it('mirrors selectedDefault into the registry entry and is idempotent', async () => {
+    const space = scratch()
+    try {
+      const web = entry()
+      const preset = presetEntry()
+      const editor = multiEditor([web, preset])
+      const { subject } = construct(editor, space, PRESET)
+      try {
+        writeFileSync(space.settings, '{"agent-preset-registry":{"selectedDefault":"cc"}}')
+        await subject.enqueue('test')
+        expect(editor.edits('agent-preset-registry')).toEqual([{ default: 'standard', selectedDefault: 'cc' }])
+        // Disjoint entries: the preset mirror must not touch the web entry.
+        expect(editor.edits('web')).toEqual([])
+        expect(web.options.config).toEqual({ fetchProvider: 'http' })
+        await subject.enqueue('again')
+        expect(editor.calls).toHaveLength(1)
+      } finally { subject.close() }
+    } finally { space.cleanup() }
+  })
+
+  it('removes the config key when the settings section is absent', async () => {
+    const space = scratch()
+    try {
+      const preset = presetEntry({ default: 'standard', selectedDefault: 'cc' })
+      const editor = multiEditor([preset])
+      const { subject } = construct(editor, space, PRESET)
+      try {
+        writeFileSync(space.settings, '{}')
+        await subject.enqueue('test')
+        expect(editor.edits('agent-preset-registry')).toEqual([{ default: 'standard' }])
+      } finally { subject.close() }
+    } finally { space.cleanup() }
+  })
+
+  it('goes inert when the home patch owns the registry entry', async () => {
+    const space = scratch()
+    try {
+      writeFileSync(space.home, PRESET_OWNED_ROW)
+      const before = readFileSync(space.home, 'utf8')
+      const editor = multiEditor([presetEntry()])
+      const { subject } = construct(editor, space, PRESET)
+      try {
+        writeFileSync(space.settings, '{"agent-preset-registry":{"selectedDefault":"cc"}}')
+        await subject.enqueue('test')
+        expect(editor.calls).toEqual([])
+        expect(subject.isInert).toBe(true)
+        expect(readFileSync(space.home, 'utf8')).toBe(before)
+      } finally { subject.close() }
+    } finally { space.cleanup() }
+  })
+
+  it('mirrors a hand-edited section carrying an extra key and leaves the extra key alone', async () => {
+    // The registered schema is deliberately narrower than the registry's real Config
+    // (`default` is not in it). A hand-edited section with extra keys must still resolve
+    // and still mirror the one key this bridge owns.
+    const space = scratch()
+    try {
+      const editor = multiEditor([presetEntry()])
+      const { subject } = construct(editor, space, PRESET)
+      const body = '{"agent-preset-registry":{"selectedDefault":"cc","default":"minimal"}}'
+      try {
+        writeFileSync(space.settings, body)
+        await subject.enqueue('test')
+        expect(editor.edits('agent-preset-registry')).toEqual([{ default: 'standard', selectedDefault: 'cc' }])
+        // The bridge never writes the settings file, so the extra key survives.
+        expect(readFileSync(space.settings, 'utf8')).toBe(body)
+        expect(AgentPresetSettingsSchema({ selectedDefault: 'cc', default: 'minimal' }))
+          .toEqual({ selectedDefault: 'cc', default: 'minimal' })
+      } finally { subject.close() }
+    } finally { space.cleanup() }
+  })
+})
+
+describe('shared watcher fan-out', () => {
+  it('schedules both mirrors from one settings file event', async () => {
+    const space = scratch()
+    const web = entry()
+    const preset = presetEntry()
+    const editor = multiEditor([web, preset])
+    const readyListeners: Array<() => void> = []
+    const ctx = ctxDouble(editor, { onReady: listener => { readyListeners.push(listener); return () => {} } })
+    const webMirror = new WebSettingsBridge(ctx, {
+      settingsPath: space.settings, homePatch: space.home, mirror: WEB_MIRROR,
+    })
+    const presetMirror = new WebSettingsBridge(ctx, {
+      settingsPath: space.settings, homePatch: space.home, mirror: AGENT_PRESET_MIRROR,
+    })
+    // One `appReady` service fans its ready signal out to every subscriber (mirror).
+    for (const listener of readyListeners) listener()
+    const watcher = new SettingsWatcher(space.settings)
+    watcher.register(webMirror)
+    watcher.register(presetMirror)
+    try {
+      writeFileSync(space.settings, '{"web":{"searchProvider":"tavily"}}')
+      watcher.start()
+      // The startup pass reaches both mirrors: only the web entry has a value to take.
+      expect(await until(() => editor.calls.length === 1)).toBe(true)
+      expect(editor.edits('web')).toEqual([{ fetchProvider: 'http', searchProvider: 'tavily' }])
+      expect(editor.edits('agent-preset-registry')).toEqual([])
+      // ONE file event: the preset mirror converges and the web mirror stays a no-op.
+      writeFileSync(space.settings, '{"web":{"searchProvider":"tavily"},"agent-preset-registry":{"selectedDefault":"cc"}}')
+      expect(await until(() => editor.calls.length === 2, 5_000)).toBe(true)
+      expect(editor.edits('agent-preset-registry')).toEqual([{ default: 'standard', selectedDefault: 'cc' }])
+      expect(editor.edits('web')).toHaveLength(1)
+    } finally {
+      watcher.close()
+      webMirror.close()
+      presetMirror.close()
+      space.cleanup()
+    }
   })
 })

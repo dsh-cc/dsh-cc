@@ -375,7 +375,7 @@ function build() {
           w3: join(OUT, 'w3'),
         })}
         pinsRoot: ${JSON.stringify(join(OUT, 'home/.dsh/sessions/resume-pins'))}
-        deadlineMs: 120000
+        deadlineMs: 240000
 `)
   return { overlay, resultFile, fixtureRoot }
 }
