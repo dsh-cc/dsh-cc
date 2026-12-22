@@ -349,13 +349,15 @@ it('reload — app-boot/config-reload re-describes and emits changed/removed not
   // External patch edit + reload event: the change is announced.
   entries.get(NS)!.config = { providers: { 'external': { baseURL: 'https://e.example' } } }
   ctx.emit('app-boot/config-reload')
-  await new Promise<void>(resolve => { queueMicrotask(resolve) })
+  // The refresh runs on a timer (macrotask): the reload event fires inside
+  // the HMR exclusive operation, and a microtask refresh would re-enter it.
+  await new Promise<void>(resolve => { setTimeout(resolve, 0) })
   expect(events.some(event => event.ns === NS && event.type === 'document')).toBe(true)
   // Entry removed + reload event: one removed notification.
   events.length = 0
   entries.get(NS)!.active = false
   ctx.emit('app-boot/config-reload')
-  await new Promise<void>(resolve => { queueMicrotask(resolve) })
+  await new Promise<void>(resolve => { setTimeout(resolve, 0) })
   expect(events.filter(event => event.ns === NS && event.type === 'document')).toHaveLength(1)
   expect(descriptorOf(settings, NS)).toBeUndefined()
 })
