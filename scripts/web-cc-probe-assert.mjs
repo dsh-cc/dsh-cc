@@ -952,7 +952,19 @@ async function run(ctx, config) {
       : dshHome === undefined ? undefined : join(dshHome, 'profiles', 'web', 'cordis.patch.yml')
     // The bridge debounces its reconcile 200ms after a file or document event; wait
     // well past that so a slow edit+reload cannot be read as "the mirror never ran".
+    // The mirror additionally gates on the launcher's appReady, which commits only
+    // after the loader settles — on a source checkout the cua-macos entry runs a
+    // native build first (cold ~46s, warm ~6s, pre-existing), so the poll must
+    // tolerate a slow boot instead of reading it as "the mirror never ran".
     const bridgeSettleMs = 600
+    const waitForDefault = async (expected, budgetMs) => {
+      const deadline = Date.now() + budgetMs
+      while (Date.now() < deadline) {
+        if (agentPresets.defaultId === expected) return true
+        await sleep(250)
+      }
+      return agentPresets.defaultId === expected
+    }
     const readPatch = () => {
       if (profilePatch === undefined) return undefined
       try { return readFileSync(profilePatch, 'utf8') } catch { return undefined }
@@ -972,6 +984,7 @@ async function run(ctx, config) {
     } catch (error) {
       setError = String(error instanceof Error ? error.message : error)
     }
+    const convergedAfterSet = await waitForDefault('cc', 100_000)
     await sleep(bridgeSettleMs)
     const defaultAfterSet = agentPresets.defaultId
     const rowAfterSet = patchRowText(readPatch(), presetNs)

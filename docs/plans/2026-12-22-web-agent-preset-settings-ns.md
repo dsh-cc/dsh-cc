@@ -1,9 +1,13 @@
 # Web agent-preset settings namespace: registration and mirror
 
-- **Status**: Rev 3 — adds Change 3 (the cua-macos boot-blocker discovery,
-  live-probed end to end) after Rev 2 folded round 1 (critic
-  GO-WITH-CHANGES: 2×P1 watcher ownership + probe coverage, 2×P2 schema
-  divergence + UI staleness note).
+- **Status**: Rev 4 — Change 3 WITHDRAWN after live falsification of its
+  premise (the cua-macos entry is slow, not hung: a source checkout pays a
+  native-build tax — cold ~46s, warm ~6s, measured — that delays loader
+  settlement and the appReady commit by that much; the stuck-at-ready
+  reconcile then RESUMES and mirrors normally). The probe step now tolerates
+  a slow boot by polling; no composition row is added, so no capability is
+  removed. Rev 3's other content (Changes 1-2 + the round-1 folds) stands;
+  round 2 (critic GO-WITH-CHANGES) is folded as documented below.
   The seat independently verified the two load-bearing claims in harness
   source: `configEditor.edit` → `replaceConfig` → `fiber.resolveConfig`
   live-reflects (config-editor/src/index.ts:233), and the registry entry
@@ -151,9 +155,8 @@ assertion below discriminates exactly this.
    second-mirror reconcile, unset-on-absent, ownership abort, shared-watcher
    fan-out to both mirrors, and a hand-edited settings section carrying an
    extra key (the schema-divergence case below).
-6. `packages/bundle/cc-web/web-additions.cordis.yml` + the regenerated
-   `cordis.patch.yml` — the `cua-macos` disable row (Change 3).
-7. `scripts/web-cc-probe-assert.mjs` — permanent assertion (below).
+6. `scripts/web-cc-probe-assert.mjs` — permanent assertion (below), with
+   the boot-tolerant `waitForDefault` poll (Change 3 withdrawal).
 
 ## Verification
 
@@ -177,27 +180,36 @@ assertion below discriminates exactly this.
      mirror's no-op short-circuit).
 3. `tsc -b tsconfig.packages.json`.
 
-### Change 3 (Rev 3, live-probed): unblock the boot by disabling cua-macos
+### Change 3 — WITHDRAWN (Rev 4): the cua-macos "boot blocker" was a timing misdiagnosis
 
-The first live probe of Changes 1-2 exposed a PRE-EXISTING blocker, found by
-tracing the mirror's dead `ready` gate: the `cua-macos` entry (mounted by the
-upstream web-app bundle's own `cua.patch.yml`, `inject: [cuaEnabled]`) stays
-in FiberState LOADING forever in a normal web boot — its native handshake
-never completes without a CUA consumer — so the loader never settles, so
-`boot()` never resolves, so the launcher's `appReady.commit()` never runs,
-and EVERY appReady-gated consumer is inert. This means the already-shipped
-searchProvider mirror has been dead in real web boots since it shipped (no
-e2e boot ever exercised it; its composition spec only checks mounting).
+Rev 3 added a web-additions row disabling `cua-macos`, based on tracing the
+mirror's dead `ready` gate to the loader never settling (the cua-macos fiber
+in LOADING, `appReady` never committing). The round-2 critic correctly
+flagged the mechanism as asserted rather than pinned and suggested an
+environmental alternative. Live falsification confirmed the critic:
 
-One row in `web-additions.cordis.yml` disables the `cua-macos` entry (the
-web profile's roster is standard/cc — no `ptc` agent exists to consume the
-macOS computer-use provider). Live-probed causality: with the row, the probe
-observed `onReady` firing for both mirrors and the full
-`preset_default_settings` step green; without it, `appReady` never commits
-(DIAG: subscription made, never called; loader `getTasks()` shows exactly
-one pending task, the cua-macos fiber in LOADING).
+- the cua-macos entry runs a NATIVE BUILD on every activation in a source
+  checkout (`prepareNativeExecutable` → `buildNativeExecutable`, no receipt
+  fast path) — measured directly: ~46s cold, ~6s warm;
+- the loader therefore settles ~6-12s after a warm boot, and
+  `appReady.commit()` DOES run then — the earlier "never" observations were
+  8s/12s diagnostic windows landing just inside the boundary;
+- the reconcile stuck at `await this.ready` RESUMES when ready settles and
+  mirrors the already-persisted settings value, so an early preset switch
+  converges without loss;
+- packaged installs carry the prebuilt signed binary and skip the build
+  entirely.
 
-## Rollout
+The disable row is therefore withdrawn (it would have removed macOS
+computer-use for the web profile's `ptc` sessions to fix a delay), and the
+probe's `preset_default_settings` step instead POLLS `defaultId` with a
+100s budget (`waitForDefault`) so a slow-booting source checkout is not read
+as "the mirror never ran". The pre-existing facts discovered on the way
+stand: the shipped searchProvider mirror is likewise delayed (not dead) by
+the same settlement on source checkouts, and `cua-macos` re-runs the native
+build on every boot there.
+
+## Rollout## Rollout
 
 Single PR to `next`; no migration (the ns is absent from existing user
 files until first write, and absent = unset = composition default).
