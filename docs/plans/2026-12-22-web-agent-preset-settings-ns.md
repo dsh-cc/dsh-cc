@@ -1,7 +1,9 @@
 # Web agent-preset settings namespace: registration and mirror
 
-- **Status**: Rev 2 — folded round 1 (critic GO-WITH-CHANGES: 2×P1 watcher
-  ownership + probe coverage, 2×P2 schema divergence + UI staleness note).
+- **Status**: Rev 3 — adds Change 3 (the cua-macos boot-blocker discovery,
+  live-probed end to end) after Rev 2 folded round 1 (critic
+  GO-WITH-CHANGES: 2×P1 watcher ownership + probe coverage, 2×P2 schema
+  divergence + UI staleness note).
   The seat independently verified the two load-bearing claims in harness
   source: `configEditor.edit` → `replaceConfig` → `fiber.resolveConfig`
   live-reflects (config-editor/src/index.ts:233), and the registry entry
@@ -49,12 +51,21 @@ fix generalizes that machinery to a second mirror.
 
 ### Change 1 — register the namespace (write side)
 
-In `apply()`: `registerNamespaceSafe(ctx, 'agent-preset-registry',
-AgentPresetSettingsSchema)` with `AgentPresetSettingsSchema =
-z.object({ selectedDefault: z.string() })` (matching the harness registry's
-own Config shape for that field). Same try/warn wrapper as the existing two
-registrations. After this, the browser write lands in the user
-`settings.json` under that ns and the throw disappears.
+In `apply()`: register `agent-preset-registry` with
+`AgentPresetSettingsSchema = z.object({ selectedDefault: z.string() })`
+(matching the harness registry's own Config shape for that field).
+IMPLEMENTATION CORRECTION (found on the tree, executor round): the plan's
+original wording said `registerNamespaceSafe` — that helper memoizes ONE
+reader per settings provider object (`settings/src/ns/index.ts` WeakMap keyed
+by the provider alone) and returns it before any `settings.register` call, so
+a second namespace from the same module copy is a provable silent no-op (the
+in-package `welcome-namespace.ts:7-13` header documents exactly this hazard
+and its workaround). The registration therefore uses the in-package
+`registerNamespaceGuarded` — the same helper `apply()` already uses for
+`ui-settings-general`, with the same mount-order deferral, duplicate
+tolerance, and warn-on-rejected-section containment. After this, the browser
+write lands in the user `settings.json` under that ns and the throw
+disappears.
 
 Round-1 fold (P2), intentional divergence: the registered schema is
 deliberately NARROWER than the registry entry's real Config (which also has
@@ -140,7 +151,9 @@ assertion below discriminates exactly this.
    second-mirror reconcile, unset-on-absent, ownership abort, shared-watcher
    fan-out to both mirrors, and a hand-edited settings section carrying an
    extra key (the schema-divergence case below).
-6. `scripts/web-cc-probe-assert.mjs` — permanent assertion (below).
+6. `packages/bundle/cc-web/web-additions.cordis.yml` + the regenerated
+   `cordis.patch.yml` — the `cua-macos` disable row (Change 3).
+7. `scripts/web-cc-probe-assert.mjs` — permanent assertion (below).
 
 ## Verification
 
@@ -163,6 +176,26 @@ assertion below discriminates exactly this.
    - a second identical update makes no further change (idempotence; the
      mirror's no-op short-circuit).
 3. `tsc -b tsconfig.packages.json`.
+
+### Change 3 (Rev 3, live-probed): unblock the boot by disabling cua-macos
+
+The first live probe of Changes 1-2 exposed a PRE-EXISTING blocker, found by
+tracing the mirror's dead `ready` gate: the `cua-macos` entry (mounted by the
+upstream web-app bundle's own `cua.patch.yml`, `inject: [cuaEnabled]`) stays
+in FiberState LOADING forever in a normal web boot — its native handshake
+never completes without a CUA consumer — so the loader never settles, so
+`boot()` never resolves, so the launcher's `appReady.commit()` never runs,
+and EVERY appReady-gated consumer is inert. This means the already-shipped
+searchProvider mirror has been dead in real web boots since it shipped (no
+e2e boot ever exercised it; its composition spec only checks mounting).
+
+One row in `web-additions.cordis.yml` disables the `cua-macos` entry (the
+web profile's roster is standard/cc — no `ptc` agent exists to consume the
+macOS computer-use provider). Live-probed causality: with the row, the probe
+observed `onReady` firing for both mirrors and the full
+`preset_default_settings` step green; without it, `appReady` never commits
+(DIAG: subscription made, never called; loader `getTasks()` shows exactly
+one pending task, the cua-macos fiber in LOADING).
 
 ## Rollout
 

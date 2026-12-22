@@ -67,6 +67,34 @@ function mount(liveEntry = webEntry()) {
   return { ctx, edits, liveEntry }
 }
 
+/** The `agent-preset-registry` entry the preset mirror configures. */
+function presetEntry(config: Record<string, unknown> = { default: 'standard' }) {
+  return { options: { id: 'agent-preset-registry', name: '@deepseek-ai/dsh-agent-preset-registry', config } }
+}
+
+/** Mount `apply` over several live entries, recording edits and namespace registrations. */
+function mountEntries(entries: Array<ReturnType<typeof webEntry> | ReturnType<typeof presetEntry>>) {
+  const edits: Array<{ id: string; config: Record<string, unknown> }> = []
+  const registered: string[] = []
+  const ctx = new Context()
+  ctx.provide('appReady', { onReady: (listener: () => void) => { listener(); return () => {} } })
+  ctx.provide('configEditor', {
+    entries: () => entries,
+    edit: async (target: unknown, change: (config: Record<string, unknown>) => Record<string, unknown>) => {
+      const live = target as { options: { id: string; config?: Record<string, unknown> } }
+      const next = change({ ...(live.options.config ?? {}) })
+      live.options.config = next
+      edits.push({ id: live.options.id, config: next })
+    },
+  })
+  ctx.provide('settings', {
+    register: (ns: string) => { registered.push(ns); return { get: () => undefined } },
+    get: () => undefined,
+  } as never)
+  bridge.apply(ctx)
+  return { ctx, edits, registered }
+}
+
 describe('apply — the trigger wiring actually fires', () => {
   it('mirrors the settings key after mounting, through the real effect machinery', async () => {
     home('{"web":{"searchProvider":"tavily"}}')
@@ -101,6 +129,22 @@ describe('apply — the trigger wiring actually fires', () => {
       // Give any (wrongly) scheduled write a chance to land before asserting silence.
       await new Promise(resolve => setTimeout(resolve, 300))
       expect(edits).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('registers the preset namespace and mirrors both keys through the one shared watch', async () => {
+    home('{"web":{"searchProvider":"tavily"},"agent-preset-registry":{"selectedDefault":"cc"}}')
+    const { ctx, edits, registered } = mountEntries([webEntry(), presetEntry()])
+    try {
+      expect(await until(() => edits.length === 2)).toBe(true)
+      expect(registered).toContain('web')
+      expect(registered).toContain('agent-preset-registry')
+      expect(edits.filter(call => call.id === 'web').map(call => call.config))
+        .toEqual([{ fetchProvider: 'http', searchProvider: 'tavily' }])
+      expect(edits.filter(call => call.id === 'agent-preset-registry').map(call => call.config))
+        .toEqual([{ default: 'standard', selectedDefault: 'cc' }])
     } finally {
       await ctx.fiber.dispose()
     }

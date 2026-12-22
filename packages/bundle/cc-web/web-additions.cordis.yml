@@ -34,3 +34,13 @@
 - id: ui-permission
   name: '@deepseek-ai/dsh-client-ui-permission-presets'
   disabled: true
+
+# The macOS computer-use native provider pends forever in a headless/normal web
+# boot (its native handshake never completes without a CUA consumer), which
+# keeps the loader from settling, which keeps the launcher's appReady from
+# committing — and every appReady-gated consumer (the settings bridge's
+# mirrors) inert. The web profile's roster (standard/cc) has no ptc agent, so
+# the provider is dead weight here; disabling it lets the boot complete.
+- id: cua-macos
+  name: '@deepseek-ai/dsh-cua-macos'
+  disabled: true

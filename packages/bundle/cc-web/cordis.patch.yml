@@ -120,3 +120,6 @@
 - id: ui-permission
   name: '@deepseek-ai/dsh-client-ui-permission-presets'
   disabled: true
+- id: cua-macos
+  name: '@deepseek-ai/dsh-cua-macos'
+  disabled: true
