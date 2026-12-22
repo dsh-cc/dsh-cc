@@ -1,7 +1,12 @@
 # Web agent-preset settings namespace: registration and mirror
 
-- **Status**: Rev 1 — awaiting one-seat review (critic; bug-fix line per the
-  delivery-gate order, PR #193 precedent)
+- **Status**: Rev 2 — folded round 1 (critic GO-WITH-CHANGES: 2×P1 watcher
+  ownership + probe coverage, 2×P2 schema divergence + UI staleness note).
+  The seat independently verified the two load-bearing claims in harness
+  source: `configEditor.edit` → `replaceConfig` → `fiber.resolveConfig`
+  live-reflects (config-editor/src/index.ts:233), and the registry entry
+  exists in the web composition (web-app cordis.patch.yml:711-714,
+  `default: standard`).
 - **Bug**: switching the default agent preset in the web profile throws
   `settings namespace "agent-preset-registry" is not registered`.
 
@@ -51,6 +56,17 @@ own Config shape for that field). Same try/warn wrapper as the existing two
 registrations. After this, the browser write lands in the user
 `settings.json` under that ns and the throw disappears.
 
+Round-1 fold (P2), intentional divergence: the registered schema is
+deliberately NARROWER than the registry entry's real Config (which also has
+a non-volatile `default`) — this blocks browser writes to `default`, at the
+cost of the describe view reporting a base without that field. A hand-edited
+section carrying extra keys hits ordinary cascade schema resolution; the
+unit suite covers that case. Known cosmetic gap (round-1 P2): the browser
+section store reloads its roster immediately after the write resolves,
+~200ms before the mirror's debounce fires, so the `isDefault` marker can
+briefly show the old default — the throw is gone and the value converges;
+not fixed here.
+
 Registration alone is a silent no-op fix (nothing reads the value back), so:
 
 ### Change 2 — mirror `selectedDefault` into the registry entry (read side)
@@ -59,8 +75,8 @@ Generalize the bridge class from "one hardcoded mirror" to "a mirror
 described by data", then run two instances:
 
 - **Mirror spec** (new, injectable): `{ ns, sourceKey, entryId, configKey }`.
-  - existing: `{ ns: 'web', sourceKey: 'searchProvider', entryId: 'web',
-    configKey: 'searchProvider' }`
+  - existing (unchanged behavior): `{ ns: 'web', sourceKey: 'searchProvider',
+    entryId: 'web', configKey: 'searchProvider' }`
   - new: `{ ns: 'agent-preset-registry', sourceKey: 'selectedDefault',
     entryId: 'agent-preset-registry', configKey: 'selectedDefault' }`
 - `readSource` (source.ts) generalizes from "read web.searchProvider" to
@@ -72,10 +88,14 @@ described by data", then run two instances:
   per-instance, exactly as today.
 - `ownership.ts` generalizes the entry id (the home-patch override scan is
   the same operation against a different entry id and name).
-- Both instances share one filesystem watch: the plugin mounts one
-  `watchHome()` whose callback schedules BOTH mirrors (one watcher, two
-  reconciles) — two independent watchers would double every event for no
-  benefit.
+- Both instances share one filesystem watch through a NAMED shared watcher
+  module (round-1 fold, P1): the watcher (directory watch, error backoff,
+  re-arm, close, and the `watch-attached` startup pass) moves OUT of the
+  per-instance class into one shared owner that schedules BOTH mirrors; each
+  mirror instance keeps only `enqueue`/`schedule` and its reconcile chain.
+  Disposal is the plugin's single `ctx.effect` closing the shared watcher —
+  no per-instance watcher exists, so one instance's teardown cannot kill the
+  other's triggers. Files list gains this module explicitly.
 - The `settings/document-updated` poke schedules both.
 
 ### Why a mirror and not "make the registry read settings"
@@ -108,27 +128,38 @@ assertion below discriminates exactly this.
 
 1. `packages/compat/web-settings-bridge/src/index.ts` — mirror
    generalization, second instance, ns registration.
-2. `packages/compat/web-settings-bridge/src/source.ts` — generalized
+2. `packages/compat/web-settings-bridge/src/watcher.ts` (NEW, round-1 fold
+   P1) — the shared directory watcher: attach, error backoff, re-arm, close,
+   and fan-out to every registered mirror's `schedule`.
+3. `packages/compat/web-settings-bridge/src/source.ts` — generalized
    `<ns>.<key>` read.
-3. `packages/compat/web-settings-bridge/src/ownership.ts` — generalized
+4. `packages/compat/web-settings-bridge/src/ownership.ts` — generalized
    entry id/name.
-4. `packages/compat/web-settings-bridge/tests/` — existing suite keeps
+5. `packages/compat/web-settings-bridge/tests/` — existing suite keeps
    passing (constructor-injected collaborators unchanged); new cases:
-   second-mirror reconcile, unset-on-absent, ownership abort, shared
-   watcher fan-out.
-5. `scripts/web-cc-probe-assert.mjs` — permanent assertion (below).
+   second-mirror reconcile, unset-on-absent, ownership abort, shared-watcher
+   fan-out to both mirrors, and a hand-edited settings section carrying an
+   extra key (the schema-divergence case below).
+6. `scripts/web-cc-probe-assert.mjs` — permanent assertion (below).
 
 ## Verification
 
 1. Unit: `CI=true npx vitest run packages/compat/web-settings-bridge`.
 2. Live probe (`node scripts/web-cc-layer-probe.mjs`, unrestricted host
    sandbox — the nested-backend hooks leg is environmental), new record step
-   `preset_default_settings`:
+   `preset_default_settings` (round-1 fold P1: the set-value path alone
+   exercises none of the new branches):
    - `settings.update('agent-preset-registry', { selectedDefault: 'cc' })`
      resolves (no throw) — the user-visible bug is gone;
    - after the bridge's debounce window, `agentPresets.defaultId === 'cc'`
-     — the default actually changed (also discriminates the volatile
-     live-reload subtlety above);
+     — the default actually changed (discriminates the volatile live-reload
+     subtlety);
+   - the persisted artifact: the profile patch's `agent-preset-registry`
+     row carries `config.selectedDefault: 'cc'` — the only assertion that
+     pins the MECHANISM (configEditor.edit), not just the outcome;
+   - the unset branch: removing the section from settings.json → after the
+     debounce window `defaultId === 'standard'` (the composition default
+     wins again);
    - a second identical update makes no further change (idempotence; the
      mirror's no-op short-circuit).
 3. `tsc -b tsconfig.packages.json`.
