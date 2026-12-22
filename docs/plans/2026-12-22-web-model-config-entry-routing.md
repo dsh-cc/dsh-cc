@@ -1,9 +1,11 @@
 # Web model configuration: entry-backed namespace routing
 
-- **Status**: Rev 3 — folded round 2 (critic GWC, N1-N7; codex NO-GO,
-  3×P1 — the two NO-GO rounds converged on the same two corners of D1
-  plus one new reset rule; both seats assess the remaining gaps as
-  specification sentences, not re-shapes). Round-1 ledger: the
+- **Status**: Rev 4 — folded round 3 (critic GWC, one new P1; codex NO-GO,
+  one new P1 + one P2 — both seats independently converged on the
+  register()-scope fix shape; the codex P1 is a generator reality the
+  plan missed: the proposed additions row fails duplicate-ID generation,
+  reproduced in memory). All remaining findings are one-sentence
+  specification folds; round 4 is the micro-confirmation pass. Round-1 ledger: the
   migration-poisoning adjudication (readUserSection reads describe().user
   — confirmed on the tree), the migration-registration adjudication
   (llm-pi-ai IS cascade-registered via the cc preset's standing mount of
@@ -138,10 +140,14 @@ For a routed ns:
   design therefore names the minimal base surgery: one protected
   `isEntryRouted(ns): boolean` hook (default `false`) consulted by
   `publish()` (skip re-resolution, revision bump, and `settings/updated`
-  emission for a routed ns) and by `register()` (a routed ns's returned
-  scope is out-of-contract — it must throw rather than silently serve
-  the user layer; today only the migration registers `llm-pi-ai` and
-  discards the scope, so nothing legitimate breaks). `getDurable`/
+  emission for a routed ns) and by `register()` (a routed ns's
+  registration SUCCEEDS but the returned scope throws on USE — never
+  during registration itself, because llm-config-migration registers
+  `llm-pi-ai` on every boot and classifies any non-"already registered"
+  registration throw as a hard failure that silently disables the whole
+  migration pass; deferring the throw to scope-method use is safe for
+  every current caller because the migration discards the scope —
+  round-3 convergence, both seats). `getDurable`/
   `installSection` consult the same hook and treat a routed ns as
   unregistered. Default-false ⇒ byte-identical behavior for compositions
   with no routes (the lazy-equivalence test pins this).
@@ -179,14 +185,23 @@ D5.4 splice exists to prevent. The rules:
   inherited face is consulted, and only to make the unset observable;
 - volatile-only validation is the harness rule verbatim; a non-volatile
   path rejects before the editor takes its locks.
-- **Final-config reset rule** (round-2 fold, codex): when the reduction
-  leaves the override's `providers` map empty — the last provider
-  removed, or a wholesale `replace({})` — the override KEY is deleted
-  (the entry-config rule already shipped at `entry-config.ts:243-249`),
-  restoring the inherited provider table instead of writing an empty
-  map that shadows it. Pinned test: remove the only override provider
-  on a composition with an inherited provider table → the composed view
-  serves the inherited providers.
+- **Final-config reset rule** (round-2 fold, codex; round-3 correction):
+  when the reduction leaves the override's `providers` map empty — the
+  last provider removed, or a wholesale `replace({})` — the config
+  handed to `configEditor.edit` is the INHERITED providers table
+  substituted into the override record (the shipped primitive's own
+  shape, `entry-config.ts:243-249`): the editor removes the config
+  override natively when the next config equals the inherited base
+  (`config-editor/src/index.ts:243-251`). Returning `{}` after deleting
+  `providers` does NOT restore anything — it writes an empty override
+  that shadows the inherited table (verified against the pinned patch
+  runtime in round 3). The routed ns's override record is the providers
+  map and nothing else (pinned: the schema admits no other override
+  keys, so last-provider removal and `replace({})` reach the same end
+  state). Pinned test: remove the only override provider on a
+  composition with an inherited provider table → the composed view
+  serves the inherited providers, and the patch row's config override
+  is GONE (native deletion), not emptied.
 - **`update`/`replace` for a routed ns** (round-2 fold): `update` merges
   the patch onto the override record (same transaction, same fence);
   `replace({})` clears the override record entirely (re-inherits). The
@@ -221,16 +236,25 @@ Credentials stay on `remote.credentials`; discovery stays on
   (rows once copied from project/flag layers stay copied) is
   pre-existing and safe-direction. Tests: legacy-only providers still
   migrate; both registration orders; surviving markers.
-- **The authored edit site** (round-2 fold): the `settings-cc` row in
-  the generated cc-web patch comes from cc-permissions and carries NO
-  config — so the route is authored as a web-additions patch row
-  (`- id: settings-cc / config: { entryRoutes: […] }`), which composes
-  onto the generated row at web-profile scope only (config is replaced
-  wholesale; the source row carries none, so the replacement is purely
-  the route table). Editing the generated file or cc-permissions is
-  wrong (clobbered on regeneration / over-scopes every cc composition).
-  Regeneration and the generator spec's row-count assertions stay
-  green.
+- **The authored edit site and the generator change** (round-2 fold;
+  round-3 correction, codex P1 — the naive row FAILS generation): the
+  `settings-cc` id already exists in the cc-permissions insert, so the
+  generator's duplicate-ID scan rejects a plain additions row with that
+  id ("unexpected duplicate id in the composed patch: settings-cc",
+  reproduced in round 3). The generator therefore gains one explicit
+  allowance: a web-additions row whose keys are a strict subset of
+  `{id, name, config}` targeting an id ALREADY present in the union is
+  emitted as a NON-INSERT OVERRIDE row and routed through the patch
+  compositor (which matches id+name and replaces config wholesale);
+  anything else from web-additions keeps the old duplicate rejection.
+  The route is then authored as exactly that row
+  (`- id: settings-cc / name: '@dsh-cc/settings/cascade' /
+  config: { entryRoutes: […] }`). Generator tests: the override row
+  composes (the emitted patch carries the settings-cc row with
+  entryRoutes in its config); a duplicate id WITHOUT the override shape
+  still rejects; the round-trip identity test stays green. Editing the
+  generated file or cc-permissions is wrong (clobbered on regeneration /
+  over-scopes every cc composition).
 - **Schema derived, not hand-maintained** (round-1 fold, both seats):
   the routed ns's schema comes from the live entry —
   `configEditor.entries() → entry.fiber.runtime.Config` — resolved at
@@ -265,7 +289,14 @@ user layer. With model config routed to the patch:
    carries the settings-cc route row; the generator spec's identity and
    count assertions stay green. The bridge itself is unchanged (the
    route is a patch row, not a bridge registration).
-3. **Live probe** (`web-cc-layer-probe.mjs`, new step `model_config_routing`):
+3. **The migration × route composition test** (round-3 fold, critic P1):
+   the direct-upgrade case mounts the ROUTE TABLE alongside the
+   migration — the migration's registration of `llm-pi-ai` succeeds
+   (scope-use throw never fires for it), the migration executes its
+   read/copy cycle, and a legacy-only provider reaches the patch.
+   Without the route table mounted, this test would not catch the
+   register()-throw stall the round-3 review found.
+4. **Live probe** (`web-cc-layer-probe.mjs`, new step `model_config_routing`):
    - `settings.mutate('llm-pi-ai', [{op:'set', path:['providers','probe-route'], value:{…}}])`
      resolves AND the probe home's profile patch `llm-pi-ai` row carries the
      provider (the persisted-artifact assertion, PR #506's discipline);
