@@ -1,6 +1,6 @@
-# Design: moa as a selectable model provider ("moa-provider"), v3
+# Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 3** — two-seat gate (substitute seat + codex
+Status: **Draft for review, round 4** — two-seat gate (substitute seat + codex
 bridge), roster reduced from three by explicit operator decision (grok bridge
 excluded). The critic seat is unspawnable on the operator's host (alias-effort
 validation rejects every named spawn); a substitute seat covers it.
@@ -139,11 +139,23 @@ Claim handling:
    executes the OUTER provider's prepared policy at step recovery; the moa
    adapter declares none, so transient tier failures surface once, visibly
    (deliberate v1 simplicity; composition deferred to §11).
-7. **Survivorship of settlements**: a classification publishes only while its
-   token equals the live slot's token at settle time; replacement (batch
-   sibling or new turn), `session/disposed`, or abort suppresses publication
-   entirely — no finalized writes, no rows, no notices, and the attach
-   controller is aborted.
+7. **Consume-close transition (atomic, F3 fold)**: the FIRST consume that serves
+   a decision for a turn performs, exactly once and in one synchronous section:
+   (a) freeze the served outcome `{claimText, turn, tier, servedRoute,
+   cacheSource}`; (b) write `tierFor(sessionId, turn)`; (c) replace `finalized`
+   with the frozen outcome; (d) queue the status row; (e) append the one `route`
+   ledger row for the turn; (f) CLOSE the live slot (`live.closed = true`,
+   disposition recorded). Subsequently, §4.4 rule 2's continuation path reads
+   `finalized`, never the classifier. A deadline crossing runs the same
+   transition with the fallback outcome frozen as the decision. Abort,
+   replacement, and `session/disposed` close the slot with disposition
+   `suppressed` and publish nothing.
+8. **Survivorship (publication authority)**: a classification settles its result
+   into the slot only while `live.token === token && live.closed === false`;
+   any other settle is dropped entirely — no slot write, no finalized write, no
+   row, no notice — and its controller is aborted. This holds whether the close
+   came from consume, deadline, abort, replacement, or disposal, so a late or
+   aborted classifier can never mutate a turn's served outcome.
 
 ### 4.4 Matching order inside `stream()` (P0-2/P1-5 fold)
 
@@ -152,11 +164,18 @@ canonicalized text of THAT CLAIM's own message (whatever its kind); `finalized =
 {claimText, turn, decision}` replaced only when a later turn binds. Frozen
 matching order:
 
-1. Last message of `options.messages` text-matches `live.claimText` → use
-   `live` (await within budget when pending).
-2. `finalized` exists, was bound at `live.turn`, and its `claimText` still
-   appears anywhere in `options.messages` → use `finalized` (continuation
-   steps: tool results now trail, the opening no longer ends the list).
+1. **Tail-window match (F2 fold)**: `live.claimText` text-matches ANY of the
+   LAST TWO messages of `options.messages` (later index wins on a tie) → use
+   `live` (await within budget when pending). The window is two, not one: the
+   main loop may append exactly one trailing runtime-context message after the
+   claimed batch (the loop builds `messages: [...claimed, context]` when the
+   projected context changed), so the fresh claim can sit at `length - 2`; a
+   deeper position would mean the claim already trailed other turns, handled
+   by rule 2 or not this turn at all.
+2. `live.closed === true` AND `finalized` exists AND its `claimText` still
+   appears anywhere in `options.messages` (compaction guard) → use `finalized`
+   (continuation steps: tool results or runtime context now trail, the opening
+   no longer ends the list).
 3. Otherwise → **lazy classification** against the current history,
    `cache: 'lazy'`, bound to `lastClaim.turn` when one exists (`bindOk: true`),
    else `turnId: -1` with `bindOk: false` (the defined missing-evidence
@@ -188,21 +207,37 @@ Terminal failures (each a named finish-chunk failure, never a silent serve):
   lowest — MUST be served, so this marks only the exhaustion of resolvable
   eligible rungs.
 
-### 4.6 Judge, escalation, restore (P1-4/P1-6/P1-7 fold)
+### 4.6 Judge, escalation, restore (P1-4/P1-6/P1-7 fold; F4/F5 fold)
 
-- **Eligibility**: `acceptance.enabled && (admissionModeEligible ||
-  providerMarked)`, where `admissionModeEligible` is today's full gate set
-  (including `validation.ok` etc., `judge.ts:158-184,419-423`) and
+- **Common gates, factored (F5 fold)**: eligibility for ACT evaluation requires
+  ALL of, independent of mode: `acceptance.enabled`; the turn is effect-free by
+  the existing judge snapshot doctrine (no executed tool calls in the turn);
+  root scope (`isSubagentAgent` guard); a distinct next rung exists on the
+  mode's ladder oracle; and retry budget remains for the origin, READ from the
+  booking state per origin (`chainCount(origin) < max-escalations` — an
+  explicit read, because `recordRetryUsed()` itself enforces invariants, not
+  the configured budget).
+- **Mode oracle**: admission mode keeps today's full gate set
+  (`validation.ok && arming.isArmed()` plus its existing companions,
+  `judge.ts:158-184,419-423`). Provider-form substitutes exactly one component:
   `providerMarked :=` the adapter bound `tierFor(sessionId, turn)` for a
-  provider-form turn. The provider-marked path substitutes `validation.ok`
-  explicitly: its ladder oracle is the adapter's RESOLVED ladder (its own
-  generation), never `validation.ladder`. Admission-mode gates are untouched.
-- **ACT order under provider-form**: the selection-departure check
-  (`agent.model.current()?.provider === 'moa'`) runs BEFORE
-  `recordRetryUsed(...)`, then the same monotonic floor/count recording, then
-  the same provenance followup dispatch — the record-then-veto ordering of the
-  admission path cannot inflate the floor under provider-form. Admission-mode
-  ordering is byte-identical (fold keeps the existing sequence there).
+  provider-form turn, with the LADDER oracle taken from the adapter's
+  RESOLVED ladder (its own generation), never `validation.ladder`. So:
+  `eligible = acceptance.enabled && commonGates && (admissionOracle ||
+  providerMarked)` — a marked tool turn or a budget-exhausted origin fails the
+  common gates regardless of marking.
+- **ACT order under provider-form (F4 fold)**: (0) re-check
+  `agent.model.current()?.provider === 'moa'`; departure vetoes and logs
+  `stale: selection left moa route` — checked BEFORE any bookkeeping; (1) the
+  same monotonic `recordRetryUsed(originSeq, fromTier, toTier)` keyed
+  `(sessionId, originSeq)`; (2) the same provenance followup dispatch;
+  (3) **never `model.select(toSelection)`** — the provider-form branch of the
+  judge's dispatch removes that call outright (today's site:
+  `judge.ts:380-388`): under provider-form the durable selection REMAINS
+  `{provider:'moa', model:'moa'}`, so the retry turn's claim passes §4.3's
+  provider gate and reaches the adapter's floor path; the escalated tier is
+  carried exclusively by the recorded floor. Admission-mode ordering and its
+  select path are byte-identical.
 - **Restore-before-park**: the session-scoped restore pass
   (`restoreEscalationFloor` over this session's durable `moa-escalation`
   followups, idempotent per session per process, `state.ts:119-140`,
@@ -245,7 +280,10 @@ pinned in the slice PR).
 ### 4.9 Durable ledger schema (r2-item-12 fold)
 
 Additive fields on `routing.jsonl`:
-- `type: 'route'`: `sessionId` (new on every new row), `via: 'provider' |
+- `type: 'route'`: `sessionId` (new on every new row; a JSON string, or the
+  literal `null` for sessionless diagnostic calls — never another session's
+  identity, and per-session readers compare by strict string equality so
+  `null` rows are excluded by construction; F6 fold), `via: 'provider' |
   'admission'` (absent ⇒ legacy), `servedTier`, `servedProvider`, `servedModel`,
   `effectiveEffort?`, `cache: 'claim' | 'lazy' | 'floor'`, `originTurnId`,
   `bindOk`, `fallbackReason?` (closed enum: `classify-failed |
@@ -261,17 +299,27 @@ Additive fields on `routing.jsonl`:
 
 - `providerInfo('moa')` → `{id:'moa', name:'moa (tiered routing)'}`;
   `listModels('moa')` → one entry or empty per §4.2's posture.
-- `resolveModel('moa', 'moa')`: context window = ladder-wide minimum; reasoning
-  efforts = **ladder-wide intersection UNION the session selection's currently
-  carried effort when one is set** — the harness validates the frozen carried
-  effort against exactly this answer at call preparation
-  (`dsh-llm/src/index.ts:905-937` throws `UNSUPPORTED_REASONING_EFFORT` before
-  the adapter sees the call, `agent-loop/src/agent.ts:611-634` tolerating only
-  `NO_ADAPTER`), so anything less would brick in-flight sessions after a ladder
-  re-arm. `reasoning` omitted when even the union is empty; `inputModalities` =
-  ladder-wide intersection; uncomputable dimensions omitted; an unresolvable
-  ladder yields the minimal honest entry `{provider, id, name}` (decisions fail
-  open per §4.5).
+- `resolveModel('moa', 'moa')` — **session-independent by design (F1 fold)**:
+  `resolveModel`/`prepareCall` receive provider/model/signal only (no session,
+  no requested effort — `dsh-llm/src/index.ts:255,1791`), so every answer must
+  be computable without learning WHO is asking:
+  - context window = minimum over individually resolvable ladder routes,
+    omitted when none resolve;
+  - reasoning efforts = the **union of advertised efforts across every
+    individually resolvable ladder route** (computed from the alias chain one
+    route at a time — meaningful even when collective ladder validation fails,
+    keeping a degenerate-mode configuration's catalog honest); `reasoning`
+    omitted only when the union itself is empty;
+  - `inputModalities` = ladder-wide intersection; uncomputable dimensions
+    omitted. The frozen carried effort is validated against exactly this union
+    at call preparation (`dsh-llm/src/index.ts:905-937` rejects before the
+    adapter sees the call), so union-wide-but-not-intersection effort always
+    passes preparation and is then clamped per tier at the FORWARD boundary
+    (below), with `effectiveEffort` recorded per serve row. Residual, owned:
+    after a re-arm that shrinks the union, a session still carrying an evicted
+    effort hits the harness's `UNSUPPORTED_REASONING_EFFORT` at step
+    preparation until the selection is re-written — surfaced loudly, healed by
+    re-selecting the route or changing effort (§6 taxonomy row).
 - Forward boundary: a carried effort absent from the tier's OWN advertised
   efforts is REMOVED from the inner options (per-tier re-clamp against that
   tier's `resolveModelInfo`).
@@ -279,9 +327,6 @@ Additive fields on `routing.jsonl`:
   and `model-aliases` namespaces (generation counter), AND each recompute
   emits `llm/models-updated` (the harness's own event for this,
   `dsh-llm/src/types.ts:26-31`) so pickers re-render.
-- §6 taxonomy row for the residual: a carried effort that leaves the ladder
-  intersection keeps being advertised via the union rule until the user changes
-  the selection (documented over-advertisement; never a step-prep rejection).
 
 ### 4.11 Coexistence and presentation (n4/n5 fold)
 
@@ -350,7 +395,7 @@ absent-preserving readers yield defaults.
 | mid-turn claim after consume | no provider-form state change (§4.3-2) |
 | `passthrough` opening | finalized if present, else fallback `no-claim` |
 | no `sessionId` in options | fallback `no-claim` (no global slot) |
-| carried effort left the ladder intersection | advertised via union rule until selection change (§4.10) |
+| carried effort evicted by a re-arm shrinking the resolvable union | harness `UNSUPPORTED_REASONING_EFFORT` at step preparation (documented residual in §4.10); healed by re-selecting the route or changing effort |
 | inner stream throws | tier call's own terminal failure; no outer retry |
 | subagent on the moa route | classification runs; judge/escalation never ACT |
 | session's tree unmounted | fail-open `tier-unresolvable` |
@@ -452,8 +497,16 @@ switch.
   Process note (self-disclosed): v2's working copy was edited toward v3 while
   the substitute's r2 review was in flight; the pinned commit bytes were never
   altered and were hash-verified by the seat.
-- **R3** (this revision): both seats re-review (fold-verification + new-finding
-  scan).
+- **R3** (`cfe6092a`): codex fold-verification NO-GO — r2 items largely
+  RESOLVED, six new findings (F1-F6): session-independent catalog contract,
+  tail-window claim matching (`[...claimed, context]` trailing runtime
+  context), atomic consume-close transition + timeout publication authority,
+  provider-form ACT prohibition on `model.select(toSelection)` made explicit,
+  common judge gates factored out of the mode oracle, sessionless ledger
+  representation. All folded into v4. Substitute seat's r3 pass in flight at
+  v4 publication; its findings fold into the same line before round-4
+  verification.
+- **R4** (this revision): both seats verify the F1-F6 folds + new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
 
