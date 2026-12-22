@@ -127,8 +127,11 @@ Claim handling:
 4. Inside `stream(options)` (single options object): resolve the decision via
    §4.4's matching order; `refusal` yields the terminal failure chunk;
    `passthrough` serves `finalized` when present, else the §4.5 fallback with
-   reason `no-claim`; `floor`/`classify` serve the computed tier subject to the
-   floor rule.
+   reason `no-claim`; a `floor` slot serves tier = floor (no classification is
+   involved); a `classify` slot serves its settled tier. `finalized` binds on
+   `classify` and `floor` serves ONLY — `passthrough` and `refusal` never
+   finalize (r3-NEW-2 fold). Floor and classify serves are subject to the
+   §4.5 floor rule.
 5. Forward: `ctx.llm.stream({...options, provider: tier.provider,
    model: tier.model, purpose: 'moa-forward', reasoningEffort: clampedOrOmitted})`,
    yielding every chunk except inner `replayState` (§4.7).
@@ -194,9 +197,12 @@ durable records alone (never a refusal while valid records exist).
 
 Fallback tier (`moa.provider.fallback-tier`, default `'blueprint'`): served on
 `classify-failed`, `classify-timeout`, `unarmed`, `tier-unresolvable`,
-`no-claim`, `lazy-impasse` — with the floor rule `serve = max(decision, floor)`
-and never below floor. `no-claim`/`lazy-impasse` serve the fallback tier — they
-are NOT terminal conditions (n1 fold).
+`no-claim`, `lazy-impasse` — where `lazy-impasse` fires specifically when the
+lazy path finds NO `source.kind === 'user'` message anywhere in the visible
+history (there is nothing to classify; r3-NEW-4 fold), and `no-claim` when a
+decision could not be associated with any claim. With the floor rule
+`serve = max(decision, floor)` and never below floor. `no-claim`/`lazy-impasse`
+serve the fallback tier — they are NOT terminal conditions (n1 fold).
 
 Terminal failures (each a named finish-chunk failure, never a silent serve):
 - `MOA_FLOOR_UNRESTORABLE` — refusal marker hit.
@@ -269,7 +275,7 @@ Inner forwards carry `purpose: 'moa-forward'` (module augmentation of
 consumer that counts or records per physical stream, verbatim list (re-verified
 by grep at S4): **context-crusher** (`defer/pass.ts:93` exclusion site),
 **cache-health** (record site), **reasoning-fold** (`index.ts:78-88` record
-site), **input-ledger** (`observe.rs` record site). Acknowledged-benign
+site), **input-ledger** (`observe.ts:110` record site). Acknowledged-benign
 consumers left untouched: `session-checkpoint-policy` (double flush is
 idempotent). Verified-clean-by-construction: advisor-watchdog,
 compaction-cost-gate, dsh-timeline main-request filter, session-title, token
@@ -498,15 +504,22 @@ switch.
   the substitute's r2 review was in flight; the pinned commit bytes were never
   altered and were hash-verified by the seat.
 - **R3** (`cfe6092a`): codex fold-verification NO-GO — r2 items largely
-  RESOLVED, six new findings (F1-F6): session-independent catalog contract,
-  tail-window claim matching (`[...claimed, context]` trailing runtime
-  context), atomic consume-close transition + timeout publication authority,
-  provider-form ACT prohibition on `model.select(toSelection)` made explicit,
-  common judge gates factored out of the mode oracle, sessionless ledger
-  representation. All folded into v4. Substitute seat's r3 pass in flight at
-  v4 publication; its findings fold into the same line before round-4
-  verification.
-- **R4** (this revision): both seats verify the F1-F6 folds + new-finding scan.
+  RESOLVED, six new findings (F1-F6: session-independent catalog contract,
+  tail-window claim matching, atomic consume-close, ACT prohibition on
+  `model.select(toSelection)`, common judge gates factored, sessionless ledger
+  representation). All folded into v4. Substitute seat: **GO-WITH-CHANGES** —
+  all 19 folds RESOLVED; NEW-1 (P1, union session-scope — satisfied by F1's
+  ladder-route union, which is strictly wider and session-independent), NEW-2 /
+  NEW-4 (P2 wording pins), NEW-3 (nit typo); all folded here. Process notes:
+  (a) v4 drafting ran during the substitute's r3 window — pinned commit bytes
+  were never altered and the seat hash-verified them; from r4 onward all
+  drafting freezes while ANY review is in flight. (b) The substitute
+  self-disclosed an accidental `git checkout cfe6092a -- <doc>` +
+  `git restore --staged` executed mid-review on a then-clean worktree — net
+  content effect zero, reviewed bytes re-verified against the `/tmp` staged
+  copy; disclosed verbatim for the record.
+- **R4** (this revision): both seats verify the F1-F6 + NEW-1..4 folds +
+  new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
 
