@@ -265,10 +265,9 @@ Credentials stay on `remote.credentials`; discovery stays on
   identity test stays green.
   The route is then authored as exactly that row
   (`- id: settings-cc / name: '@dsh-cc/settings/cascade' /
-  config: { entryRoutes: […] }`). Generator tests: the override row
-  composes (the emitted patch carries the settings-cc row with
-  entryRoutes in its config); a duplicate id WITHOUT the override shape
-  still rejects; the round-trip identity test stays green. Editing the
+  config: { entryRoutes: […] }`) — the authored row always carries the
+  name, so the absent-name wildcard case never arises for this row.
+  Editing the
   generated file or cc-permissions is wrong (clobbered on regeneration /
   over-scopes every cc composition).
 - **Schema derived, not hand-maintained** (round-1 fold, both seats):
