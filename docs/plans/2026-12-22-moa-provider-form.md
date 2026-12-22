@@ -1,11 +1,20 @@
-# Design: moa as a selectable model provider ("moa-provider")
+# Design: moa as a selectable model provider ("moa-provider"), v2
 
-Status: **Draft for review** — two-seat gate (critic + codex bridge), roster reduced
-from three by explicit operator decision (grok bridge excluded).
+Status: **Draft for review, round 2** — two-seat gate (critic-proxy + codex bridge),
+roster reduced from three by explicit operator decision (grok bridge excluded).
+The critic seat was unspawnable on the operator's host (alias-effort validation
+rejects every named spawn); a substitute seat reviews this revision.
 
 Source baseline: `next` @ `6421b818` (branch `feature/moa-provider-form`).
 Feature family: moa (tiered cascade routing), interaction realm. Harness line:
 deepseek-harness 0.3.0-rc.4 (the pinned sibling line of `next`).
+
+v2 summary of re-architecture (round-1 folds): classification moved from inside
+adapter `stream()` to claim time (`agent/inbox/claimed`, parked per-session and
+consumed by the adapter) — this repairs the two P0 findings (turn identity/order,
+and decisions arriving after the claim bind). Remaining folds repair retry
+ownership, replay stripping, judge eligibility, ledger truth, accounting,
+registration ownership, cancellation, and the gate fixtures.
 
 ## 1. Goal and v1 scope
 
@@ -17,334 +26,462 @@ command path (`packages/compat/cc-plugin-loader/src/commands.ts:323`), and ACP
 (`packages/acp/cc-acp/src/session.ts:307`). The **web lane has none**: web prompt
 admission is owned by the harness session-controller, whose `prompt()` goes straight
 to `agent.followup(message)` with no hook (deepseek-harness
-`packages/api/session-controller/src/commands.ts`, verified 0 occurrences of any
-admission seam in the running 0.3.0-rc.4 bundle). The result (live-verified
-2026-12-22): with `moa.enabled: true`, a web CC-preset session produces zero
-classification rows and zero `kind:"moa"` events, while TUI sessions against the same
-settings classify normally.
+`packages/api/session-controller/src/commands.ts`; the running 0.3.0-rc.4 bundle
+contains zero admission-hook references). Live-verified 2026-12-22: with
+`moa.enabled: true`, a web CC-preset session produces zero classification rows and
+zero `kind:"moa"` events, while TUI sessions against the same settings classify
+normally.
 
-**Goal**: make moa available in every lane uniformly by exposing it as a **registered
-LLM provider** — a catalog route `moa` selecting the provider named `moa` — that any
-lane's model picker can select and any lane's request dispatch can serve, with no
-change to upstream harness code.
+**Goal**: expose moa as a **registered LLM provider** — catalog route
+`{provider: 'moa', model: 'moa'}` — selectable in every lane's model picker and
+servable by every lane's request dispatch, with no change to upstream harness code.
 
 **v1 scope**:
 
-- A new adapter module in the moa package implementing the harness `LlmAdapter`
-  contract, registered through the public `ctx.llm.registerAdapter()` seam.
-- Classification inside the adapter's `stream()`: classify once per genuine new user
-  opening per session, then forward the request to the chosen tier's real route.
-- Judge/escalation integration that preserves the current behavior contracts
-  (floor, retry budget, crash-recovery) adapted to the fact that the session's
-  durable selection is now the literal `moa` route and no longer carries a tier.
+- A new adapter module family in the moa package implementing the harness
+  `LlmAdapter` contract, registered through the public `ctx.llm.registerAdapter()`
+  seam (`dsh-llm/src/index.ts:383`).
+- Classification triggered at claim time (`agent/inbox/claimed`), parked per
+  session, and consumed by the adapter's `stream()`; one classification per genuine
+  user opening per session.
+- Judge/escalation integration preserving current behavior contracts (floor,
+  retry budget, crash-recovery) adapted to the session's durable selection being
+  the literal `moa` route.
 - Catalog advertisement sufficient for every lane's model picker (TUI, web, ACP).
-- Coexistence rules with the existing admission-mode activation (`moa.enabled`).
+- Coexistence rules with admission-mode activation (`moa.enabled`).
 - Verified behavior parity between the TUI and web profiles.
 
-**Non-goals** (v1): changing the upstream harness in any way; making provider-form
-the default experience (selection is explicit); retry-then-stream withdrawal;
-tool-turn escalation replay (already a deferred cross-lane item); the acceptance
-judge becoming default-on; multi-escalation chains by default.
+**Non-goals** (v1): upstream harness changes; provider-form as the default
+experience; retry-then-stream withdrawal; tool-turn escalation replay (a deferred
+cross-lane item); the acceptance judge becoming default-on; multi-escalation
+chains by default; replay-state continuation across turns under provider-form
+(explicitly withdrawn, §4.7).
 
-## 2. Decision record
+## 2. Decision record (unchanged from v1)
 
 | Option | Change surface | Works in web | Verdict |
 |---|---|---|---|
-| A. Upstream pre-admission hook in session-controller `prompt()` | upstream harness + dsh-cc wiring | yes | Rejected: requires an upstream change the operator cannot make |
+| A. Upstream pre-admission hook in session-controller `prompt()` | upstream + dsh-cc wiring | yes | Rejected: requires upstream change |
 | **B. moa as a registered LLM provider (this design)** | dsh-cc only | **yes** | **Chosen** |
-| C. Wrap `agent.followup`/`agent.steer` from an `agent/created` listener | dsh-cc only | yes | Rejected: monkey-patching runtime internals; drifts with every upstream release; duplicate-wrap hazards on resume |
+| C. Wrap `agent.followup`/`agent.steer` from an `agent/created` listener | dsh-cc only | yes | Rejected: monkey-patching internals; drift and duplicate-wrap hazards |
 
-Why B is mechanically possible on this harness line (all verified against the
-installed 0.3.0-rc.4 build):
+Mechanical enablers (verified against the installed 0.3.0-rc.4 build):
+`registerAdapter` is a public seam used by every adapter plugin at mount; the
+adapter contract (`dsh-llm/src/index.ts:160-290`) offers `providerInfo`,
+`providerRetryPolicy`, `listModels`, `resolveModel` (the adapter-owned override —
+NOT `resolveModelInfo`, which is a runtime wrapper at `:755`), `prepareCall`, and
+the abstract `stream(options)`; `listProviders()` is `@Remote` (`:462`), so one
+shared catalog serves every lane; dispatch reaches the adapter downstream of the
+frozen-selection invariant. The pi-ai protocol table
+(`dsh-llm-pi-ai/src/provider.ts:31`) is a closed four-entry map, and no harness
+package contains a `systemone` protocol adapter, so `moa` is a standalone
+provider, never a pi-ai protocol.
 
-- `LlmRuntime.registerAdapter(providers: string[], adapter: LlmAdapter)` is a public
-  registration seam (`dsh-llm/src/index.ts:383`) used by every adapter plugin
-  (pi-ai and both deepseek-account adapters call it at mount).
-- `listProviders()` is a `@Remote` method (`dsh-llm/src/index.ts:462`), so every lane
-  reads one shared catalog; `LlmAdapter.listModels()` exists precisely so adapters
-  can offer GUI-selectable models (`dsh-llm/src/index.ts:243` region: "adapters used
-  there must advertise their available models").
-- Dispatch into the adapter happens downstream of the frozen-selection invariant
-  (`agent/request` refuses route changes since rc.2), so the adapter does not
-  conflict with it: the frozen selection genuinely is the `moa` route, and the
-  adapter's internal classification + forwarding is invisible to the invariant.
-- The protocol table of pi-ai (`dsh-llm-pi-ai/src/provider.ts`) is closed and
-  deliberately narrow, so `moa` is a standalone provider — never a pi-ai protocol.
+Prior art: the original design kept `/model moa` rejected on the doctrine "moa is a
+policy, not a model" (2026-10-09 tiered-cascade §3.1, §10 deferred). That doctrine
+predates the driver-admission architecture that created the lane gap.
 
-Prior art revisited: the original moa design (2026-10-09-tiered-cascade §3.1) kept
-`/model moa` rejected on the doctrine "moa is a policy, not a model", and §10 listed
-a `/model moa` convenience as deferred. That doctrine predates the driver-admission
-architecture that later created the lane gap this design closes.
-
-## 3. Probe evidence (phase-0, all executed)
+## 3. Probe evidence (phase-0, all executed; round-1 spot-checks folded)
 
 | Probe | Result | Evidence |
 |---|---|---|
-| P-web-gap (real surface) | web CC session, `moa.enabled: true`: zero classification rows in `~/.dsh/moa/routing.jsonl` for the day; zero `kind:"moa"` events in the session transcript; TUI ledger rows exist for the same settings | `grep -c <date> routing.jsonl` → 0; transcript grep → 0 |
-| P-classify-sites | classification exists only inside `routeAdmission` (`packages/interaction/moa/src/router.ts:342,346`), invoked solely through host-called `routeBeforeAdmission`; the three `apply()` listeners never classify | source read; running pool lib greps |
-| P-arm | the web pool's own `validateArming()` against the operator's real settings returns `ok: true` with a `[A,A,B,C]`-shaped ladder — arming is not the web failure | probe script driving pool lib, exit 0 |
-| P-register | `registerAdapter`/`listModels`/`providerInfo`/`resolveModelInfo`/`prepareCall`/`stream` contract surface; `listProviders` is `@Remote` | `dsh-llm/src/index.ts:383,462` and contract region read |
-| P-protocol | pi-ai protocol table is a closed four-entry map; no `systemone` adapter exists anywhere in the harness (the `systemone` protocol string is dsh-cc-side metadata) | `dsh-llm-pi-ai/src/provider.ts:31`; harness-wide grep → 0 |
-| P-turn-visibility | `GenerateOptions` carries `provider`, `model`, `reasoningEffort?`, `messages`, `system?`, `tools?`, `toolHistory?`, `sessionId?`, `purpose?`, `signal?` — no turn id; the adapter sees session identity + full message history | `dsh-llm/src/types.ts:564-605` |
-| P-retry | an escalation retry turn is a followup whose opening carries `source.kind === 'moa-escalation'`; the current classifier gate skips any non-`user` opening (`router.ts:332`) | repo source read |
-| P-stamp (partial, live probe deferred to §8) | under the retired request-overlay, transcripts stamped the *resolved wire model*; under provider-form the envelope is the `moa` route, so assistant-message model stamps are expected to read `moa` — a documented truth regression, mitigated in §5.6; **inferred** until the §8 live probe pins it | transcript forensics from the overlay era; §8 P-stamp-live |
+| P-web-gap | web CC session, `moa.enabled: true`: zero rows for the day, zero `kind:"moa"` events; TUI rows exist on the same settings | ledger/transcript greps, exit 0 |
+| P-classify-sites | classification lives only inside `routeAdmission` (`moa/src/router.ts:342,346`), solely through host-called `routeBeforeAdmission`; the three `apply()` listeners never classify | source + running pool lib greps |
+| P-arm | the web pool's own `validateArming()` against the operator's real settings returns `ok: true` (`[A,A,B,C]` ladder) | pool-lib probe, exit 0 |
+| P-register | `LlmAdapter` members are `providerInfo`/`providerRetryPolicy`/`listModels`/`resolveModel`/`prepareCall`/`stream`; catalog entries need `{provider, id, name}`; empty `reasoning.efforts` is rejected by the runtime | `dsh-llm/src/index.ts:160-290,700,768,840,917` |
+| P-retry-default | `providerRetryPolicy() → undefined` resolves to the DEFAULT policy (`DEFAULT_MAX_RETRIES = 5`); disabling outer retries requires an explicit returned policy | `dsh-llm/src/retry-policy.ts:15` |
+| P-replay-strip | `forAdapter()` removes `replayState` from history whose `source.provider` is owned by a different adapter | `dsh-llm/src/index.ts:1021` |
+| P-turn-visibility | `GenerateOptions` carries `provider`, `model`, `reasoningEffort?`, `messages`, `system?`, `tools?`, `toolHistory?`, `sessionId?`, `purpose?`, `signal?` — no turn id | `dsh-llm/src/types.ts:564-605` |
+| P-child-inherit | children inherit `parent.model.current()` into their options unless overridden | `dsh-subagent/src/child-agent.ts:67-78` |
+| P-stamp | expected: assistant stamps record the outer (`moa`) route; frozen by G-stamp rather than guessed | §8 |
 
 ## 4. Architecture
 
 ### 4.1 Shape
 
-One new module family in `packages/interaction/moa`:
-
 ```
-src/
-  provider/adapter.ts        # LlmAdapter implementation (classify-then-forward)
-  provider/catalog.ts        # providerInfo/listModels/resolveModelInfo answers
-  provider/registration.ts   # idempotent registerAdapter() call + diagnostics
-  provider/decision-cache.ts # per-session opening-signature -> tier decision store
-```
-
-One new preset row in `packages/preset/cc/agent.shared.cordis.yml` (the same tree the
-TUI `agent.cordis.yml` and the web wrapper `agent.web.cordis.yml` both include), so
-every CC lane mounts it identically:
-
-```yaml
-- id: moa-provider
-  name: '@dsh-cc/moa/provider'
+packages/interaction/moa/src/
+  provider/adapter.ts        # LlmAdapter: consume parked decision, forward, replay-strip
+  provider/catalog.ts        # providerInfo/listModels/resolveModel answers
+  provider/registration.ts   # module-slot registration ownership + surviving-owner election
+  provider/pending.ts        # per-session parked decisions (claim-time parked)
+  provider/settings.ts       # moa.provider.* namespace extension
+preset row: packages/preset/cc/agent.shared.cordis.yml — `- id: moa-provider`
   inject: ['llm', 'settings', 'ccModelRoutes']
 ```
 
-Placement: immediately after the existing `- id: moa` row (the row reuses moa's
-runtime-state module). The ACP lane composes the same preset tree, so it sees the
-route too.
+The new preset row lands immediately after the existing `- id: moa` row in the
+shared body that both the TUI preset and the web wrapper include; ACP composes the
+same tree. `agent/inbox/claimed` fires for every agent in every lane
+(agent-level emit), which is what makes claim-time triggering lane-neutral.
 
 ### 4.2 Route identity
 
-- Provider id: `moa`. Model ids advertised by `listModels`: exactly one, `moa`.
-- The route `{provider: 'moa', model: 'moa'}` is selectable in any lane's picker
-  because `listProviders()` enumerates registered adapters and the adapter advertises
-  the model through `listModels` (the GUI membership requirement documented on the
-  adapter contract).
+Provider id `moa`; `listModels('moa')` advertises exactly one model, `moa`, named
+`moa (tiered routing)`. `{provider: 'moa', model: 'moa'}` is therefore selectable in
+every lane's picker.
 
-### 4.3 The adapter: classify-then-forward inside `stream()`
+### 4.3 Claim-time classification (the v2 core)
 
-For each `stream(options)` call where `options.provider === 'moa'`:
+Terminology: a **parked decision** is a per-session slot
+`(turn, openingText, kind, result)` where `kind ∈ 'classify' | 'floor'`. One live
+slot per session id; a new claim replaces it. A separate finalized
+`(signature → {turn, tier, served})` entry per session survives the live slot for
+same-turn step reuse (bounded at one entry; no LRU history — see folding note E1).
 
-1. **Resolve the decision for this request** from the per-session decision cache
-   (§4.4): keyed by `(options.sessionId, openingSignature)` where the signature is
-   the canonicalized text of the last message in `options.messages` whose
-   `source.kind === 'user'`. Cache hit → use it.
-2. **Cache miss** → produce one:
-   - If the opening carries a non-`user` source kind (moa-escalation provenance,
-     workflow completion, notices): skip classification and resolve the recorded
-     escalation floor when one exists (§4.6); otherwise fall back (§4.5).
-   - If arming validation fails (degenerate ladder, unresolved judge route): fall
-     back (§4.5) and record the unarmed reason once per process.
-   - Otherwise run the same classification used today (legacy classifier with the
-     same routing question and budgets, reused from the existing moa router code,
-     extracted for this dual use; System One call stays on the dsh-cc side channel,
-     never through `ctx.llm.stream`, so no self-recursion).
-3. **Forward**: call `ctx.llm.stream(chosenTierRoute, options-with-route-rewritten)`
-   and yield every chunk. The inner call is a full second dispatch through the llm
-   runtime, so tier routes get their own retry policy, accounting, and `llm/stream`
-   observability. The outer `moa` stream declares no retry policy
-   (`providerRetryPolicy` returns `undefined`).
-4. **Progress surface**: on producing a routing decision, write the same
-   `routing.jsonl` classification row shape as today (plus `via: 'provider'`), so the
-   sidecar ledger stays the single truth for both activations.
+**At `agent/inbox/claimed`** (the listener already mounted by the moa plugin):
 
-Failure containment: any error in classification or tier resolution resolves to the
-fallback (§4.5) — never thrown into the caller's pipeline beyond what the inner
-tier call itself throws.
+1. If the claim's `agent.model.current()?.provider !== 'moa'`, the provider-form
+   path does nothing (admission mode's listener path runs exactly as today — and
+   its own classification gate additionally refuses whenever the current pair IS
+   the `moa` route, so admission routing can never classify a provider-form
+   session; hard exclusion written into `routeAdmission`).
+2. If `message.source.kind !== 'user'` (escalation provenance, workflow
+   completion, notices): park `{kind: 'floor', floor: bookkeeping.floorFor(originSeq)}`
+   for the claim's turn; empty floor parks a refusal marker instead (§4.6).
+   No classification is started, ever, for a non-user opening.
+3. Otherwise: start classification **detached** (budgets of §5), input the claimed
+   message text plus the session's visible context as today, and park
+   `{kind: 'classify', pending}` for the claim's turn. When it settles, the slot
+   becomes `{kind: 'classify', tier, probabilities, latencyMs}` or a fallback
+   outcome (`{servedTier, reason}`).
 
-### 4.4 Decision cache and turn boundary
+**Inside the adapter's `stream(options)`** (`options.provider === 'moa'`):
 
-- Key: `(sessionId, openingSignature)`. Value: `{tier, probabilities, latencyMs, at}`.
-- Sessions without a `sessionId` in `GenerateOptions` are classified by signature
-  alone with a smaller per-process map (diagnostic, not a target population: the
-  main-loop path always carries a session id).
-- Steps within a turn hit the same opening (the last user message is unchanged), so
-  tool-call continuation steps reuse the decision — exactly one classification per
-  genuine user opening per session, matching admission-mode cardinality.
-- Capacity: bounded LRU (default 256 entries); eviction never affects correctness
-  (a miss re-classifies).
-- Cancellation: an in-flight classification honors `options.signal`.
+1. Compute the trailing user-message text signature from `options.messages`
+   (the last message whose `source.kind === 'user'`).
+2. Consume the session's slot (sessionId from `options.sessionId`; when absent, a
+   process-global slot keyed by that signature — diagnostic population):
+   - matching live slot, settled → its decision;
+   - matching live slot, pending → await it within the remaining call budget,
+     else fall to §4.5 fallback with reason `classify-timeout`;
+   - matching finalized entry (same-turn retry step / later step) → its decision;
+   - no match (park lost: compaction between claim and stream, process slot loss)
+     → **lazy classification** here and now against the current history, tagged
+     `cache: 'lazy'` in the ledger; this is a degraded fallback path, never the
+     design path (folding note E2);
+   - refusal marker → terminal failure chunk (§4.6), no serve.
+3. Floor check: if bookkeeping for this session holds an active floor above the
+   decision's tier, the served tier is the floor (never below).
+4. **Forward**: `ctx.llm.stream({...options, provider: tier.provider,
+   model: tier.model, purpose: 'moa-forward', reasoningEffort: clamped})` — a
+   single options object (folding note E3). Yield every chunk except:
+   **the inner stream's `replayState` is stripped before yielding `finish`**
+   (§4.7). The forward carries purpose `moa-forward` (§4.8 accounting).
+5. **Bind on first consume**: write `tierFor(turn)` from the slot's turn,
+   queue the status row, and append one `type: 'route'` ledger row (§4.9). Later
+   steps of the same turn consult the finalized entry only.
 
-### 4.5 Fail-open: the fallback tier
+Cardinality: one classification per genuine user opening per session, matching
+admission mode. Identical repeated submissions are two claims and two decisions;
+an edited prompt is a new claim and a new classification — both matching
+admission mode's per-admission semantics.
 
-Admission-mode fail-open serves the live selection; under provider-form the live
-selection is `moa` itself, so fail-open must name a tier. New settings key
-`moa.provider.fallback-tier`, default `blueprint`, validated at decision time
-(resolves to a concrete route; an unresolvable fallback refuses to register a
-decision and the adapter falls to the next-resolvable lower rung with a warn-once).
-Every fallback serve writes a ledger row with `fallbackReason` (same vocabulary the
-context-routing rows use today: `below-min-top-probability`-style reasons where
-applicable, plus `unarmed: <reason>`, `classify-failed`, `judge-route-unresolved`).
+### 4.4 Turn identity (folding note E1)
+
+Turn association comes from the claim event (which carries `{agent, message,
+turn}`), never from text heuristics alone: the slot records the claim's turn; the
+stream-time match on signature only *finds the slot*, and `turn` is read from it.
+Escalation provenance is resolved at claim time before any classification
+consideration (step §4.3-2 precedes §4.3-3 structurally), so a retry turn can
+never hit the previous turn's classification path.
+
+Mid-turn compaction: if the opening is replaced between claim and stream, the
+signature match fails and the lazy path fires (the classifier then sees the
+post-compaction history — a documented divergence; classified rows carry
+`cache: 'lazy'`).
+
+### 4.5 Fail-open: fallback tier and terminal failure
+
+`moa.provider.fallback-tier` (default `'blueprint'`): served on any
+classification-failure path (`classify-failed`, `classify-timeout`, `unarmed`,
+`tier-unresolvable`, `lazy` impasse). Downward-never: no outcome may serve a tier
+below an active floor; when the fallback rung is below the floor and the floor's
+route is unavailable, the adapter yields a terminal failure chunk with code
+`MOA_FLOOR_UNRESTORABLE` and performs no serve.
+
+Terminal catalogue (each is a named finish-chunk failure, never a silent serve):
+`MOA_FLOOR_UNRESTORABLE` (floor unavailable/refusal marker),
+`MOA_NO_SERVABLE_RUNG` (no ladder rung — including the fallback — resolves to a
+registered adapter, or the fallback itself is already the lowest rung),
+`MOA_SELF_ROUTE` (a resolved tier route names provider `moa`; detected at
+resolution per use, fail loud once per process).
 
 ### 4.6 Judge and escalation integration
 
-The acceptance judge (shared with admission mode) reads tier and opening capture
-from moa's runtime-state maps. Provider-form must feed the same maps:
+- **Eligibility under provider-form**: the existing gate
+  `acceptance.enabled && arming.isArmed()` cannot serve provider-form (the
+  arming machine legitimately disarms on an explicit selection). v2 gate:
+  `acceptance.enabled && (admissionArmed || providerMarked)`, where
+  `providerMarked := tierFor(turn)` was written by the adapter's bind step.
+  Admission-mode behavior is byte-identical when `providerMarked` never occurs.
+- **Escalation dispatch under provider-form**: `recordRetryUsed(originSeq,
+  fromTier, toTier)` and the floor/retry-count bookkeeping run EXACTLY as today
+  (monotonic floor, monotonic count, `fromTier` equal to the live floor,
+  restore from durable followup records — `state.ts:119-140`,
+  `escalation-restore.ts`). What changes is the serving hand-off: the judge no
+  longer calls `model.select(toSelection)`; instead it records the floor in the
+  shared state (as today) and dispatches the same provenance followup. The retry
+  turn's claim parks `{kind: 'floor'}` (§4.3-2); the adapter serves the floor
+  without classifying. A refusal marker (floor unrestorable) yields the
+  `MOA_FLOOR_UNRESTORABLE` terminal chunk — this is the explicit refusal outcome
+  replacing admission mode's "serve the durable selection" anchor, which
+  provider-form cannot express (the durable selection is the route itself).
+- **Mid-flight veto**: admission mode's disarm-veto becomes
+  selection-departure-veto: at ACT time the judge checks
+  `agent.model.current()?.provider === 'moa'`; a departure mid-flight vetoes the
+  escalation and logs `stale: selection left moa route` in the judge ledger
+  (folding note E4).
+- **Subagent turns**: judge/escalation remain root-scoped through the existing
+  `isSubagentAgent` guards, unchanged (§7).
 
-- **Capture and bind**: the existing `agent/inbox/claimed` listener already captures
-  openings. The adapter publishes `(sessionId, openingSignature, tier)`; the bind
-  step today matches a parked admission to the claim — extended to match a parked
-  provider decision by the same signature. `tierFor(turn)` is written identically.
-- **Status row**: the classifying decision still produces one `moa: routed → <tier>`
-  row per decision, surfaced through the same queued-row mechanism (transcript
-  `kind:"moa"` notice), which is the lane-neutral surface (web has no statusline).
-- **Escalation retry**: the judge selects the target tier by recorded bookkeeping,
-  then dispatches the escalation followup. Under provider-form the judge cannot
-  `model.select()` a tier (the selection must stay `moa`); instead it records the
-  escalation floor in the shared state keyed by `(sessionId, originSeq)`, and the
-  retry turn's opening carries `source.kind === 'moa-escalation'` with its
-  provenance (`originSeq`, `toTier`) — the adapter detects the provenance-bearing
-  opening and serves the recorded floor **without classifying** (mirrors the
-  admission-mode skip at `router.ts:332`).
-- **Crash/resume**: the durable anchor changes. Today the tier survives in the
-  session-persisted selection; under provider-form the selection is `moa`, so tier
-  and floor restore rely solely on the durable escalation followup records
-  (`restoreFromEscalations`, already event-sourced) and re-classification of the
-  latest opening when no floor exists. The doc's invariant: a crash between
-  escalation dispatch and retry turn never serves a tier below the recorded floor.
-- **Out of scope** (unchanged): escalation remains limited to effect-free turns,
-  single escalation per stop unless configured otherwise.
+### 4.7 Replay-state policy (folding note E5)
 
-### 4.7 Catalog answers
+The loop stamps assistant messages with the outer route while the inner stream
+may emit adapter-private `replayState`; `forAdapter()` (`d-sh-llm/src/index.ts:1021`)
+strips history replay state owned by another adapter, which would silently
+degrade the NEXT inner dispatch. v1 policy: **the moa adapter never yields inner
+`replayState` outward** (stripped at the boundary, before `finish`), so no
+foreign-owned replay state is ever stamped. Consequence: upstream-native replay
+continuation is withdrawn for served turns in v1 — a documented behavior
+concession owned by G-stamp's assertions. Restoration (adapter-owned replay
+wrap/unwrap keyed by tier) is listed in §11 Deferred.
+
+### 4.8 Accounting and purpose tagging (folding note E6)
+
+`llm/stream` observers see both the outer (`moa`) and inner (tier) dispatches. To
+keep per-physical-request counters truthful, the inner forward carries
+`options.purpose = 'moa-forward'` (a `LlmRequestPurpose` value added by module
+augmentation in the moa package), and the two known counting consumers are
+adjusted in-repo to skip that purpose: `packages/context/context-crusher/...`
+(counter increment site) and `packages/observability/cache-health/...` (record
+site). A unit pin per consumer asserts one physical request increments each
+counter exactly once (G-account in §8). Durable token usage is folded from
+assistant settlements and is therefore not double-charged by construction; the
+claim is pinned by the same gate.
+
+### 4.9 Durable ledger schema (folding note E7)
+
+Additive fields on `routing.jsonl` `type: 'route'` rows (additive-only; no field
+removals): `via: 'provider' | 'admission'` (absent ⇒ legacy admission),
+`servedTier`, `servedProvider`, `servedModel`, `effectiveEffort?`,
+`cache: 'claim' | 'lazy' | 'floor'`, `originTurnId`, `bindOk: boolean`,
+`fallbackReason?: ProviderFallbackReason` where the reason enum is CLOSED:
+`'classify-failed' | 'classify-timeout' | 'unarmed' | 'tier-unresolvable' |
+'lazy-impasse' | 'no-claim'` (folding note E8: no templated reason strings; the
+diagnostic detail goes to the log, not the row).
+
+New `type: 'serve'` row per forwarded request: `{type:'serve', sessionId, turnId,
+tier, provider, model, effort?}` — emitted at each successful forward so later
+steps are accounted even when they reuse a finalized decision.
+
+Reader-mode awareness: every reader that reconstructs a concrete selection from
+ledger rows (`arming.rehydrateFromSidecar`, `escalation-restore`, the router's
+resume path; implementation-time grep pinned in S3) skips rows with
+`via: 'provider'` when deriving the USER-selection baseline, and never treats
+provider rows as user writes. The sidecar writer's swallowed failures: a missing
+ledger write is not a routing failure, but the bind step must still succeed —
+`bindOk` records it; a serve with `bindOk: false` is the defined
+missing-evidence outcome.
+
+### 4.10 Catalog answers
 
 - `providerInfo('moa')` → `{id: 'moa', name: 'moa (tiered routing)'}`.
-- `listModels('moa')` → one entry `moa` with `name: 'moa (tiered routing)'`.
-- `resolveModelInfo('moa', 'moa')`: advertise the **minimum context window across
-  the resolved ladder** (conservative for input budgeting), the **intersection of
-  advertised reasoning efforts across the ladder** mapped into the catalog
-  vocabulary, and `inputModalities` as the ladder-wide intersection. Computed
-  lazily per registration and invalidated on alias/settings changes (same
-  invalidation cadence as arming today).
+- `listModels('moa')` → `[{provider: 'moa', id: 'moa', name: 'moa (tiered routing)'}]`.
+- `resolveModel('moa', 'moa')` (the adapter-owned override): context window =
+  minimum across the resolved ladder; reasoning efforts = the ladder-wide
+  intersection mapped to catalog ids, **the `reasoning` field omitted entirely
+  when the intersection is empty** (never `efforts: []`, which the runtime
+  rejects); `inputModalities` = ladder-wide intersection; any metadata dimension
+  it cannot compute is omitted (never guessed). An unresolvable ladder yields the
+  minimal honest entry `{provider, id, name}` (the route remains selectable;
+  classification fails open per §4.5).
+- Effort remapping before forward: a carried effort absent from the tier's
+  advertised efforts is **removed** from the inner options (never forwarded
+  unsupported effort; mirrors withTier's re-validation).
+- Invalidation: catalog answers are recomputed whenever the signals that drive
+  arming fire — `settings/updated` for the `moa` and `model-aliases` namespaces —
+  and a catalog generation counter is bumped on those events; `resolveModel`
+  serves the generation current at call time (never a successful-arming
+  short-circuit).
 
-### 4.8 Coexistence with admission mode
+### 4.11 Coexistence and selection semantics
 
-- Selecting the `moa` route is an explicit `/model`-class write. The existing
-  arming machine treats any explicit selection off the boot pair as disarm — so a
-  session that selects `moa` disarms admission mode while provider-form serves it.
-  The two activation modes are mutually exclusive per session by construction.
-- `moa.enabled: false` no longer gates provider-form: selection is the consent.
-  (Admission mode remains settings-gated as today.) The judge honors the same
-  `moa.acceptance.*` toggles for both modes.
-- The statusline (TUI-only) renders adapter decisions through the existing moa
-  channel as `<resolved-tier-model> ◂ <tier>`, replacing the bare selection label —
-  consistent in every lane that has a status surface.
+- Selecting the `moa` route is an explicit `/model`-class write; admission mode
+  disarms on it (existing truth table), provider-form serves the session.
+  Conversely, admission routing never classifies a provider-form session
+  (§4.3-1's hard exclusion inside `routeAdmission`).
+- `moa.enabled` gates admission mode only; provider-form's consent is the
+  selection itself. `moa.acceptance.*` governs the judge in both modes.
+- The statusline (TUI) renders provider-marked turns as
+  `<served-model> ◂ <tier>` through the existing moa channel; the transcript
+  status row remains the lane-neutral surface (§4.3-5).
+- **Presentation concession (v1)**: a provider-form status row is queued at bind
+  time (first consume at stream time) and lands at the next pre-step splice —
+  within a multi-step turn, or at the start of the next turn for a single-step
+  turn; a session that ends before any later step expires the row. Rows carry
+  `originTurnId` and can never be attributed to the wrong turn; the ledger is
+  the authoritative timeline.
 
-### 4.9 Truth and bookkeeping policy
+### 4.12 Registration ownership and session isolation (folding note E9)
 
-- Assistant-message model stamps are expected to record the `moa` route (the frozen
-  selection). This is an accepted, documented tradeoff of provider-form; the §8
-  live probe asserts the actual stamp to freeze the behavior. Per-turn real model
-  truth lives in the sidecar ledger (`routing.jsonl` rows now carry the served
-  tier's provider/model pair) and in the status row.
-- The persona must not claim a model different from the selection; under
-  provider-form the selection is honestly `moa`. The effective-tier pairing is
-  rendered by the status row and the TUI statusline, not by persona mutation.
+- **Ownership**: a module-level slot `{handle, adapterInstance, ownerTag}`.
+  First apply registers (`ctx.llm.registerAdapter(['moa'], instance)`). A later
+  tree in the same process skips registration when the live registration's
+  adapter instance identity matches this module's instance; if the live
+  registration is a DIFFERENT instance (duplicate package copies), mount fails
+  loud. On owner-fiber disposal the harness disposes the registration; every
+  mounted tree holds an effect that, on that disposal, attempts
+  re-registration — the first surviving tree to re-register becomes the new
+  owner (deterministic outcome: identical adapter objects, so any survivor is
+  semantically equivalent).
+- **Session isolation**: all cross-request stores introduced by provider-form
+  are keyed by session id (pending slots, finalized entries, queued rows). The
+  existing process-level moa stores used by admission mode (capture,
+  pending-admission, row queue) are migrated to the same session-keyed maps in
+  an S3 slice with a single-session behavioral no-diff gate, fixing the
+  latent multi-session collision the web profile already carries.
 
-## 5. Settings
+## 5. Settings (exact contracts; extend the existing `moa` namespace via its
+registerNamespaceSafe convention)
 
-| Key | Default | Meaning |
-|---|---|---|
-| `moa.provider.fallback-tier` | `'blueprint'` | tier served on any fail-open path under provider-form |
-| `moa.provider.classify-budget-tokens` | inherits `moa.classifyBudgetTokens` (4000) | per-classification input budget |
-| `moa.provider.call-budget-ms` | inherits `moa.callBudgetMs` (8000) | per-classification deadline |
-| `moa.provider.cache-entries` | `256` | decision-cache capacity |
+| Key | Type / clamp | Default | Malformed value |
+|---|---|---|---|
+| `moa.provider.fallback-tier` | one of `sketch\|draft\|blueprint\|masterplan` | `blueprint` | coerced to default + warn-once |
+| `moa.provider.classify-budget-tokens` | integer clamp 512..16000 | 4000 | clamped (existing convention) |
+| `moa.provider.call-budget-ms` | integer clamp 500..60000 | 8000 | clamped |
 
-Registration rows never introduce new persistent formats; ledgers remain
-`~/.dsh/moa/routing.jsonl` + `~/.dsh/moa/acceptance.jsonl` with the additive
-`via: 'provider'` field on provider-form rows.
+No other new persistent formats. `moa.provider.*` is absent-preserving: an old
+settings reader lacking the section yields the defaults.
 
 ## 6. Error and edge taxonomy
 
-| Case | Behavior |
+| Case | Outcome |
 |---|---|
-| classification timeout / System One unreachable | fallback tier served; ledger row with `fallbackReason: 'classify-failed'` |
-| degenerate ladder at first decision | fallback tier served; unarmed reason recorded once per process |
-| tier route unresolvable at forward time | next-lower resolvable rung; warn-once; ledger reason `tier-unresolvable` |
-| inner tier stream throws | error propagates to the caller as the tier route's own failure (no moa-level retry at the outer layer) |
-| opening signature absent (no user message, e.g. pure tool continuation) | serve the session's most recent cached decision; none → fallback |
-| registration attempted twice in one process (dual preset trees) | second registration is a no-op returning the existing handle's adapter; fail loud only if the live registration is not ours |
-| classification signaled (abort) | fallback tier served; no cross-fiber cancellation propagation beyond the inner call's own signal |
+| claim-triggered classify pending at stream deadline | fallback tier; row reason `classify-timeout` |
+| classify throws / unreachable System One | fallback tier; row reason `classify-failed` |
+| ladder degenerate at decision time | fallback tier; row reason `unarmed`, unarmed-reason warn-once |
+| tier route unresolvable at forward time | next-lower resolvable rung ABOVE OR AT the floor, else `MOA_NO_SERVABLE_RUNG` |
+| tier route names the `moa` provider | `MOA_SELF_ROUTE` (once per process, fail loud) |
+| floor unrestorable at a provenance turn | `MOA_FLOOR_UNRESTORABLE` |
+| `options.signal` aborted during classify | no serve, no slot publication, no row; slot cleared |
+| no pending slot and no lazy-classify basis (empty visible history) | `MOA_NO_SERVABLE_RUNG` after row reason `no-claim` |
+| inner stream throws | propagates as the tier call's own failure; outer-layer adapter policy disables local retries (§4.3 note below) |
+| repeated/duplicated registration | per §4.12 |
+| subagent session on the moa route (inherited or declared) | classification runs; judge/escalation never ACT (root-scoped guards) |
 
-## 7. What must NOT change (observable invariants for reviewers)
+**Outer retry policy**: `providerRetryPolicy('moa')` returns an explicit policy
+verbatim-equivalent to `{ maxRetries: 0 }` resolved against
+`dsh-llm/src/retry-policy.ts` at implementation (field names pinned there;
+documented default is 5). Rationale: the inner forward already executes the tier
+route's own policy; an outer retry layer would compound latencies and
+re-execute classification decisions against possibly-mutated slots.
 
-- Admission mode behavior and arming truth table: byte-identical for sessions that
-  never select the `moa` route.
-- Subagent scoping: admission mode still never routes subagent sessions; provider-form
-  selects apply only where the user (or a definition) explicitly names the `moa`
-  route. Pinned behavior for a subagent whose definition selects `moa`: classification
-  runs (it is an explicit per-decision consent), judge/escalation stay main-session
-  scoped. — **flagged for the review seats as a candidate reversal**.
-- No changes to upstream harness files, and no monkey-patching of runtime objects.
-- Ledger files keep their current paths and additive-field-only evolution.
+## 7. What must NOT change (observable invariants)
+
+- Admission-mode behavior and arming truth table for sessions that never select
+  the `moa` route (byte-identical; the §4.3-1 exclusion is additive).
+- No upstream edits, no runtime object monkey-patching.
+- Subagent judge/escalation scoping; `isSubagentAgent` guards untouched.
+- Ledger files keep their paths; evolution is additive-field-only.
+- The `moaForwardPurpose` addition touches exactly the two named consumers'
+  skip-conditions and nothing else.
+
+Open decision recorded for the seats: **provider-form consent inherits into
+subagent sessions** because children inherit `parent.model.current()`
+(`dsh-subagent/src/child-agent.ts:67-78`). A child whose definition or spawn
+request overrides the route escapes it; otherwise the child is classified, while
+judge/escalation remain root-scoped (§7 above). The alternative — refusing the
+route in child sessions — is not expressible at the adapter (no origin field in
+`GenerateOptions`), so inheritance is the v1 shape, with `scope: 'child'` additive
+on provider-form ledger rows.
 
 ## 8. Test and probe plan
 
-Unit (new `tests/provider-*.spec.ts` in the moa package): decision cache
-cardinality (one classify per opening signature, multi-step reuse), fallback
-taxonomy rows, escalation-provenance skip + floor serve, crash-restore floor from
-escalation records only, catalog answers (min window, effort intersection),
-dual-registration idempotency, effort re-clamping on forward.
+Unit (new `tests/provider-*.spec.ts`): slot lifecycle (park/settle/consume/
+replace), provenance-before-classification ordering, lazy-path tagging,
+floor-above-fallback terminal, `MOA_SELF_ROUTE` detection, replay stripping at
+finish, catalog answers (empty-intersection omits `reasoning`; unresolvable
+ladder degrades to minimal entry), effort stripping on forward, purpose-tagged
+forward options object shape, consumer skip pins (context-crusher, cache-health),
+registration ownership (skip-on-same-instance, fail-loud on foreign),
+surviving-owner re-election, session-keyed isolation (two concurrent sessions do
+not cross-consume).
 
-Composition: new pinned row in `composition.spec.ts` for the shared body (id +
-order after `moa`), plus the web generated-patch guard updated to expect the row in
-both lane bundles.
+Composition: pinned row in `packages/preset/cc/tests/composition.spec.ts`
+(id + order after `moa`); web generated-patch guard expectation updated.
 
-Capability manifest: new `engine.moa-provider`-adjacent markers on the existing
-`engine.moa` manifest row (additive), parity regen.
+Capability manifest: additive markers on `engine.moa` documenting provider-form
+surfaces; `pnpm docs:parity` regen.
 
-Live probes (isolated profiles; the `scripts/web-cc-layer-probe.mjs` harness is the
-template; each gate printed by the probe, PASS/FAIL asserted):
+Live probes (isolated profiles built on the `scripts/web-cc-layer-probe.mjs`
+pattern; every gate prints its own PASS/FAIL with the assertion payload):
 
-- **G-catalog**: after boot, `moa` appears in `llm.listProviders()` and
-  `listModels('moa')` — TUI-profile and web-profile boots.
-- **G-route**: a web-lane session selecting `{provider:'moa', model:'moa'}` and
-  receiving one genuine message produces exactly one new classification row in the
-  isolated ledger with a concrete tier, and the served assistant turn's SDK-side
-  wire model equals that tier's route (probe reads the adapter's forwarded route log).
-- **G-parity**: the same probe against the TUI-profile isolated boot produces the
-  same row shape and tier-serving behavior.
-- **G-fallback**: with the System One endpoint unreachable, classification falls to
-  the fallback tier with the documented ledger reason.
-- **G-retry**: forced judge rejection (shadow corpus control input) produces the
-  escalation followup and a retry turn served at the floor tier, including after a
-  simulated crash between dispatch and retry.
-- **G-stamp**: after a provider-form turn, the transcript assistant stamp equals a
-  frozen value asserted by the probe — documenting the truth policy in code.
+- **G-catalog**: boot the isolated web profile; assert `moa` in
+  `llm.listProviders()` and in `listModels('moa')`. Repeat for the TUI profile.
+- **G-route**: in the isolated web profile, against a scripted local System One
+  endpoint (probe-controlled question server returning a pinned tier
+  distribution) and scripted tier endpoints (local canned LLM servers pinned via
+  the probe's llm-pi-ai entry config), select `{moa, moa}`, send one genuine
+  message; assert exactly one new `route` row with `via:'provider'`, the pinned
+  tier, `servedProvider/Model` of the canned tier server, the canned server saw
+  exactly one physical request, and the response reached the transcript.
+- **G-parity**: the same probe against the TUI profile; identical assertions.
+- **G-fallback**: System One endpoint forced to 500/timeout; assert fallback
+  tier served plus row reason `classify-failed`/`classify-timeout`.
+- **G-retry**: judge route driven by the scripted endpoint returning a pinned
+  reject verdict with `acceptance.enabled: true, shadow: false`; assert the
+  escalation followup, one retry turn served at the floor tier, and the
+  retry-budget ledger; then crash-barrier (kill server between dispatch and
+  retry, restart, drive the retry turn) and assert the floor is restored from
+  the durable followup records alone.
+- **G-stamp**: transcript assertion — assistant stamps equal the frozen literal
+  `{provider:'moa', model:'moa'}` while the canned tier server logs the real
+  wire route; both asserted independently.
+- **G-account**: one physical user request increments each pinned consumer
+  counter exactly once (counters read before/after per pinned consumer).
+- **G-dual-mount**: compose the cc + vwa trees in one boot; the catalog entry
+  survives either tree's unmount and a foreign-instance mount fails loud.
 
 ## 9. Implementation slices
 
-- **S1**: `provider/adapter.ts`, `provider/decision-cache.ts`, extraction of the
-  classifier behind a dual-use seam; settings keys; unit specs for cache/fallback.
-- **S2**: `provider/catalog.ts`, `provider/registration.ts`, preset row + composition
-  pins; catalog unit specs; isolated-boot G-catalog probe.
-- **S3**: judge/escalation integration (tier publication bind, retry-provenance
-  serve, crash-restore), escalation specs; G-retry probe.
-- **S4**: G-route/G-parity/G-fallback/G-stamp probes; capability manifest markers +
-  parity; README updates (package README settings table + behavior section).
+- **S1**: `provider/pending.ts`, `provider/adapter.ts` (slot, claim trigger,
+  consume+forward, replay strip, terminal catalogue), classifier extraction for
+  dual use; unit specs for slots/ordering/lazy/terminal.
+- **S2**: `provider/catalog.ts`, `provider/registration.ts`, preset row +
+  composition pins; catalog/registration/ownership specs; G-catalog probe.
+- **S3**: judge/escalation integration (eligibility, floor park/serve, veto,
+  reader-mode awareness grep-pin), session-keyed stores migration; escalation
+  specs; G-retry probe.
+- **S4**: purpose tagging + consumer skip adjustments + their pins; ledger schema
+  writer/reader updates; G-route/G-parity/G-fallback/G-account probes.
+- **S5**: G-stamp/G-dual-mount probes; capability manifest + parity; package
+  README settings/behavior sections.
 
 ## 10. Risks
 
-| Risk | Severity of miss | Mitigation |
+| Risk | Severity | Mitigation |
 |---|---|---|
-| stamps record `moa` everywhere (attribution truth) | medium — cost attribution by tier visually lost | §5.6 ledger-is-truth + status row pair; G-stamp freezes the behavior; a follow-up may add per-message tier stamping upstream |
-| double visibility in `llm/stream` observers (outer moa + inner tier) | low-mid — usage attribution double-count in naive consumers | document; the decision-attribution lane already keys counted surfaces by route fields, outer route flagged as forwarding |
-| classification latency on first token of a fresh opening | low | same budget as admission mode; per-opening cache; budgets clamped |
-| alias/settings drift invalidates catalog answers | low | same invalidation cadence as arming; lazy recompute |
-| subagent definitions selecting `moa` (route spam / judge mismatch) | low-mid | §7 pinned behavior; flagged for seats |
+| stamps record `moa` everywhere (attribution truth) | medium | §4.9 serve rows + §4.11 concession + G-stamp; §11 upstream stamping follow-up |
+| lazy re-classification diverging under mid-turn compaction | low | tagged rows; documented divergence |
+| claim-time classification racing stream deadline | low | budgets = admission mode's; settle-or-timeout rule |
+| usage counters regress via double dispatch | medium | §4.8 purpose tag + consumer pins + G-account |
+| replay continuity loss for tier models | low-medium | §4.7 explicit withdrawal; §11 restoration work |
+| subagent inheritance surprise | low-medium | §7 consent wording; additive `scope` row field; seat review |
 
 ## 11. Deferred
 
-Upstream per-message tier stamping in transcripts; making provider-form the default
-moa experience; `/model moa` convenience aliases onto the route; tool-turn
-escalation replay (cross-lane deferred); provider-form for non-CC presets
-(registration row currently lives in the CC shared body — other presets get the
-catalog route only where their lane composes the CC shared tree).
+Upstream per-message tier stamping; provider-form as the default experience;
+`/model moa` convenience aliasing; tool-turn escalation replay; adapter-owned
+replay wrap/unwrap (restores §4.7's withdrawn continuation); registration for
+non-CC presets.
 
 ## 12. Review ledger
 
-(To be filled: two seats — critic + codex bridge — with pinned revision SHAs and
-their verdicts, folds, and delta re-reviews until no open P0/P1.)
+- **Round 1** (doc @ `b608d3ec`): critic seat unspawnable (host alias-effort
+  blocker, operator-side); codex bridge verdict **NO-GO** — 2 P0, 12 P1, 1 P2.
+  All findings folded into v2 (fold map circulated in the delta brief; §12 detail
+  expands after the substitute seat completes its first-pass review of this
+  revision, to keep seats blind).
+- **Round 2** (this revision): substitute seat (first pass, full) + codex
+  (delta from `b608d3ec`).
