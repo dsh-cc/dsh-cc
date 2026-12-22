@@ -22,24 +22,24 @@ import type { Fiber } from '@deepseek-ai/cordis'
 import type z from '@deepseek-ai/schemastery'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type { SettingsNamespace, SettingsUpdateSource } from './types.ts'
-import { duplicateRegistrationMessage, parseSettingsNamespace } from './namespace.ts'
+import { parseSettingsNamespace } from './namespace.ts'
 import type { SettingsNamespaceInput } from './namespace.ts'
-import { isPlainObject, isUnloading } from './contract.ts'
+import { isPlainObject } from './contract.ts'
 import { configureFacade } from './configure.ts'
 import { resolveValue } from './contract.ts'
 import { describeRegistrations } from './describe.ts'
 import { mutateSettings, replaceSettings, updateSettings, type WriteDeps } from './write.ts'
+import { installSectionOn, registerNamespace, type RegisterDeps, type SectionInstallDeps } from './register.ts'
 import {
   acquireVolatile,
   createVolatileStore,
   relocateCollidedVolatile,
-  volatileNamespaceMessage,
 } from './volatile.ts'
 import type { VolatileDeps, VolatileOptions, VolatileStore } from './volatile.ts'
 import type { SettingsDescribeOptions, SettingsDescriptor, SettingsRegisterOptions, SettingsScope, SettingsSectionHooks } from './contract.ts'
 import type { SettingsPathOp } from './contract.ts'
 import { bumpRevision, commit } from './events.ts'
-import type { CommitDeps, SettingsRegistration, SettingsWatcher } from './events.ts'
+import type { CommitDeps, SettingsRegistration } from './events.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -152,6 +152,8 @@ export abstract class SettingsProvider extends Service {
    * is an effect on the calling plugin's fiber: disposing that fiber removes
    * the namespace and its observers. An invalid stored section fails the
    * registration itself — the earliest point where the schema can judge it.
+   * A namespace an entry route serves (see {@link isEntryRouted}) registers
+   * inert and its scope throws on use.
    * @param ns - unique namespace; duplicate registration fails loud.
    * @param schema - schemastery schema resolving this namespace's value.
    * @param options - composition `base` layer and effect timing.
@@ -163,56 +165,15 @@ export abstract class SettingsProvider extends Service {
     schema: z<T>,
     options?: SettingsRegisterOptions<T>,
   ): SettingsScope<T> {
-    const parsedNs = parseSettingsNamespace(ns)
-    if (typeof schema !== 'function') {
-      // dsh-cc hardening (not upstream-verbatim): duck-typed callers once
-      // passed a toJSON-only impostor here; fail readably instead of surfacing
-      // "schema is not a function" from inside resolveValue.
-      throw new TypeError('settings.register: schema must be a callable schemastery Schema')
-    }
-    const existing = this.registrations.get(parsedNs)
-    if (existing !== undefined) {
-      // A live overlay key is not a durable duplicate: the distinct read-only
-      // rejection keeps safe helpers from degrading this into a live read.
-      throw new Error(existing.volatile === undefined ? duplicateRegistrationMessage(parsedNs) : volatileNamespaceMessage(parsedNs))
-    }
-    const registration: SettingsRegistration = {
-      ns: parsedNs,
-      schema: schema as z<unknown>,
-      base: options?.base,
-      applies: options?.applies ?? 'live',
-      ...options?.validate === undefined
-        ? {}
-        : { validate: options.validate as (value: unknown) => void },
-      resolved: deepFreeze(resolveValue(schema, options?.base, this.section(parsedNs), options?.validate)),
-      revision: 0,
-      watchers: new Set(),
-    }
-    this.ctx.effect(() => {
-      this.registrations.set(parsedNs, registration)
-      // TODO(settings-registration-quiescence): Deactivate every watcher and await
-      // its tail on disposal so callbacks cannot outlive the registrant fiber.
-      return () => this.registrations.delete(parsedNs)
-    }, `settings.register(${JSON.stringify(String(parsedNs))})`)
-    return {
-      get: () => registration.resolved as T,
-      watch: (callback) => {
-        const watcher: SettingsWatcher = { callback: callback, tail: Promise.resolve(), active: true }
-        registration.watchers.add(watcher)
-        return () => {
-          watcher.active = false
-          registration.watchers.delete(watcher)
-        }
-      },
-      update: patch => this.update(parsedNs, patch),
-      replace: section => this.replace(parsedNs, section),
-    }
+    return registerNamespace<Namespace, T>(this.registerDeps(), ns, schema, options)
   }
 
   /**
    * Attach one optional-settings consumer to this provider. The consumer
    * registers its composition entry as the base layer while this provider is
-   * present, then falls back to that entry if the provider detaches.
+   * present, then falls back to that entry if the provider detaches. A routed
+   * namespace (see {@link isEntryRouted}) is treated as unregistered: the
+   * consumer serves its composition entry directly.
    * @param owner - consumer context whose unload suppresses fallback work.
    * @param ns - consumer-owned settings namespace.
    * @param schema - schema resolving the namespace.
@@ -227,23 +188,7 @@ export abstract class SettingsProvider extends Service {
     entry: T,
     hooks: SettingsSectionHooks<T>,
   ): void {
-    const scope = this.register<Namespace, T>(ns, schema, {
-      base: entry,
-      ...hooks.validate === undefined ? {} : { validate: hooks.validate },
-    })
-    hooks.setSource(() => scope.get())
-    this.ctx.effect(() => () => {
-      // Losing the provider leaves the consumer running; unloading the
-      // consumer does not, so only the former needs fallback work.
-      if (isUnloading(owner)) return
-      hooks.setSource(() => entry)
-      hooks.onChange()
-    })
-    hooks.onChange()
-    scope.watch(() => {
-      if (isUnloading(owner)) return
-      hooks.onChange()
-    })
+    installSectionOn(this.sectionDeps(), owner, parseSettingsNamespace(ns), schema, entry, hooks)
   }
 
   /**
@@ -274,14 +219,33 @@ export abstract class SettingsProvider extends Service {
    * DURABLE registration, skipping volatile plugin-overlay registrations.
    * Every durable consumer read (memoized readers, fallback sources,
    * reacquisition) resolves through this lookup so a surviving reader never
-   * adopts an overlay's value after its owner died.
+   * adopts an overlay's value after its owner died. An entry-routed namespace
+   * (see {@link isEntryRouted}) is treated as unregistered.
    * @param ns - the namespace to read.
    * @returns the durable resolved value, or `undefined`.
    * @throws {TypeError} when `ns` is not a lowercase hyphenated identifier.
    */
   getDurable<const Namespace extends string>(ns: Namespace & SettingsNamespaceInput<Namespace>): unknown {
-    const registration = this.registrations.get(parseSettingsNamespace(ns))
+    const parsedNs = parseSettingsNamespace(ns)
+    if (this.isEntryRouted(parsedNs)) return undefined
+    const registration = this.registrations.get(parsedNs)
     return registration === undefined || registration.volatile !== undefined ? undefined : registration.resolved
+  }
+
+  /**
+   * Whether `ns` is served by an entry-config route instead of this provider's
+   * durable document (design
+   * docs/plans/2026-12-22-web-model-config-entry-routing.md D1). A routed
+   * namespace is skipped by {@link publish} (no re-resolution, revision bump,
+   * or `settings/updated`), reads as unregistered through {@link getDurable},
+   * and is treated as unregistered by {@link installSection}; a
+   * {@link register} call still SUCCEEDS but returns a scope that throws on
+   * use. Default `false`: compositions with no routes behave identically.
+   * @param _ns - the namespace to test.
+   * @returns whether an entry route serves `ns`.
+   */
+  protected isEntryRouted(_ns: SettingsNamespace): boolean {
+    return false
   }
 
   /**
@@ -390,7 +354,7 @@ export abstract class SettingsProvider extends Service {
     // moves the revision exactly like an in-process write.
     const before = new Map<SettingsNamespace, unknown>()
     for (const registration of this.registrations.values()) {
-      if (registration.volatile !== undefined) continue
+      if (registration.volatile !== undefined || this.isEntryRouted(registration.ns)) continue
       try {
         before.set(registration.ns, this.section(registration.ns))
       } catch {
@@ -401,7 +365,7 @@ export abstract class SettingsProvider extends Service {
     }
     this.document = doc
     for (const registration of this.registrations.values()) {
-      if (registration.volatile !== undefined) continue
+      if (registration.volatile !== undefined || this.isEntryRouted(registration.ns)) continue
       let next: unknown
       try {
         next = deepFreeze(resolveValue(registration.schema, registration.base, this.section(registration.ns), registration.validate))
@@ -456,6 +420,27 @@ export abstract class SettingsProvider extends Service {
     }
   }
 
+  /** The registration machinery's view of this provider's private state. */
+  private registerDeps(): RegisterDeps {
+    return {
+      ctx: this.ctx,
+      registrations: this.registrations,
+      isEntryRouted: ns => this.isEntryRouted(ns),
+      section: ns => this.section(ns),
+      update: (ns, patch) => this.update(ns as SettingsNamespace, patch),
+      replace: (ns, section) => this.replace(ns as SettingsNamespace, section),
+    }
+  }
+
+  /** The optional-settings install path's view of this provider's state. */
+  private sectionDeps(): SectionInstallDeps {
+    return {
+      ctx: this.ctx,
+      isEntryRouted: ns => this.isEntryRouted(ns),
+      register: (ns, schema, options) => this.register(ns as SettingsNamespace, schema, options),
+    }
+  }
+
   /** The write pipeline's view of this provider's private state. */
   private writeDeps(): WriteDeps {
     return {
@@ -487,7 +472,7 @@ export abstract class SettingsProvider extends Service {
   }
 
   /** The commit machinery's view of this provider's private state. */
-  private commitDeps(): CommitDeps {
+  protected commitDeps(): CommitDeps {
     return { ctx: this.ctx, isStopped: () => this.isStopped(), pendingTails: this.pendingTails }
   }
 }
