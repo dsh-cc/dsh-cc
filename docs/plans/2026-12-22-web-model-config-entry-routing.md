@@ -312,7 +312,7 @@ user layer. With model config routed to the patch:
    read/copy cycle, and a legacy-only provider reaches the patch.
    Without the route table mounted, this test would not catch the
    register()-throw stall the round-3 review found.
-5. **Live probe** (`web-cc-layer-probe.mjs`, new step `model_config_routing`):
+4. **Live probe** (`web-cc-layer-probe.mjs`, new step `model_config_routing`):
    - `settings.mutate('llm-pi-ai', [{op:'set', path:['providers','probe-route'], value:{…}}])`
      resolves AND the probe home's profile patch `llm-pi-ai` row carries the
      provider (the persisted-artifact assertion, PR #506's discipline);
@@ -320,7 +320,7 @@ user layer. With model config routed to the patch:
    - a describe read-back shows the provider (round trip);
    - the decision-lane face (`configuration()` override view) resolves the
      same provider record (the D2 agreement of #486, pinned both ways).
-6. **Gates**: package suites, `tsc -b`, the full layer probe 30/30, five CI
+5. **Gates**: package suites, `tsc -b`, the full layer probe 30/30, five CI
    checks green on the PR.
 
 ## Risks
