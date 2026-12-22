@@ -1,7 +1,10 @@
 # Web permission surface parity with the TUI
 
-- **Status**: Rev 1 — awaiting two-seat review (critic + codex; the operator
-  approved the reduced roster for this line)
+- **Status**: Rev 2 — folded round 1 (critic GO-WITH-CHANGES 2×P2; codex
+  GO-WITH-CHANGES 1×P2; no P0/P1): the Verification section now names the
+  exact assertions and their file, and records the in-memory composition
+  count check. Both seats independently re-derived the three probed
+  assumptions from the pinned code.
 - **Supersedes**: none. Follows the web CC mode preset (PR #504,
   `docs/plans/2026-12-20-web-cc-mode-preset.md`).
 - **Probes behind every claim**: the three load-bearing assumptions of this
@@ -132,12 +135,29 @@ patch row introduces no new entry.
 2. **Unit (static)**: `generate-web-patch.spec.ts` gains one assertion — the
    emitted patch carries `ui-permission` with `disabled: true`; plus a
    regression guard that the additions file still contains no `!!js`.
-3. **Live boot probe**: `web-cc-layer-probe.mjs` gains one assertion — the
-   `ui-permission` entry is present in the profile inventory with
-   `enabled === false` — and keeps asserting `permissions` in both sessions'
-   command catalogs (the catalog legs already exist for the CC session; add
-   the standard-session leg). Runner note: run the probe on an unrestricted
-   host sandbox (the nested-backend failure above is environmental).
+3. **Live boot probe** (round-1 folds, both seats): ALL of these are NEW
+   assertions in the asserter `scripts/web-cc-probe-assert.mjs` (the driver
+   `web-cc-layer-probe.mjs` only boots):
+   - both admissions' command catalogs (the existing
+     `commandsRegistry.list(agentA)` / `list(agentS)` reads) assert
+     `permissions` present AND `permission` absent — no such membership
+     assertion exists today (the earlier diagnostic was removed), so both
+     legs are fresh, not keeps;
+   - one new inventory read: the profile plugin inventory (the
+     `pluginInventory` Remote) shows exactly one `include:ui-permission`
+     entry, module `@deepseek-ai/dsh-client-ui-permission-presets`,
+     `enabled === false` — the discriminating control for the cross-layer
+     disable combination (a loader that warn-skipped the row would show it
+     enabled, and one that dropped it would show it absent).
+   Runner note: run the probe on an unrestricted host sandbox (the
+   nested-backend failure above is environmental).
+
+   Composed-entry count: UNCHANGED by this diff — a patch row introduces no
+   new entry. Verified by an in-memory composition of base → web-app → the
+   proposed row with the pinned include runtime: 242 entries before and
+   after, exactly one changed entry (`ui-permission.disabled = true`), zero
+   warnings. The generator spec's count assertion stays at 242; if it ever
+   disagrees in CI, that is a finding, not a bump.
 4. **TUI**: `smoke:profile-boot` unchanged (no TUI file touched).
 
 ## Rollout
