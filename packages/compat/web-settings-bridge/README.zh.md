@@ -5,7 +5,10 @@
 把 `~/.dsh/settings.json` 的 `web.searchProvider` 送进 `web` 条目的 config，于是改一个设置文件就能选中
 搜索 provider —— 不用加插件行，不用写代码。它同时把 web 客户端欢迎通知的确认命名空间注册到 settings
 cascade 上，让浏览器欢迎步骤能真正保存确认，而不是报 "The acknowledgement could not be saved.
-Please try again."。
+Please try again."。它还注册 `agent-preset-registry` 命名空间，并把
+`agent-preset-registry.selectedDefault` 镜像进 registry 条目的 config —— 于是 web UI 里切换默认
+agent preset 能真正保存并生效，而不是抛
+`settings namespace "agent-preset-registry" is not registered`。
 
 ## 为什么需要它
 
@@ -25,8 +28,12 @@ serve 路径上从不拆 Volatile cell，volatile 字段会送出一个 cell 对
 
 ## 它做什么
 
-每次触发时读 `$DSH_HOME/settings.json`，取出 `web.searchProvider`，通过 `configEditor.edit` 写进活跃的
-`web` 条目 —— 只在条目 config 还不是这个值时才写。删掉键就会把条目的对应字段去掉，从而取消选中。
+每面镜像都是数据描述的 —— `{ ns, sourceKey, entryId, configKey }` —— 现出厂两面：`web.searchProvider`
+镜像和 `agent-preset-registry.selectedDefault` 镜像。每次触发时每面镜像各自读
+`$DSH_HOME/settings.json`，取出自己的键，通过 `configEditor.edit` 写进各自的目标条目 —— 只在条目
+config 还不是这个值时才写。删掉键就会把条目的对应字段去掉（取消选中 provider，或让默认 preset 落回
+组合默认）。目录监听是共享的（`src/watcher.ts` 的一个 `SettingsWatcher`），每个触发同时扇出到两面镜像；
+没有每面镜像各自的 watcher。
 
 触发源：
 

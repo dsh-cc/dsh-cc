@@ -1,11 +1,19 @@
 /**
- * Make `~/.dsh/settings.json`'s `web.searchProvider` reach the `web` entry's
- * config, so a user can select a registered search provider by editing the
- * settings file alone after a normal install — and register the web client's
- * welcome-notice acknowledgement namespace (`ui-settings-general`) on the
- * cascade, so the browser welcome step can read and persist its
- * acknowledgement instead of reporting "The acknowledgement could not be
- * saved".
+ * Mirror a settings key from `~/.dsh/settings.json` into the loader entry whose
+ * config reads it, so a value a user writes through the settings service — or by
+ * editing the file alone — reaches the runtime's volatile after a normal install.
+ *
+ * Two mirrors run, both described by data ({@link MirrorSpec}):
+ * - `web.searchProvider` → the `web` entry's `searchProvider` config, so a
+ *   registered search provider can be selected;
+ * - `agent-preset-registry.selectedDefault` → the `agent-preset-registry` entry's
+ *   `selectedDefault` config, so the browser's default-preset switch lands.
+ *
+ * The plugin also registers both settings namespaces on the cascade
+ * (`AgentPresetSettingsSchema` for the preset registry, {@link WebSettingsSchema}
+ * for web) and the web client's welcome-notice acknowledgement namespace
+ * (`ui-settings-general`), so the browser can read and persist them instead of
+ * reporting that the write failed.
  *
  * Why a bridge exists at all: every cc lane swaps the harness settings service
  * for the cascade, so the harness path from a settings key to the web runtime's
@@ -17,17 +25,16 @@
  *
  * Three invariants shape the implementation:
  * - the shared home patch is never written; a home-patch config override on the
- *   `web` row makes the editor target that file, so ownership is detected before
- *   editing and re-checked inside the change callback;
- * - nothing loops: a value that already matches makes no write, and every trigger
- *   is external;
+ *   mirrored row makes the editor target that file, so ownership is detected
+ *   before editing and re-checked inside the change callback;
+ * - nothing loops: a value that already matches makes no write, every trigger is
+ *   external, and the two mirrors read one file and write disjoint entries;
  * - nothing here can crash the session: the reconcile chain never rejects, and a
  *   file that cannot be understood leaves the previous selection alone.
  * @module @dsh-cc/web-settings-bridge
  */
 
 import { join } from 'node:path'
-import { watch, type FSWatcher } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
@@ -36,7 +43,9 @@ import { registerNamespaceSafe } from '@dsh-cc/settings/ns'
 import { parseSettingsNamespace } from '@dsh-cc/settings'
 import { registerNamespaceGuarded, WelcomeNoticeSchema, WELCOME_NOTICE_NAMESPACE } from './welcome-namespace.ts'
 import { homePatchPath, homeOwnsWebConfig, homeOwnsWebConfigSync, WEB_ENTRY_ID } from './ownership.ts'
+
 import { readSource, SEARCH_PROVIDER_KEY, WEB_SETTINGS_NAMESPACE } from './source.ts'
+import { BACKOFF_INITIAL_MS, SETTINGS_FILENAME, SettingsWatcher } from './watcher.ts'
 
 export { homeOwnsWebConfig, homeOwnsWebConfigSync, homePatchPath, PROFILE_PATCH_FILENAME, WEB_ENTRY_ID } from './ownership.ts'
 export {
@@ -45,9 +54,12 @@ export {
   readSource,
   SEARCH_PROVIDER_KEY,
   WEB_SETTINGS_NAMESPACE,
+  WEB_SOURCE,
 } from './source.ts'
-export type { SourceRead } from './source.ts'
+export type { SourceRead, SourceSelector } from './source.ts'
 export { registerNamespaceGuarded, WelcomeNoticeSchema, WELCOME_NOTICE_NAMESPACE } from './welcome-namespace.ts'
+export { BACKOFF_CAP_MS, BACKOFF_INITIAL_MS, SETTINGS_FILENAME, SettingsWatcher } from './watcher.ts'
+export type { MirrorSink } from './watcher.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-settings-bridge'
@@ -55,20 +67,45 @@ export const name = 'web-settings-bridge'
 /** The settings service this plugin reads the live document from. */
 export const inject = ['settings']
 
-/** File name of the settings document inside the home directory. */
-export const SETTINGS_FILENAME = 'settings.json'
-
 /** Quiet period after a filesystem or settings event, in milliseconds. */
 export const DEBOUNCE_MS = 200
 
-/** First re-arm delay after a watcher failure, in milliseconds. */
-export const BACKOFF_INITIAL_MS = 250
-
-/** Ceiling of the re-arm delay, in milliseconds. */
-export const BACKOFF_CAP_MS = 5_000
-
 /** Consecutive identical write rejections tolerated before the bridge stops trying. */
 export const REJECTION_BUDGET = 3
+
+/** Settings namespace the browser's default-preset switch writes. */
+export const AGENT_PRESET_SETTINGS_NAMESPACE = 'agent-preset-registry'
+
+/** The one key inside that namespace that selects the default agent preset. */
+export const SELECTED_DEFAULT_KEY = 'selectedDefault'
+
+/** One settings key mirrored into one loader entry, described entirely by data. */
+export interface MirrorSpec {
+  /** Settings namespace in the user file, e.g. `web`. */
+  readonly ns: string
+  /** Key inside that namespace's section, e.g. `searchProvider`. */
+  readonly sourceKey: string
+  /** Loader id of the entry whose config receives the value. */
+  readonly entryId: string
+  /** Key inside the entry's config the value is written to. */
+  readonly configKey: string
+}
+
+/** The shipped mirror: `web.searchProvider` → the `web` entry's `searchProvider`. */
+export const WEB_MIRROR: MirrorSpec = {
+  ns: WEB_SETTINGS_NAMESPACE,
+  sourceKey: SEARCH_PROVIDER_KEY,
+  entryId: WEB_ENTRY_ID,
+  configKey: SEARCH_PROVIDER_KEY,
+}
+
+/** The agent-preset mirror: `agent-preset-registry.selectedDefault` → the registry entry. */
+export const AGENT_PRESET_MIRROR: MirrorSpec = {
+  ns: AGENT_PRESET_SETTINGS_NAMESPACE,
+  sourceKey: SELECTED_DEFAULT_KEY,
+  entryId: AGENT_PRESET_SETTINGS_NAMESPACE,
+  configKey: SELECTED_DEFAULT_KEY,
+}
 
 /**
  * Thrown by the in-callback ownership guard. The bridge identifies this case by
@@ -77,7 +114,7 @@ export const REJECTION_BUDGET = 3
  * whatever the callback threw.
  */
 export class HomeOwnedError extends Error {
-  constructor(message = 'the home patch owns the web entry config') {
+  constructor(message = 'the home patch owns the entry config') {
     super(message)
     this.name = 'HomeOwnedError'
   }
@@ -104,8 +141,8 @@ export interface BridgeContext {
   effect?(register: () => () => void, label?: string): unknown
 }
 
-/** One live `web` entry, as far as this bridge reads it. */
-interface WebEntry {
+/** One live loader entry, as far as this bridge reads it. */
+interface LiveEntry {
   options?: { id?: unknown; name?: unknown; config?: Record<string, unknown> }
 }
 
@@ -121,26 +158,29 @@ export interface BridgeOptions {
   ownsWebConfig?: (path: string, liveName: string | undefined) => Promise<boolean>
   /** In-callback ownership check. */
   ownsWebConfigSync?: (path: string, liveName: string | undefined) => boolean
+  /** The settings key → entry config mapping this instance mirrors; defaults to {@link WEB_MIRROR}. */
+  mirror?: MirrorSpec
 }
 
 /**
  * Mirror one settings key into one loader entry.
  *
- * Trigger wiring is external to this class: it exposes {@link enqueue}, and the
- * plugin mounts the filesystem watch, the settings poke, and the startup pass.
+ * Trigger wiring is external to this class: it exposes {@link enqueue} and
+ * {@link schedule}, and the plugin mounts the shared filesystem watch (see
+ * `watcher.ts`), the settings poke, and the startup pass. No watch is owned here,
+ * so one instance's teardown cannot kill another's triggers.
  */
 export class WebSettingsBridge {
   private inert = false
   private homeOwned = false
   private chain: Promise<void> = Promise.resolve()
   private timer: ReturnType<typeof setTimeout> | undefined
-  private watcher: FSWatcher | undefined
   private closed = false
-  private backoff = BACKOFF_INITIAL_MS
   private rejectionKey: string | undefined
   private rejectionCount = 0
   private retryTimer: ReturnType<typeof setTimeout> | undefined
   private readonly logged = new Set<string>()
+  private readonly mirror: MirrorSpec
   private readonly settingsPath: string
   private readonly homePatch: string
   private readonly readSourceImpl: (path: string) => ReturnType<typeof readSource>
@@ -152,16 +192,20 @@ export class WebSettingsBridge {
   /**
    * @param ctx - plugin context; `configEditor` and `appReady` are read lazily so
    *   a mount-order race degrades instead of throwing.
-   * @param options - path and collaborator overrides for tests.
+   * @param options - path, mirror, and collaborator overrides for tests.
    */
   constructor(private readonly ctx: BridgeContext, options: BridgeOptions = {}) {
     const home = resolveDshHome()
+    this.mirror = options.mirror ?? WEB_MIRROR
+    const { ns, sourceKey, entryId } = this.mirror
     this.settingsPath = options.settingsPath ?? join(home, SETTINGS_FILENAME)
     const profileHome = (ctx.get('profileContext') as { home?: unknown } | undefined)?.home
     this.homePatch = options.homePatch ?? homePatchPath(profileHome)
-    this.readSourceImpl = options.readSource ?? (path => readSource(path))
-    this.ownsImpl = options.ownsWebConfig ?? homeOwnsWebConfig
-    this.ownsSyncImpl = options.ownsWebConfigSync ?? homeOwnsWebConfigSync
+    this.readSourceImpl = options.readSource ?? (path => readSource(path, undefined, undefined, { ns, sourceKey }))
+    this.ownsImpl = options.ownsWebConfig
+      ?? ((path, liveName) => homeOwnsWebConfig(path, liveName, undefined, entryId))
+    this.ownsSyncImpl = options.ownsWebConfigSync
+      ?? ((path, liveName) => homeOwnsWebConfigSync(path, liveName, entryId))
     this.ready = new Promise<void>((resolve) => { this.settleReady = resolve })
     // `appReady` is provided before the tree mounts; a subscriber after commit fires
     // synchronously. Without the service (an embedder) this promise never settles and every
@@ -207,58 +251,7 @@ export class WebSettingsBridge {
     this.timer.unref?.()
   }
 
-  /**
-   * Attach the filesystem watch on the home directory and keep it attached.
-   *
-   * Watching the directory rather than the file is deliberate: the cascade
-   * persists by writing a temporary file and renaming it into place, which
-   * leaves a file-level watch following a dead inode, and a fresh install has no
-   * `settings.json` at all. A null filename is accepted because Node may omit it,
-   * and dropping such an event would silently lose the only notification of a
-   * masked edit.
-   */
-  watchHome(): void {
-    if (this.closed) return
-    let watcher: FSWatcher
-    try {
-      watcher = watch(resolveDirname(this.settingsPath), { persistent: false }, (_event, filename) => {
-        if (filename === null || filename === undefined || filename === SETTINGS_FILENAME) {
-          this.schedule('file')
-        }
-      })
-    } catch (error) {
-      this.logOnce(`watch:${describe(error)}`, () => {
-        this.warn(`cannot watch the settings directory, retrying in ${this.backoff}ms: ${describe(error)}`)
-      })
-      const delay = this.backoff
-      this.backoff = Math.min(this.backoff * 2, BACKOFF_CAP_MS)
-      const timer = setTimeout(() => {
-        if (this.closed) return
-        this.watchHome()
-      }, delay)
-      timer.unref?.()
-      return
-    }
-    watcher.on('error', (error: unknown) => {
-      this.warn(`settings watch failed, re-arming in ${BACKOFF_INITIAL_MS}ms: ${describe(error)}`)
-      watcher.close()
-      if (this.watcher === watcher) this.watcher = undefined
-      this.backoff = BACKOFF_INITIAL_MS
-      const timer = setTimeout(() => {
-        if (this.closed) return
-        this.watchHome()
-      }, BACKOFF_INITIAL_MS)
-      timer.unref?.()
-    })
-    watcher.unref?.()
-    this.watcher = watcher
-    // A successful attachment resets the delay, and a pass is enqueued because an edit made
-    // while the watch was unarmed produced no event that re-attaching can replay.
-    this.backoff = BACKOFF_INITIAL_MS
-    void this.enqueue('watch-attached')
-  }
-
-  /** Close the watcher and stop accepting triggers. */
+  /** Stop accepting triggers and clear the pending debounce and retry timers. */
   close(): void {
     this.closed = true
     if (this.timer !== undefined) {
@@ -269,8 +262,6 @@ export class WebSettingsBridge {
       clearTimeout(this.retryTimer)
       this.retryTimer = undefined
     }
-    this.watcher?.close()
-    this.watcher = undefined
   }
 
   /**
@@ -279,6 +270,7 @@ export class WebSettingsBridge {
    * @param reason - the trigger label.
    */
   private async reconcile(reason: string): Promise<void> {
+    const { entryId, configKey } = this.mirror
     let desired: string | undefined
     let current: unknown
     try {
@@ -296,22 +288,22 @@ export class WebSettingsBridge {
         return
       }
       const entries = typeof editor.entries === 'function' ? editor.entries() : []
-      const entry = entries.find(candidate => (candidate as WebEntry | undefined)?.options?.id === WEB_ENTRY_ID)
+      const entry = entries.find(candidate => (candidate as LiveEntry | undefined)?.options?.id === entryId)
       if (entry === undefined) {
-        this.logOnce('no-entry', () => { this.debug(`${reason}: no live ${WEB_ENTRY_ID} entry; nothing to mirror into`) })
+        this.logOnce('no-entry', () => { this.debug(`${reason}: no live ${entryId} entry; nothing to mirror into`) })
         return
       }
-      const liveName = (entry as WebEntry).options?.name
+      const liveName = (entry as LiveEntry).options?.name
       const liveEntryName = typeof liveName === 'string' ? liveName : undefined
       if (await this.ownsImpl(this.homePatch, liveEntryName)) {
-        this.goInert(`${reason}: ${this.homePatch} overrides the ${WEB_ENTRY_ID} config; leaving the home patch alone`)
+        this.goInert(`${reason}: ${this.homePatch} overrides the ${entryId} config; leaving the home patch alone`)
         return
       }
       // The live composed entry config is the effective value. The editor's `configuration()`
       // view cannot serve here: it reports `override?.config ?? {}`, which erases the
       // difference between no override and an explicitly empty one, and invites a per-key
       // fallback that would reopen the reload loop.
-      current = ((entry as WebEntry).options?.config ?? {})[SEARCH_PROVIDER_KEY]
+      current = ((entry as LiveEntry).options?.config ?? {})[configKey]
       if (isDeepStrictEqual(current, desired)) {
         this.rejectionKey = undefined
         this.rejectionCount = 0
@@ -325,10 +317,10 @@ export class WebSettingsBridge {
           throw new HomeOwnedError()
         }
         if (desired === undefined) {
-          const { [SEARCH_PROVIDER_KEY]: _unset, ...rest } = config
+          const { [configKey]: _unset, ...rest } = config
           return rest
         }
-        return { ...config, [SEARCH_PROVIDER_KEY]: desired }
+        return { ...config, [configKey]: desired }
       })
       this.rejectionKey = undefined
       this.rejectionCount = 0
@@ -355,12 +347,13 @@ export class WebSettingsBridge {
   private classifyRejection(
     error: unknown, reason: string, desired: string | undefined, current: unknown,
   ): void {
+    const { entryId, configKey } = this.mirror
     if (this.homeOwned || error instanceof HomeOwnedError) {
-      this.goInert(`${reason}: the home patch now overrides the ${WEB_ENTRY_ID} config; leaving it alone`)
+      this.goInert(`${reason}: the home patch now overrides the ${entryId} config; leaving it alone`)
       return
     }
     const detail = describe(error)
-    this.logOnce(`write:${detail}`, () => { this.warn(`${reason}: mirroring ${WEB_ENTRY_ID}.${SEARCH_PROVIDER_KEY} failed: ${detail}`) })
+    this.logOnce(`write:${detail}`, () => { this.warn(`${reason}: mirroring ${entryId}.${configKey} failed: ${detail}`) })
     // The budget counts repetitions of the same UNANSWERED change, so a race that resolves, or a
     // different value arriving, starts a fresh budget instead of escalating.
     const key = JSON.stringify([desired ?? null, current ?? null])
@@ -372,7 +365,7 @@ export class WebSettingsBridge {
     if (this.rejectionCount >= REJECTION_BUDGET) {
       // One line per class in total: the first rejection already reported `detail`, so the
       // escalation adds the verdict without repeating it.
-      this.goInert(`${reason}: ${WEB_ENTRY_ID}.${SEARCH_PROVIDER_KEY} was rejected ${this.rejectionCount} times,`
+      this.goInert(`${reason}: ${entryId}.${configKey} was rejected ${this.rejectionCount} times,`
         + ' so this composition owns that config')
       return
     }
@@ -426,12 +419,23 @@ export class WebSettingsBridge {
 export const WebSettingsSchema = z.object({ searchProvider: z.string() })
 
 /**
+ * Schema of the agent-preset registry's settings section.
+ *
+ * Deliberately NARROWER than the registry entry's own Config (which also carries
+ * a non-volatile `default`): browsers may write the volatile `selectedDefault`
+ * only. A hand-edited section that carries extra keys still resolves — the
+ * schema passes them through — and the mirror reads just this one key from the
+ * raw file.
+ */
+export const AgentPresetSettingsSchema = z.object({ selectedDefault: z.string() })
+
+/**
  * Register the bridge on a plugin context.
  * @param ctx - plugin context.
  */
 export function apply(ctx: Context): void {
-  // Registration only keeps the namespace discoverable; the mirror reads the raw file and
-  // does not depend on owning it. A stored section the schema rejects (`{"web": null}`) throws
+  // Registration only keeps the namespace discoverable; the mirrors read the raw file and
+  // do not depend on owning it. A stored section the schema rejects (`{"web": null}`) throws
   // here, and letting that escape would kill this fiber along with the watcher.
   try {
     registerNamespaceSafe(ctx, parseSettingsNamespace(WEB_SETTINGS_NAMESPACE), WebSettingsSchema)
@@ -439,24 +443,36 @@ export function apply(ctx: Context): void {
     ctx.logger?.['warn']?.(`web-settings-bridge: cannot register the ${WEB_SETTINGS_NAMESPACE} settings namespace`
       + ` (${error instanceof Error ? error.message : String(error)}); mirroring from the settings file anyway`)
   }
-  registerNamespaceGuarded(ctx, WELCOME_NOTICE_NAMESPACE, WelcomeNoticeSchema, message => {
-    ctx.logger?.['warn']?.(`web-settings-bridge: ${message}`)
-  })
-  const bridge = new WebSettingsBridge(ctx as unknown as BridgeContext)
-  // `effect` CALLS the callback to obtain the disposer, so closing the bridge here would run at
+  const warn = (message: string): void => { ctx.logger?.['warn']?.(`web-settings-bridge: ${message}`) }
+  // The preset registry's namespace CANNOT go through `registerNamespaceSafe`: that helper
+  // memoizes ONE reader per settings provider, so its second call for another namespace returns
+  // the first reader WITHOUT registering anything (the hazard `welcome-namespace.ts` documents).
+  // The guarded direct register does the same containment job — defers on the mount-order race,
+  // tolerates a duplicate, warns on a rejected section — for a namespace of its own.
+  registerNamespaceGuarded(ctx, AGENT_PRESET_SETTINGS_NAMESPACE, AgentPresetSettingsSchema, warn)
+  registerNamespaceGuarded(ctx, WELCOME_NOTICE_NAMESPACE, WelcomeNoticeSchema, warn)
+  const settingsPath = join(resolveDshHome(), SETTINGS_FILENAME)
+  const mirrors = [
+    new WebSettingsBridge(ctx as unknown as BridgeContext, { mirror: WEB_MIRROR, settingsPath }),
+    new WebSettingsBridge(ctx as unknown as BridgeContext, { mirror: AGENT_PRESET_MIRROR, settingsPath }),
+  ]
+  // ONE watch, fanned out to every mirror: no mirror owns a watcher, so one mirror's teardown
+  // cannot kill the other's triggers.
+  const watcher = new SettingsWatcher(settingsPath, warn)
+  for (const mirror of mirrors) watcher.register(mirror)
+  // `effect` CALLS the callback to obtain the disposer, so closing the watcher here would run at
   // apply time and silently disable every later trigger — the whole feature dead on arrival.
-  ctx.effect?.(() => () => { bridge.close() }, 'web-settings-bridge')
+  ctx.effect?.(() => () => {
+    watcher.close()
+    for (const mirror of mirrors) mirror.close()
+  }, 'web-settings-bridge')
   // The settings document event is only a hint: the cascade publishes the merged document, so
   // an edit masked by a higher-precedence source emits nothing and the directory watch is what
   // makes it visible.
-  ctx.on?.('settings/document-updated', () => { bridge.schedule('document-updated') })
-  bridge.watchHome()
-}
-
-/** Directory containing a path, without importing `node:path` for one call site. */
-function resolveDirname(path: string): string {
-  const index = path.lastIndexOf('/')
-  return index <= 0 ? '/' : path.slice(0, index)
+  ctx.on?.('settings/document-updated', () => {
+    for (const mirror of mirrors) mirror.schedule('document-updated')
+  })
+  watcher.start()
 }
 
 /** Render a caught value for a diagnostic. */

@@ -27,7 +27,14 @@
  *      executable under BOTH admissions; a workspace `.mcp.json` never mounts);
  *   6. asserts two sessions with DIFFERENT explicit workspaces on one server:
  *      hooks run in their own session workspace, and Task discovery + resume
- *      pins resolve each session's own workspace.
+ *      pins resolve each session's own workspace;
+ *   7. asserts the agent-preset default CHANGES through the settings service
+ *      (`docs/plans/2026-12-22-web-agent-preset-settings-ns.md` Verification 2):
+ *      `settings.update('agent-preset-registry', { selectedDefault: 'cc' })`
+ *      resolves, the registry's `defaultId` follows after the bridge's debounce,
+ *      the profile patch's registry row carries `config.selectedDefault: cc`,
+ *      a second identical update changes nothing, and removing the section
+ *      restores the composition default (`standard`).
  *
  * Import discipline: this file imports ONLY node builtins. Anything it needs
  * from the tree it reads through `ctx.get(...)`, so it can be mounted from any
@@ -54,7 +61,8 @@
  *   deadlineMs      per-wait upper bound
  */
 
-import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const POLL_MS = 250
 /** Numeric FiberState from @deepseek-ai/cordis (PENDING, LOADING, ACTIVE, …). */
@@ -116,6 +124,36 @@ function canon(path) {
   } catch {
     return path
   }
+}
+
+/**
+ * The raw text of one top-level row of a profile patch file, or undefined.
+ * Deliberately YAML-library-free: this probe imports node builtins only, and the
+ * rows configEditor writes are simple block mappings.
+ */
+function patchRowText(text, id) {
+  if (typeof text !== 'string') return undefined
+  const blocks = []
+  let block = []
+  for (const line of text.split('\n')) {
+    if (/^-(\s|$)/.test(line)) {
+      if (block.length > 0) blocks.push(block.join('\n'))
+      block = [line]
+    } else if (block.length > 0) {
+      block.push(line)
+    }
+  }
+  if (block.length > 0) blocks.push(block.join('\n'))
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const rowId = new RegExp(`(^|\\n)\\s*(?:-\\s+)?id:\\s*['"]?${escaped}['"]?\\s*(\\n|$)`)
+  return blocks.find(row => rowId.test(row))
+}
+
+/** Whether a patch row carries `selectedDefault: <value>` in its config. */
+function rowCarriesSelectedDefault(row, value) {
+  if (row === undefined) return false
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`selectedDefault:\\s*['"]?${escaped}['"]?\\s*(\\n|$)`).test(row)
 }
 
 export async function apply(ctx, config) {
@@ -897,6 +935,134 @@ async function run(ctx, config) {
               : undefined,
       })
     }
+
+    // ---- 8. the agent-preset default settings namespace round-trips ------
+    // The browser's default-preset switch writes `agent-preset-registry` through
+    // `settings.update`. On the cc cascade that namespace is registered by
+    // `web-settings-bridge`, which mirrors `selectedDefault` into the registry
+    // entry with `configEditor.edit` — and unsets it when the section goes away.
+    // Runs LAST: it changes the live default, and restores the composition
+    // default by removing the section again.
+    const presetNs = 'agent-preset-registry'
+    const dshHome = process.env.DSH_HOME
+    const settingsFile = dshHome === undefined ? undefined : join(dshHome, 'settings.json')
+    const profileContext = getService(ctx, 'profileContext')
+    const profilePatch = typeof profileContext?.patchPath === 'string'
+      ? profileContext.patchPath
+      : dshHome === undefined ? undefined : join(dshHome, 'profiles', 'web', 'cordis.patch.yml')
+    // The bridge debounces its reconcile 200ms after a file or document event; wait
+    // well past that so a slow edit+reload cannot be read as "the mirror never ran".
+    // The mirror additionally gates on the launcher's appReady, which commits only
+    // after the loader settles — on a source checkout the cua-macos entry runs a
+    // native build first (cold ~46s, warm ~6s, pre-existing), so the poll must
+    // tolerate a slow boot instead of reading it as "the mirror never ran".
+    const bridgeSettleMs = 600
+    const waitForDefault = async (expected, budgetMs) => {
+      const deadline = Date.now() + budgetMs
+      while (Date.now() < deadline) {
+        if (agentPresets.defaultId === expected) return true
+        await sleep(250)
+      }
+      return agentPresets.defaultId === expected
+    }
+    const readPatch = () => {
+      if (profilePatch === undefined) return undefined
+      try { return readFileSync(profilePatch, 'utf8') } catch { return undefined }
+    }
+    const patchMtime = () => {
+      if (profilePatch === undefined) return undefined
+      try { return statSync(profilePatch).mtimeMs } catch { return undefined }
+    }
+
+    let setError
+    try {
+      await withTimeout(
+        settings.update(presetNs, { selectedDefault: 'cc' }),
+        'settings.update(agent-preset-registry)',
+        30_000,
+      )
+    } catch (error) {
+      setError = String(error instanceof Error ? error.message : error)
+    }
+    const convergedAfterSet = await waitForDefault('cc', 100_000)
+    await sleep(bridgeSettleMs)
+    const defaultAfterSet = agentPresets.defaultId
+    const rowAfterSet = patchRowText(readPatch(), presetNs)
+    const persistedArtifact = rowCarriesSelectedDefault(rowAfterSet, 'cc')
+
+    // Idempotence: a second identical update must not rewrite the profile patch — the
+    // mirror's no-op short-circuit is what stops it.
+    const mtimeBeforeSecond = patchMtime()
+    const patchBeforeSecond = readPatch()
+    let secondError
+    try {
+      await withTimeout(
+        settings.update(presetNs, { selectedDefault: 'cc' }),
+        'settings.update(agent-preset-registry) #2',
+        30_000,
+      )
+    } catch (error) {
+      secondError = String(error instanceof Error ? error.message : error)
+    }
+    await sleep(bridgeSettleMs)
+    const idempotent = secondError === undefined
+      && agentPresets.defaultId === 'cc'
+      && patchMtime() === mtimeBeforeSecond
+      && readPatch() === patchBeforeSecond
+
+    // The unset branch: removing the section from the settings file must drop the
+    // mirrored config key and let the composition default win again.
+    let unsetError
+    let sectionWasPresent = false
+    if (settingsFile === undefined) {
+      unsetError = 'DSH_HOME is unset, so the user settings file is unreachable'
+    } else {
+      try {
+        const doc = JSON.parse(readFileSync(settingsFile, 'utf8'))
+        sectionWasPresent = doc !== null && typeof doc === 'object' && Object.hasOwn(doc, presetNs)
+        delete doc[presetNs]
+        writeFileSync(settingsFile, `${JSON.stringify(doc, null, 2)}\n`)
+      } catch (error) {
+        unsetError = String(error instanceof Error ? error.message : error)
+      }
+    }
+    await sleep(bridgeSettleMs)
+    const defaultAfterUnset = agentPresets.defaultId
+    const rowAfterUnset = patchRowText(readPatch(), presetNs)
+
+    record('preset_default_settings', {
+      pass: setError === undefined
+        && defaultAfterSet === 'cc'
+        && persistedArtifact
+        && idempotent
+        && unsetError === undefined
+        && defaultAfterUnset === 'standard',
+      setResolves: setError === undefined,
+      defaultAfterSet,
+      persistedArtifact,
+      profilePatchRow: rowAfterSet,
+      idempotent,
+      secondUpdateError: secondError,
+      sectionWasPresent,
+      unsetError,
+      defaultAfterUnset,
+      profilePatchRowAfterUnset: rowAfterUnset,
+      settingsFile,
+      profilePatch,
+      reason: setError !== undefined
+        ? `settings.update('${presetNs}', { selectedDefault: 'cc' }) did not resolve: ${setError}`
+        : defaultAfterSet !== 'cc'
+          ? `agentPresets.defaultId is ${String(defaultAfterSet)} ${bridgeSettleMs}ms after the update`
+          : !persistedArtifact
+            ? `the profile patch (${String(profilePatch)}) has no ${presetNs} row carrying config.selectedDefault: cc (row: ${String(rowAfterSet)})`
+            : !idempotent
+              ? `a second identical update changed the state (defaultId ${String(agentPresets.defaultId)}, secondUpdateError ${String(secondError)})`
+              : unsetError !== undefined
+                ? `cannot remove the ${presetNs} section from the settings file: ${unsetError}`
+                : defaultAfterUnset !== 'standard'
+                  ? `removing the section left defaultId at ${String(defaultAfterUnset)} (expected standard)`
+                  : undefined,
+    })
   } catch (error) {
     result.failures.push({ step: 'abort', reason: String(error instanceof Error ? error.message : error) })
   }
