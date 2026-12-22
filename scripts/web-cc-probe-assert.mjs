@@ -686,6 +686,41 @@ async function run(ctx, config) {
         : Object.entries(w1Visible).filter(([, seen]) => seen).map(([scope]) => `${w1Public} visible in the ${scope} admission`).join('; ') || undefined,
     })
 
+    // ---- 5e. the permission surface matches the TUI ----------------------
+    // Design 2026-12-22-web-permission-ui-tui-parity: the harness permission
+    // chip (ui-permission) is disabled at composition level for the whole web
+    // profile, and /permissions stays the single entry point for both
+    // admissions (command-permissions retires /permission profile-wide).
+    const pluginInventory = await waitService(ctx, 'pluginInventory', deadlineMs)
+    const permissionSnapshot = await withTimeout(pluginInventory.list(), 'pluginInventory.list')
+    const permissionRows = (permissionSnapshot.entries ?? []).filter(entry => String(entry.entryId).endsWith('ui-permission'))
+    const permissionCatalog = {
+      cc: { permissions: ccCommandList.includes('permissions'), permission: ccCommandList.includes('permission') },
+      standard: { permissions: standardCommands.includes('permissions'), permission: standardCommands.includes('permission') },
+    }
+    const catalogOk = name => permissionCatalog[name].permissions && !permissionCatalog[name].permission
+    const chipRow = permissionRows[0]
+    record('permission_surface_parity', {
+      pass: catalogOk('cc')
+        && catalogOk('standard')
+        && permissionRows.length === 1
+        && chipRow?.moduleName === '@deepseek-ai/dsh-client-ui-permission-presets'
+        && chipRow?.enabled === false,
+      catalogs: permissionCatalog,
+      inventory: permissionRows.map(row => ({ entryId: row.entryId, moduleName: row.moduleName, enabled: row.enabled })),
+      reason: !catalogOk('cc')
+        ? `the CC session catalog lacks the /permissions shape: permissions=${permissionCatalog.cc.permissions} permission=${permissionCatalog.cc.permission}`
+        : !catalogOk('standard')
+          ? `the standard session catalog lacks the /permissions shape: permissions=${permissionCatalog.standard.permissions} permission=${permissionCatalog.standard.permission}`
+          : permissionRows.length !== 1
+            ? `pluginInventory expected exactly one ui-permission entry, found ${permissionRows.length}: ${JSON.stringify(permissionRows.map(row => row.entryId))}`
+            : chipRow?.moduleName !== '@deepseek-ai/dsh-client-ui-permission-presets'
+              ? `the ui-permission entry module is ${String(chipRow?.moduleName)} (expected @deepseek-ai/dsh-client-ui-permission-presets)`
+              : chipRow?.enabled !== false
+                ? `the ui-permission entry is enabled=${String(chipRow?.enabled)} (the patch row must disable it)`
+                : undefined,
+    })
+
     // ---- 6a. hooks run in each session's OWN workspace --------------------
     const bashName = (ccSchemas ?? []).includes('bash') ? 'bash' : (ccSchemas ?? []).includes('Bash') ? 'Bash' : undefined
     const hookRuns = []
