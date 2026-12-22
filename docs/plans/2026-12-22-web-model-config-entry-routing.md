@@ -1,16 +1,14 @@
 # Web model configuration: entry-backed namespace routing
 
-- **Status**: Rev 2 — folded round 1 (critic GWC 3×P1+3×P2; codex NO-GO
-  3×P1+1×P2 — the NO-GO is addressed by the D1 re-shape, the migration
-  source fix, and the single-transaction write contract; one seat
-  conflict adjudicated on the tree: `readUserSection` DOES read
-  `describe().user`, so the migration-poisoning finding stands and the
-  critic's "no interaction" is overruled; the critic's symptom-1
-  restatement is half-overruled too — `llm-pi-ai` IS registered on the
-  web cascade, by llm-config-migration's own AnySchema registration via
-  the cc preset's standing mount, so writes land in settings.json rather
-  than throwing). The grok seat was absent (documented 402 balance); the
-  roster question returns to the operator with round 2.
+- **Status**: Rev 3 — folded round 2 (critic GWC, N1-N7; codex NO-GO,
+  3×P1 — the two NO-GO rounds converged on the same two corners of D1
+  plus one new reset rule; both seats assess the remaining gaps as
+  specification sentences, not re-shapes). Round-1 ledger: the
+  migration-poisoning adjudication (readUserSection reads describe().user
+  — confirmed on the tree), the migration-registration adjudication
+  (llm-pi-ai IS cascade-registered via the cc preset's standing mount of
+  llm-config-migration). Grok absent (documented 402) both rounds; the
+  two-seat reduction awaits operator ratification.
 - **Supersedes**: none. Follows `2026-12-16-unify-model-config-source.md`
   (PR #486, model config unified on the profile patch) and
   `2026-12-22-web-agent-preset-settings-ns.md` (PR #506, the sibling
@@ -125,18 +123,41 @@ For a routed ns:
   reduced inside it, and the batch commits atomically — never one
   `writeEntryProvider` per provider (a partially-committed multi-provider
   batch and a stale record read before the callback are both real).
-- **Revision** — the harness derivation mirrored (hash of
-  `[fiber.uid, schema.toJSON(), composed config]`), recomputed on EVERY
+- **Revision** — the harness derivation mirrored verbatim (hash of
+  `[fiber.uid, schema.toJSON(), entry.options.config ?? {}]` — the
+  entry's written layer, not the composed face; increments-on-edit
+  pinned by test), recomputed on EVERY
   describe pass (the cascade's watchers do not watch the patch; external
   patch edits must be visible on the next read). It feeds the routed
   descriptor exclusively — `publish()`'s revision bump never touches a
   routed ns.
-- **Events** — a routed ns is excluded from durable re-resolution in
-  `publish()`; after a routed write commits, the cascade emits
-  `settings/document-updated` for that ns (the page's pushed-refresh
-  trigger); the cascade subscribes to the app-boot config-reload event to
-  invalidate its entry-view caches on external patch edits and entry
-  remounts.
+- **Base-class exclusion hook** (round-2 fold, both seats): the durable
+  machinery (`publish()`'s re-resolution and revision bumps, the
+  `register()`-returned scope's `get/update/replace`) is PRIVATE to
+  `SettingsProvider` — a cascade-side override cannot reach it. The
+  design therefore names the minimal base surgery: one protected
+  `isEntryRouted(ns): boolean` hook (default `false`) consulted by
+  `publish()` (skip re-resolution, revision bump, and `settings/updated`
+  emission for a routed ns) and by `register()` (a routed ns's returned
+  scope is out-of-contract — it must throw rather than silently serve
+  the user layer; today only the migration registers `llm-pi-ai` and
+  discards the scope, so nothing legitimate breaks). `getDurable`/
+  `installSection` consult the same hook and treat a routed ns as
+  unregistered. Default-false ⇒ byte-identical behavior for compositions
+  with no routes (the lazy-equivalence test pins this).
+- **No value caches — compute per describe** (round-2 fold): all five
+  descriptor fields are computed fresh from `configuration()` on EVERY
+  describe pass (exactly what the harness does; the only retained state
+  is the revision-previous map). External patch edits are therefore
+  visible on the next read with no cache machinery to invalidate.
+- **Notification boundary, stated honestly** (round-2 fold): after a
+  routed write commits, the cascade emits `settings/document-updated`
+  for that ns (the page's pushed-refresh trigger). After an observed
+  `app-boot/config-reload` event, the cascade re-describes and emits
+  changed/removed notifications for routed ns. An external HAND edit of
+  the patch with no reload event is visible on the next client-initiated
+  describe (the page refetches on save and on window refocus) — that
+  last-mile is the accepted boundary, not a promise of push.
 
 ### D2 — Op reduction against the OVERRIDE base (single transaction)
 
@@ -158,6 +179,19 @@ D5.4 splice exists to prevent. The rules:
   inherited face is consulted, and only to make the unset observable;
 - volatile-only validation is the harness rule verbatim; a non-volatile
   path rejects before the editor takes its locks.
+- **Final-config reset rule** (round-2 fold, codex): when the reduction
+  leaves the override's `providers` map empty — the last provider
+  removed, or a wholesale `replace({})` — the override KEY is deleted
+  (the entry-config rule already shipped at `entry-config.ts:243-249`),
+  restoring the inherited provider table instead of writing an empty
+  map that shadows it. Pinned test: remove the only override provider
+  on a composition with an inherited provider table → the composed view
+  serves the inherited providers.
+- **`update`/`replace` for a routed ns** (round-2 fold): `update` merges
+  the patch onto the override record (same transaction, same fence);
+  `replace({})` clears the override record entirely (re-inherits). The
+  frozen client only speaks `mutate`; these two are specified so the
+  five-face claim is not two-faces-unspecified.
 
 Credentials stay on `remote.credentials`; discovery stays on
 `remote.llm`. Out of scope.
@@ -178,8 +212,25 @@ Credentials stay on `remote.credentials`; discovery stays on
   `readRawUserSection(settings, ns)` helper in `settings/ns` that reads
   the user-layer file's own section, used by the migration, keeps the
   one-shot migration correct under any future descriptor semantics.
-  Tests: legacy-only providers still migrate; both registration orders;
-  surviving markers.
+  Read taxonomy (round-2 fold): unreadable file or invalid JSON →
+  MALFORMED (the migration's warn-and-self-heal path, never a silent
+  absent — the r4 vacuous-completion hole stays closed); a valid
+  document whose section is absent → EXPLICITLY-ABSENT; a present
+  non-object section → MALFORMED. Markers written under the old merged
+  read stay terminal in every branch (verified round 2); the residual
+  (rows once copied from project/flag layers stay copied) is
+  pre-existing and safe-direction. Tests: legacy-only providers still
+  migrate; both registration orders; surviving markers.
+- **The authored edit site** (round-2 fold): the `settings-cc` row in
+  the generated cc-web patch comes from cc-permissions and carries NO
+  config — so the route is authored as a web-additions patch row
+  (`- id: settings-cc / config: { entryRoutes: […] }`), which composes
+  onto the generated row at web-profile scope only (config is replaced
+  wholesale; the source row carries none, so the replacement is purely
+  the route table). Editing the generated file or cc-permissions is
+  wrong (clobbered on regeneration / over-scopes every cc composition).
+  Regeneration and the generator spec's row-count assertions stay
+  green.
 - **Schema derived, not hand-maintained** (round-1 fold, both seats):
   the routed ns's schema comes from the live entry —
   `configEditor.entries() → entry.fiber.runtime.Config` — resolved at
@@ -210,8 +261,10 @@ user layer. With model config routed to the patch:
    configEditor, the existing test seam) and never touch the user-layer
    document; volatile-path rejection; revision-conflict rejection; the
    lazy-equivalence case (non-routed namespaces byte-identical behavior).
-2. **Bridge** (`packages/compat/web-settings-bridge/tests/`): the route
-   registration lands; existing mirrors unaffected.
+2. **Bundle web** (`packages/bundle/cc-web/tests/`): the generated patch
+   carries the settings-cc route row; the generator spec's identity and
+   count assertions stay green. The bridge itself is unchanged (the
+   route is a patch row, not a bridge registration).
 3. **Live probe** (`web-cc-layer-probe.mjs`, new step `model_config_routing`):
    - `settings.mutate('llm-pi-ai', [{op:'set', path:['providers','probe-route'], value:{…}}])`
      resolves AND the probe home's profile patch `llm-pi-ai` row carries the
@@ -230,9 +283,10 @@ user layer. With model config routed to the patch:
    configEditor edits of that entry (the harness derives revisions from its
    describe pass — we mirror that derivation) or the page degrades to
    always-conflict. Pinned by test.
-- Schema drift: the registered schema must track the entry's Config
-   (hand-maintained in the bridge). A pinned test asserts the shapes match
-   the harness `describe` output for the same tree.
+- The migration's direct-upgrade case: a tree whose settings.json still
+   carries legacy sections AND whose patch is already routed — the raw
+   reader must still resolve the legacy source (pinned test). The routed
+   schema derives from the live entry (no hand-maintained copy).
 - Rollback: revert the route-table row in the cc-web patch; the namespace
    returns to the migration-registered user-layer semantics — writes land
    in settings.json again (silently ineffective, the pre-fix state) and
@@ -242,5 +296,7 @@ user layer. With model config routed to the patch:
 
 ## Rollout
 
-Single PR to `next`. No migration (the patch already holds the model config;
-settings.json holds nothing to move).
+Single PR to `next`. No NEW migration (the patch already holds the model
+config). The one-shot llm-config-migration keeps working on direct
+upgrades through the raw-file source read; its durable markers are
+unchanged.
