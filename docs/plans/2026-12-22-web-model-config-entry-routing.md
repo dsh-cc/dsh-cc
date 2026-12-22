@@ -1,11 +1,9 @@
 # Web model configuration: entry-backed namespace routing
 
-- **Status**: Rev 4 — folded round 3 (critic GWC, one new P1; codex NO-GO,
-  one new P1 + one P2 — both seats independently converged on the
-  register()-scope fix shape; the codex P1 is a generator reality the
-  plan missed: the proposed additions row fails duplicate-ID generation,
-  reproduced in memory). All remaining findings are one-sentence
-  specification folds; round 4 is the micro-confirmation pass. Round-1 ledger: the
+- **Status**: Rev 5 — folded round 4 (both seats GO-WITH-CHANGES, one
+  new P1 + two P2 between them — the codex NO-GO streak is broken;
+  every remaining finding is a one-sentence specification fold). Round
+  5 is the final micro-confirmation. Round-1 ledger: the
   migration-poisoning adjudication (readUserSection reads describe().user
   — confirmed on the tree), the migration-registration adjudication
   (llm-pi-ai IS cascade-registered via the cc preset's standing mount of
@@ -80,6 +78,14 @@ as it already stopped on the TUI lane.
   the harness client: zero references); the web lane has no default-model
   editor surface today. The routing mechanism below is namespace-generic,
   so wiring it later is a one-row change — noted, not delivered.
+- `trustedSection('llm-pi-ai')` (round-4 fold): decision-usage reads it
+  (`observability/decision-usage/src/service.ts:90`) and it is a SIXTH
+  read face the route table does not intercept — it keeps reading the
+  user layer (empty) and fail-closes, which is exactly its behavior
+  today (pre-existing, not a regression; the harness settings service
+  exposes no `trustedSection` at all). Out of scope here; the #486
+  override-view read for that consumer is the eventual fix and is
+  unchanged by this design.
 
 ## Design
 
@@ -242,11 +248,21 @@ Credentials stay on `remote.credentials`; discovery stays on
   generator's duplicate-ID scan rejects a plain additions row with that
   id ("unexpected duplicate id in the composed patch: settings-cc",
   reproduced in round 3). The generator therefore gains one explicit
-  allowance: a web-additions row whose keys are a strict subset of
-  `{id, name, config}` targeting an id ALREADY present in the union is
-  emitted as a NON-INSERT OVERRIDE row and routed through the patch
-  compositor (which matches id+name and replaces config wholesale);
-  anything else from web-additions keeps the old duplicate rejection.
+  allowance (round-4 wording correction): a web-additions row whose
+  keys are CONTAINED IN `{id, name, config}` — `id` and `config`
+  required, `name` optional, no `insert` — targeting an id ALREADY
+  present in the union is emitted as a NON-INSERT OVERRIDE row and
+  routed through the patch compositor (which matches id+name and
+  replaces config wholesale); anything else from web-additions keeps
+  the old duplicate rejection. **Name-match rejection** (round-4 fold,
+  critic P1): the compositor's `matchesOverride` silently ignores a
+  row whose `name` mismatches the live union row — so the GENERATOR
+  must reject a contained-in additions row whose `(id, name)` matches
+  no union row (the typo/future-rename case), converting the silent
+  route-vanishing no-op into a generation-time error. Generator tests:
+  the override row composes; a contained-in row with a mismatched name
+  rejects; a non-override duplicate still rejects; the round-trip
+  identity test stays green.
   The route is then authored as exactly that row
   (`- id: settings-cc / name: '@dsh-cc/settings/cascade' /
   config: { entryRoutes: […] }`). Generator tests: the override row
@@ -296,7 +312,7 @@ user layer. With model config routed to the patch:
    read/copy cycle, and a legacy-only provider reaches the patch.
    Without the route table mounted, this test would not catch the
    register()-throw stall the round-3 review found.
-4. **Live probe** (`web-cc-layer-probe.mjs`, new step `model_config_routing`):
+5. **Live probe** (`web-cc-layer-probe.mjs`, new step `model_config_routing`):
    - `settings.mutate('llm-pi-ai', [{op:'set', path:['providers','probe-route'], value:{…}}])`
      resolves AND the probe home's profile patch `llm-pi-ai` row carries the
      provider (the persisted-artifact assertion, PR #506's discipline);
@@ -304,7 +320,7 @@ user layer. With model config routed to the patch:
    - a describe read-back shows the provider (round trip);
    - the decision-lane face (`configuration()` override view) resolves the
      same provider record (the D2 agreement of #486, pinned both ways).
-4. **Gates**: package suites, `tsc -b`, the full layer probe 30/30, five CI
+6. **Gates**: package suites, `tsc -b`, the full layer probe 30/30, five CI
    checks green on the PR.
 
 ## Risks
