@@ -34,7 +34,18 @@
  *      resolves, the registry's `defaultId` follows after the bridge's debounce,
  *      the profile patch's registry row carries `config.selectedDefault: cc`,
  *      a second identical update changes nothing, and removing the section
- *      restores the composition default (`standard`).
+ *      restores the composition default (`standard`);
+ *   8. asserts the `llm-pi-ai` settings namespace is ENTRY-ROUTED on the web
+ *      composition (`docs/plans/2026-12-22-web-model-config-entry-routing.md`
+ *      Verification 4): `settings.mutate('llm-pi-ai', [{ op: 'set', path:
+ *      ['providers', 'probe-route'], value: <provider record> }])` resolves
+ *      and persists into the probe home's profile patch `llm-pi-ai` row
+ *      (`config.providers.probe-route.baseURL`); the user-layer settings.json
+ *      gains NO `llm-pi-ai` section (the negative artifact); a fresh
+ *      `settings.describe()` reports the provider on its `value` (composed)
+ *      and `user` (override) faces; and the decision-lane
+ *      `configEditor.configuration()` override row carries the same `baseURL`
+ *      (#486 D2). Runs LAST: it leaves the probe-route provider in the patch.
  *
  * Import discipline: this file imports ONLY node builtins. Anything it needs
  * from the tree it reads through `ctx.get(...)`, so it can be mounted from any
@@ -154,6 +165,45 @@ function rowCarriesSelectedDefault(row, value) {
   if (row === undefined) return false
   const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return new RegExp(`selectedDefault:\\s*['"]?${escaped}['"]?\\s*(\\n|$)`).test(row)
+}
+
+/**
+ * The `baseURL` of one provider record inside a patch row's
+ * `config.providers.<provider>` block, or undefined. Indentation-aware over
+ * the row's block mapping — YAML-library-free for the same reason as
+ * {@link patchRowText}.
+ */
+function rowProviderBaseUrl(row, provider) {
+  if (typeof row !== 'string') return undefined
+  const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const keyLine = key => new RegExp(`^['"]?${escape(key)}['"]?\\s*:`)
+  const valueOf = content => content.replace(/^[^:]*:\s*/, '').trim().replace(/^(['"])(.*)\1$/, '$2')
+  let configIndent
+  let providersIndent
+  let providerIndent
+  for (const line of row.split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed.length === 0 || trimmed.startsWith('#')) continue
+    const indent = line.length - line.trimStart().length
+    const content = trimmed.replace(/^-\s+/, '')
+    if (configIndent === undefined) {
+      if (keyLine('config').test(content)) configIndent = indent
+      continue
+    }
+    if (indent <= configIndent) return undefined
+    if (providersIndent === undefined) {
+      if (keyLine('providers').test(content)) providersIndent = indent
+      continue
+    }
+    if (indent <= providersIndent) return undefined
+    if (providerIndent === undefined) {
+      if (keyLine(provider).test(content)) providerIndent = indent
+      continue
+    }
+    if (indent <= providerIndent) return undefined
+    if (keyLine('baseURL').test(content)) return valueOf(content)
+  }
+  return undefined
 }
 
 export async function apply(ctx, config) {
@@ -1061,6 +1111,153 @@ async function run(ctx, config) {
                 ? `cannot remove the ${presetNs} section from the settings file: ${unsetError}`
                 : defaultAfterUnset !== 'standard'
                   ? `removing the section left defaultId at ${String(defaultAfterUnset)} (expected standard)`
+                  : undefined,
+    })
+
+    // ---- 9. the llm-pi-ai namespace routes to the profile patch ----------
+    // Design 2026-12-22-web-model-config-entry-routing.md Verification 4: on
+    // the web composition the `llm-pi-ai` namespace is entry-routed, so a
+    // `settings.mutate` edits the profile patch's `llm-pi-ai` row through
+    // `configEditor.edit` and never touches the user-layer settings.json.
+    // Runs LAST: it leaves the `probe-route` provider in the probe profile.
+    const routeNs = 'llm-pi-ai'
+    const routeProvider = 'probe-route'
+    const routeBaseURL = 'https://probe-routing.example'
+    // The harness llm-pi-ai profile schema requires no field by itself, but the
+    // write-time serviceability check (`assertServiceable` → `resolveProfiles`
+    // → `resolveRouteModels`, strict on writes) refuses a route the installed
+    // pi-ai catalog does not ship unless it declares its wire protocol AND its
+    // models list outright: `probe-route` is not a catalog provider, so the
+    // minimal record must carry `api`, `baseURL`, and at least one model id.
+    const routeRecord = {
+      api: 'openai-completions',
+      baseURL: routeBaseURL,
+      models: [{ id: 'probe-model' }],
+    }
+    let routeWriteError
+    try {
+      await withTimeout(
+        settings.mutate(routeNs, [{ op: 'set', path: ['providers', routeProvider], value: routeRecord }]),
+        `settings.mutate(${routeNs})`,
+        30_000,
+      )
+    } catch (error) {
+      routeWriteError = String(error instanceof Error ? error.message : error)
+    }
+    // The write commits the profile patch synchronously inside configEditor.edit
+    // (the editor resolves after reconciliation); the settle lets a reload pass.
+    await sleep(500)
+
+    // (2) persisted artifact: the profile patch's llm-pi-ai row carries the provider.
+    const routePatchRow = patchRowText(readPatch(), routeNs)
+    const persistedBaseURL = rowProviderBaseUrl(routePatchRow, routeProvider)
+    const persistedRoute = persistedBaseURL === routeBaseURL
+
+    // (3) negative artifact: the user-layer settings.json gains no llm-pi-ai section.
+    let settingsFileExists = false
+    let userSectionPresent
+    let userSectionError
+    if (settingsFile === undefined) {
+      userSectionError = 'DSH_HOME is unset, so the user settings file is unreachable'
+    } else if (!existsSync(settingsFile)) {
+      userSectionPresent = false
+    } else {
+      settingsFileExists = true
+      try {
+        const doc = JSON.parse(readFileSync(settingsFile, 'utf8'))
+        userSectionPresent = doc !== null && typeof doc === 'object' && Object.hasOwn(doc, routeNs)
+      } catch (error) {
+        userSectionError = String(error instanceof Error ? error.message : error)
+      }
+    }
+    const noUserSection = userSectionPresent === false
+
+    // (4) describe round trip: the fresh descriptor's composed (`value`) and
+    // override (`user`) faces both expose the probe-route provider.
+    let routeDescriptor
+    let describeError
+    try {
+      const descriptors = settings.describe()
+      routeDescriptor = (descriptors ?? []).find(entry => String(entry?.ns) === routeNs)
+    } catch (error) {
+      describeError = String(error instanceof Error ? error.message : error)
+    }
+    const describeValueBaseURL = routeDescriptor?.value?.providers?.[routeProvider]?.baseURL
+    const describeUserBaseURL = routeDescriptor?.user?.providers?.[routeProvider]?.baseURL
+    const roundTripOk = describeValueBaseURL === routeBaseURL && describeUserBaseURL === routeBaseURL
+
+    // (5) decision-lane agreement (#486 D2): the override view configEditor
+    // serves carries the same provider record.
+    const configEditor = getService(ctx, 'configEditor')
+    let editorRowFound = false
+    let editorOverrideBaseURL
+    let editorError
+    try {
+      const rows = typeof configEditor?.configuration === 'function' ? configEditor.configuration() : []
+      const routeEditorRow = (rows ?? []).find(candidate => String(candidate?.entry?.options?.id) === routeNs)
+      editorRowFound = routeEditorRow !== undefined
+      editorOverrideBaseURL = routeEditorRow?.override?.providers?.[routeProvider]?.baseURL
+    } catch (error) {
+      editorError = String(error instanceof Error ? error.message : error)
+    }
+    const decisionLaneOk = editorError === undefined && editorRowFound && editorOverrideBaseURL === routeBaseURL
+
+    record('model_config_routing', {
+      pass: routeWriteError === undefined
+        && persistedRoute
+        && noUserSection
+        && describeError === undefined
+        && roundTripOk
+        && decisionLaneOk,
+      writeResolves: routeWriteError === undefined,
+      writeError: routeWriteError,
+      providerRecord: routeRecord,
+      persistedArtifact: {
+        profilePatch,
+        row: routePatchRow,
+        baseURL: persistedBaseURL,
+        ok: persistedRoute,
+      },
+      negativeArtifact: {
+        settingsFile,
+        exists: settingsFileExists,
+        llmPiAiSectionPresent: userSectionPresent,
+        error: userSectionError,
+      },
+      describe: {
+        found: routeDescriptor !== undefined,
+        valueBaseURL: describeValueBaseURL,
+        userBaseURL: describeUserBaseURL,
+        baseHasProbeRoute: routeDescriptor?.base?.providers?.[routeProvider] !== undefined,
+        error: describeError,
+      },
+      decisionLane: {
+        editorRowFound,
+        overrideBaseURL: editorOverrideBaseURL,
+        error: editorError,
+      },
+      reason: routeWriteError !== undefined
+        ? `settings.mutate('${routeNs}') did not resolve: ${routeWriteError}`
+        : !persistedRoute
+          ? routePatchRow === undefined
+            ? `the profile patch (${String(profilePatch)}) has no ${routeNs} row after the routed mutate`
+            : `the profile patch ${routeNs} row lacks config.providers.${routeProvider}.baseURL === ${routeBaseURL} (read: ${String(persistedBaseURL)})`
+          : !noUserSection
+            ? userSectionError !== undefined
+              ? `cannot read the user settings file (${String(settingsFile)}) to assert the negative artifact: ${userSectionError}`
+              : `the user settings file (${String(settingsFile)}) carries an ${routeNs} section after the routed write`
+            : describeError !== undefined
+              ? `settings.describe() threw: ${describeError}`
+              : !roundTripOk
+                ? routeDescriptor === undefined
+                  ? `settings.describe() has no ${routeNs} descriptor`
+                  : `settings.describe() faces lack ${routeProvider}.baseURL === ${routeBaseURL} (value: ${String(describeValueBaseURL)}, user: ${String(describeUserBaseURL)})`
+                : !decisionLaneOk
+                  ? editorError !== undefined
+                    ? `configEditor.configuration() threw: ${editorError}`
+                    : editorRowFound
+                      ? `configEditor.configuration() override.providers['${routeProvider}'].baseURL is ${String(editorOverrideBaseURL)} (expected ${routeBaseURL})`
+                      : `configEditor.configuration() has no ${routeNs} row`
                   : undefined,
     })
   } catch (error) {

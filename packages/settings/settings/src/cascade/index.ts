@@ -24,13 +24,12 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
 import { SettingsProvider, type SettingsNamespace } from '../index.ts'
 import { mergeSettingsSection } from './merge.ts'
 import { reassembleTrustedAutoMode, reassembleTrustedKey, reassembleTrustedMcpToolClasses, TRUSTED_SOURCE_KEYS } from './trusted-scope.ts'
-import { isAccessDenied, isENOENT, isPlainObject, MAX_PERSIST_ATTEMPTS } from './shared-guards.ts'
-import { coerceEnv, type EnvSettings } from './env.ts'
+import { isPlainObject, MAX_PERSIST_ATTEMPTS } from './shared-guards.ts'
+import { type EnvSettings } from './env.ts'
+import { coerceEnvSection, parseSettingsDocument, prepareCascadeDocument, readOptionalSource, resolveFlagLayer, resolvePolicyLayer } from './document.ts'
 import { applyOpsToSection, diffSections, readUserText, writeJsonAtomic } from './persist.ts'
 import { resolveWatchPaths, resolveWatchTuning, startWatchers, type WatchTuning } from './watcher.ts'
 import { applyCcKeyAliases } from './cc-key-aliases.ts'
@@ -42,7 +41,7 @@ export { runUserSectionEdit, type UserSectionEdit } from './edit-user-section.ts
 export { resolveLocalSettingsDir, type LocalRootDeps, type LocalRootExec, type LocalRootExecResult } from './local-root.ts'
 export { reassembleTrustedKey, TRUSTED_SOURCE_KEYS } from './trusted-scope.ts'
 export { resolveSpec } from './spec.ts'
-export type { CascadePolicyConfig, Config, ResolvedSpec } from './spec.ts'
+export type { CascadePolicyConfig, Config, EntryRouteConfig, ResolvedSpec } from './spec.ts'
 export { mergeValue, mergeSettingsSection, unionDenyPrecedence } from './merge.ts'
 export { AutoModeSchema, AutoModeClassifierSchema, type AutoMode, type AutoModeClassifier } from './auto-mode.ts'
 export { PermissionsSchema, PERMISSION_MODES, type Permissions, type PermissionMode } from './permissions.ts'
@@ -72,8 +71,11 @@ export type SettingsSource = (typeof SETTING_SOURCES)[number]
  * @see SettingsCascadeProvider.trustedSection
  */
 export type { TrustedSectionReader } from './trusted-section.ts'
+import { parseSettingsNamespace, type SettingsNamespaceInput } from '../namespace.ts'
+import type { SettingsDescribeOptions, SettingsDescriptor, SettingsPathOp } from '../contract.ts'
 import { resolveSpec, type Config, type ResolvedSpec } from './spec.ts'
 import { reassembleTrustedView, type TrustedSectionReader } from './trusted-section.ts'
+import { EntryRoutes } from './entry-routes.ts'
 
 /**
  * Claude Code-style five-level settings cascade Provider. Reads the user,
@@ -83,6 +85,12 @@ import { reassembleTrustedView, type TrustedSectionReader } from './trusted-sect
  * merged per-namespace document into `ctx.settings`. Writes are write-through
  * to the user layer, keeping project/local/flag/policy contributions
  * read-side only.
+ *
+ * Entry-routed namespaces (`Config.entryRoutes`, design
+ * docs/plans/2026-12-22-web-model-config-entry-routing.md) bypass every one of
+ * those faces: `get` / `describe` / `update` / `replace` / `mutate` resolve
+ * against the routed loader entry's config through `configEditor`, and the
+ * user-layer document, watcher, and shadow are never touched.
  */
 export class SettingsCascadeProvider extends SettingsProvider implements TrustedSectionReader {
   static Config: z<Config> = z.object({
@@ -102,9 +110,15 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
       stabilityThresholdMs: z.number(),
       pollIntervalMs: z.number(),
     }),
+    entryRoutes: z.array(z.object({
+      ns: z.string(),
+      entryId: z.string(),
+    })),
   })
 
   private readonly spec: ResolvedSpec
+  /** Entry-backed namespace routing (empty table ⇒ no interception; lazy equivalence). */
+  private readonly entryRoutes: EntryRoutes
   /** Resolved watcher write-settle tuning (defaults mirror the file provider). */
   private readonly watch: WatchTuning
   /** The top-level `env` section split out of the merged document, string-valued. */
@@ -155,6 +169,52 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
     // the same defaults in one explicit step either way.
     this.spec = resolveSpec(config)
     this.watch = resolveWatchTuning(config.watch)
+    this.entryRoutes = new EntryRoutes({
+      ctx: this.ctx,
+      commitDeps: () => this.commitDeps(),
+      isClosed: () => this.isClosed(),
+    }, this.spec.entryRoutes)
+  }
+
+  /** D1 hook: a namespace in the route table is entry-routed, not durable. */
+  protected override isEntryRouted(ns: SettingsNamespace): boolean {
+    return this.entryRoutes.has(ns)
+  }
+
+  /** The routed namespace for `ns`, or `undefined` when the durable path applies. */
+  private routed(ns: string): SettingsNamespace | undefined {
+    const parsed = parseSettingsNamespace(ns)
+    return this.entryRoutes.has(parsed) ? parsed : undefined
+  }
+
+  /** A routed namespace serves the entry's composed config projection (D2). */
+  override get<const Namespace extends string>(ns: Namespace & SettingsNamespaceInput<Namespace>): unknown {
+    const parsed = this.routed(ns)
+    return parsed === undefined ? super.get<Namespace>(ns) : this.entryRoutes.get(parsed)
+  }
+
+  /** Routed namespaces append their fresh full wire views to the durable descriptors. */
+  override describe(options?: SettingsDescribeOptions): SettingsDescriptor[] {
+    if (this.entryRoutes.size === 0) return super.describe(options)
+    return [...super.describe(options), ...this.entryRoutes.describe(options)]
+  }
+
+  /** Routed writes edit the entry's override record in one synchronized transaction. */
+  override update<const Namespace extends string>(ns: Namespace & SettingsNamespaceInput<Namespace>, patch: object, expectedRevision?: number): Promise<void> {
+    const parsed = this.routed(ns)
+    return parsed === undefined ? super.update<Namespace>(ns, patch, expectedRevision) : this.entryRoutes.update(parsed, patch, expectedRevision)
+  }
+
+  /** Routed replaces rewrite the entry's override record wholesale. */
+  override replace<const Namespace extends string>(ns: Namespace & SettingsNamespaceInput<Namespace>, section: object, expectedRevision?: number): Promise<void> {
+    const parsed = this.routed(ns)
+    return parsed === undefined ? super.replace<Namespace>(ns, section, expectedRevision) : this.entryRoutes.replace(parsed, section, expectedRevision)
+  }
+
+  /** Routed mutates reduce their path ops against the entry's override record. */
+  override mutate<const Namespace extends string>(ns: Namespace & SettingsNamespaceInput<Namespace>, ops: readonly SettingsPathOp[], expectedRevision?: number): Promise<void> {
+    const parsed = this.routed(ns)
+    return parsed === undefined ? super.mutate<Namespace>(ns, ops, expectedRevision) : this.entryRoutes.mutate(parsed, ops, expectedRevision)
   }
 
   /** The cascade is now writable; writes edit the user layer. */
@@ -172,22 +232,12 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
   }
 
   /**
-   * Materialize the user-editable document for a native editor. The parent
-   * directory is created and an absent document is seeded with an empty
-   * namespace map. It intentionally does NOT call {@link SettingsProvider.publish}:
-   * the cascade document is the five-layer merge, and publishing `{}` here
-   * would clobber project/local/flag/policy contributions in-process (the
-   * stock file provider publishes `{}` only because its document is the user
-   * file one-to-one).
+   * Materialize the user-editable document for a native editor (see
+   * {@link prepareCascadeDocument}; only the cascade's user source is ever seeded).
    * @returns the absolute local document path after materialization.
    */
-  override async prepareDocument(): Promise<string> {
-    const path = this.documentPath
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-    await writeFile(path, '{}\n', { flag: 'wx', mode: 0o600 }).catch(error => {
-      if (error?.code !== 'EEXIST') throw error
-    })
-    return path
+  override prepareDocument(): Promise<string> {
+    return prepareCascadeDocument(this.documentPath)
   }
 
   /**
@@ -265,7 +315,7 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
         return
       }
       const before = await readUserText(path)
-      const root = before === undefined || before.trim().length === 0 ? {} : this.parse(path, before)
+      const root = before === undefined || before.trim().length === 0 ? {} : parseSettingsDocument(path, before)
       const next = applyOpsToSection(root[ns], ops)
       const updated = { ...root, [ns]: next }
       if ((await readUserText(path)) !== before) {
@@ -298,7 +348,7 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
       reserveDurableWrite: key => this.reserveDurableWrite(key),
       run: () => ({
         path: this.documentPath,
-        parse: (path, text) => this.parse(path, text),
+        parse: (path, text) => parseSettingsDocument(path, text),
         isClosed: () => this.isClosed(),
         reload: async () => { this.publish(await this.load()) },
         // Partial-success accounting: the file already holds the section by
@@ -340,6 +390,11 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
     // The base init loads and publishes the merged document; a parse failure
     // there is a boot failure and stays loud.
     yield* super[Service.init]()
+    // D1: a profile reload may have changed (or removed) a routed entry —
+    // re-describe those namespaces so changed/removed notifications fire.
+    if (this.entryRoutes.size > 0) {
+      this.ctx.on('app-boot/config-reload', () => { this.entryRoutes.scheduleRefresh() })
+    }
     const refresh = () => {
       if (this.isClosed()) return
       this.queueRefresh()
@@ -396,11 +451,11 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
     // deterministically while Promise.all surfaces whichever rejects first in
     // time — both fail loud. Single-invalid behavior is unchanged.
     const [user, project, local, flag, policy] = await Promise.all([
-      this.readOptional(this.spec.sources.userSettings),
-      this.readOptional(this.spec.sources.projectSettings),
-      this.readOptional(this.spec.sources.localSettings, true),
-      this.resolveFlag(),
-      this.resolvePolicy(),
+      readOptionalSource(this.spec.sources.userSettings),
+      readOptionalSource(this.spec.sources.projectSettings),
+      readOptionalSource(this.spec.sources.localSettings, true),
+      resolveFlagLayer(this.spec),
+      resolvePolicyLayer(this.spec),
     ])
 
     const merged = [user, project, local, flag, policy]
@@ -423,7 +478,7 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
     // CC camelCase top-level keys alias onto kebab namespaces before the env
     // split / publish, so the shadow mirrors exactly what the seam resolves.
     const { env, ...document } = applyCcKeyAliases(merged)
-    this.env = this.coerceEnvSection(env)
+    this.env = coerceEnvSection(env)
     this.shadow = structuredClone(document)
     // Retain the raw trusted layers for {@link trustedSection} — after the
     // alias application, so the trusted view moves only with the document.
@@ -432,67 +487,6 @@ export class SettingsCascadeProvider extends SettingsProvider implements Trusted
     // into the layer picture, and sections the user removed leave the set.
     this.rawUserOccupancy = new Set(Object.keys(user))
     return document
-  }
-
-  /** Read a source file into raw settings, skipping absence and failing loud on invalidity. */
-  private async readOptional(path: string | undefined, local = false): Promise<Record<string, unknown>> {
-    if (path === undefined) return {}
-    let text: string
-    try {
-      text = await readFile(path, 'utf8')
-    } catch (error) {
-      // The hoisted local file may sit in a main checkout whose `.claude`
-      // denies us mid-session (EACCES/EPERM); treat that as absent so a
-      // cross-boundary read cannot crash boot. Other sources stay loud.
-      if (isENOENT(error) || (local && isAccessDenied(error))) return {}
-      throw error
-    }
-    return this.parse(path, text)
-  }
-
-  /** Parse one settings document, throwing loud on a non-object root or invalid JSON. */
-  private parse(path: string, text: string): Record<string, unknown> {
-    let root: unknown
-    try {
-      root = text.trim().length === 0 ? {} : JSON.parse(text)
-    } catch (error) {
-      throw new Error(`settings-cascade: invalid settings document at ${path}: ${(error as Error).message}`, { cause: error })
-    }
-    if (!isPlainObject(root)) {
-      throw new TypeError(`settings-cascade: ${path} must be a JSON object of namespace sections`)
-    }
-    return root
-  }
-
-  /** Merge the flag file and inline content, inline last (highest within the flag layer). */
-  private async resolveFlag(): Promise<Record<string, unknown>> {
-    const file = await this.readOptional(this.spec.sources.flagSettings)
-    if (!isPlainObject(this.spec.flagSettingsInline)) return file
-    return mergeSettingsSection(file, this.spec.flagSettingsInline)
-  }
-
-  /** Resolve policy by first-source-wins: remote, then system file, then user file. */
-  private async resolvePolicy(): Promise<Record<string, unknown>> {
-    const { remoteSettings, systemPath, userPath } = this.spec.policy
-    if (isPlainObject(remoteSettings) && Object.keys(remoteSettings).length > 0) {
-      return remoteSettings
-    }
-    for (const path of [systemPath, userPath]) {
-      if (path === undefined) continue
-      const settings = await this.readOptional(path)
-      if (Object.keys(settings).length > 0) return settings
-    }
-    return {}
-  }
-
-  /** Coerce every `env` value to its string process-environment form. */
-  private coerceEnvSection(value: unknown): EnvSettings {
-    if (!isPlainObject(value)) return {}
-    const out: EnvSettings = {}
-    for (const [name, raw] of Object.entries(value)) {
-      out[name] = coerceEnv(raw)
-    }
-    return out
   }
 }
 

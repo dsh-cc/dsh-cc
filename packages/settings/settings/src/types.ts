@@ -52,5 +52,16 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'settings/document-updated'(ns: SettingsNamespace, revision: number): void
+
+    /**
+     * Profile patches were reconciled into the running Loader tree (declared
+     * by the harness app-boot package; redeclared with the identical signature
+     * here so this package's production graph needs no app-boot dependency).
+     * The cascade listens for it to re-describe its entry-routed namespaces
+     * and emit changed/removed notifications (design
+     * 2026-12-22-web-model-config-entry-routing D1).
+     * @mode emit
+     */
+    'app-boot/config-reload'(): void
   }
 }

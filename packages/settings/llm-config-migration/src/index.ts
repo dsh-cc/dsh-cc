@@ -34,9 +34,12 @@
  * - **Single-flight**: the inject re-fires on re-provide, so `run` guards
  *   itself per process; the cc/vwa double-include of the shared preset
  *   makes a double mount benign under the same guard.
- * - **Source read face**: user layer only (`readUserSection` semantics) —
- *   flag/policy rows are deliberately NOT migrated (the design's
- *   flag/policy disposition).
+ * - **Source read face**: the user-layer settings FILE's own section
+ *   (`readRawUserSection`, design
+ *   docs/plans/2026-12-22-web-model-config-entry-routing.md D3) — never the
+ *   provider's `describe()` face, which entry routing repoints at the
+ *   destination override; flag/policy rows are deliberately NOT migrated (the
+ *   design's flag/policy disposition).
  *
  * @module @dsh-cc/llm-config-migration
  */
@@ -44,7 +47,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { AnySchema, readUserSection } from '@dsh-cc/settings/ns'
+import { AnySchema, readRawUserSection } from '@dsh-cc/settings/ns'
 import {
   PROVIDER_ENTRY_ID,
   migrateEntryDefaultModel,
@@ -191,11 +194,15 @@ export async function runMigration(ctx: Context): Promise<void> {
   let complete = true
 
   for (const namespace of MIGRATED_NAMESPACES) {
-    const section = readUserSection(settings as never, namespace)
+    // Legacy source read: the user-layer settings FILE's own section, never
+    // `describe()` — under entry routing `describe().user` is the destination
+    // override, so a descriptor read would read the migration's own output.
+    const read = readRawUserSection(settings as never, namespace)
     const entry = marker.namespaces[namespace] ?? {}
     // Self-healing: a malformed-marked namespace whose read now returns
     // well-formed is re-evaluated (the latch clears itself).
-    const wellFormed = section === undefined || isWellFormed(section, namespace)
+    const wellFormed = read.status === 'explicitly-absent'
+      || (read.status === 'well-formed' && isWellFormed(read.section, namespace))
     if (!wellFormed) {
       // Terminal-with-diagnostic: no rows copied (junk is not laundered);
       // warn once per boot for the first three boots; other namespaces
@@ -203,17 +210,19 @@ export async function runMigration(ctx: Context): Promise<void> {
       const boots = (entry.malformedBoots ?? 0) + 1
       nextMarker.namespaces[namespace] = { ...entry, malformed: true, malformedBoots: boots }
       if (boots <= 3) {
-        warn(`llm-config-migration: settings.json section "${namespace}" is malformed; its rows are not migrated (fix or delete the section, or remove ${markerPath} to retry)`)
+        const cause = read.status === 'malformed' ? ` (${read.reason})` : ''
+        warn(`llm-config-migration: settings.json section "${namespace}" is malformed${cause}; its rows are not migrated (fix or delete the section, or remove ${markerPath} to retry)`)
       }
       continue
     }
-    if (section === undefined) {
+    if (read.status === 'explicitly-absent') {
       // Explicitly-absent registered namespace: terminal with zero rows
       // (a previously-malformed namespace the user deleted repairs itself
       // into this state; the rows it never had stay absent).
       nextMarker.namespaces[namespace] = { rows: entry.rows ?? {} }
       continue
     }
+    const section = read.section
     const updated = await migrateNamespace(ctx, namespace, section, entry)
     if (entry.malformed === true) delete updated.malformed
     nextMarker.namespaces[namespace] = updated

@@ -197,27 +197,101 @@ export function filterRows(rows, source, exclusions) {
 }
 
 /**
+ * The key set a web-additions OVERRIDE row may carry (design
+ * docs/plans/2026-12-22-web-model-config-entry-routing.md D3): `id` and
+ * `config` required, `name` optional, no `insert` and no other keys. The
+ * include-runtime patch compositor applies such a NON-INSERT row over an
+ * existing entry — matching `patch.id === entry.options.id`,
+ * `patch.insert === undefined`, and `patch.name` when present (an absent
+ * `name` is a wildcard).
+ */
+export const OVERRIDE_ROW_KEYS = ['config', 'id', 'name']
+
+/** True when `row` has the contained-in override shape (id + config, no other keys). */
+export function isOverrideRow(row) {
+  if (row === null || typeof row !== 'object' || Array.isArray(row)) return false
+  const keys = Object.keys(row)
+  if (keys.some(key => !OVERRIDE_ROW_KEYS.includes(key))) return false
+  return typeof row.id === 'string' && keys.includes('config')
+}
+
+/**
  * The filtered union plus the additions: an array of patch rows.
  * Fails on any exclusion that no longer matches, any duplicate row id in the
- * union, and any leftover schedule-mount row.
+ * union, any additions override row whose (id, name) matches no union row,
+ * and any leftover schedule-mount row.
  */
 export function buildWebPatch(sources, exclusions = EXCLUSIONS) {
   assertExclusionsMatch(sources, exclusions)
-  const rows = [
+  const union = [
     ...filterRows(sources.permissions, 'permissions', exclusions),
     ...filterRows(sources.shell, 'shell', exclusions),
-    // The additions append AFTER the filtered union, before the duplicate-ID
-    // scan below — the same scan and the same schedule-mount guard apply.
-    ...(sources.additions ?? []),
   ]
+  const additions = sources.additions ?? []
+
+  // A web-additions row with keys CONTAINED IN {id, name, config} (id and
+  // config required, name optional, no insert) targeting an id already in
+  // the union is a NON-INSERT OVERRIDE row, not a duplicate (design
+  // 2026-12-22 D3). The compositor SILENTLY skips an override whose name
+  // mismatches the union row — converting that silent no-op into a
+  // generation-time error here keeps a route from vanishing.
+  const unionById = new Map()
+  for (const row of [...union, ...insertChildren(union)]) {
+    if (typeof row?.id !== 'string') continue
+    const matches = unionById.get(row.id) ?? []
+    matches.push(row)
+    unionById.set(row.id, matches)
+  }
+  const overrideRows = new Set()
+  for (const row of additions) {
+    if (!isOverrideRow(row)) continue
+    const label = `web-additions override row ${row.id}` +
+      (row.name === undefined ? '' : ` (${String(row.name)})`)
+    const matches = unionById.get(row.id) ?? []
+    if (matches.length === 0) {
+      throw new PatchGenerationError(
+        `${label} matches no union row: no cc-permissions/cc-shell row carries that id — ` +
+          'the patch compositor would silently skip it; fix packages/bundle/cc-web/web-additions.cordis.yml',
+      )
+    }
+    if (row.name !== undefined && !matches.some(match => match?.name === row.name)) {
+      throw new PatchGenerationError(
+        `${label} matches no union row: the union row(s) with id ${row.id} are named ` +
+          `${matches.map(match => JSON.stringify(match?.name)).join(', ')} — the patch compositor would ` +
+          'silently skip the override; fix packages/bundle/cc-web/web-additions.cordis.yml',
+      )
+    }
+    overrideRows.add(row)
+  }
+
+  // The additions append AFTER the filtered union, before the duplicate-ID
+  // scan below — the same scan and the same schedule-mount guard apply.
+  const rows = [...union, ...additions]
 
   const seen = new Set()
-  for (const row of [...rows, ...insertChildren(rows)]) {
+  for (const row of [...union, ...insertChildren(union)]) {
     if (typeof row?.id !== 'string') continue
     if (seen.has(row.id)) {
       throw new PatchGenerationError(`unexpected duplicate id in the composed patch: ${row.id}`)
     }
     seen.add(row.id)
+    if (row.name === SCHEDULE_MOUNT_NAME) {
+      throw new PatchGenerationError(
+        `leftover row ${row.id} still names ${SCHEDULE_MOUNT_NAME} — the web composition must not mount the shell schedule stub`,
+      )
+    }
+  }
+  // Additions rows are checked against the union ids and against each other.
+  // An override row may reuse a UNION id — that is its target — but never
+  // another addition's id; anything else duplicating an id still rejects.
+  const additionsSeen = new Set()
+  for (const row of [...additions, ...insertChildren(additions)]) {
+    if (typeof row?.id !== 'string') continue
+    const collides = additionsSeen.has(row.id) || (!overrideRows.has(row) && seen.has(row.id))
+    if (collides) {
+      throw new PatchGenerationError(`unexpected duplicate id in the composed patch: ${row.id}`)
+    }
+    additionsSeen.add(row.id)
     if (row.name === SCHEDULE_MOUNT_NAME) {
       throw new PatchGenerationError(
         `leftover row ${row.id} still names ${SCHEDULE_MOUNT_NAME} — the web composition must not mount the shell schedule stub`,
