@@ -1,0 +1,139 @@
+# Web agent-preset settings namespace: registration and mirror
+
+- **Status**: Rev 1 — awaiting one-seat review (critic; bug-fix line per the
+  delivery-gate order, PR #193 precedent)
+- **Bug**: switching the default agent preset in the web profile throws
+  `settings namespace "agent-preset-registry" is not registered`.
+
+## Reproduction (live, on the probe's real web composition)
+
+The repo's web layer probe (`scripts/web-cc-layer-probe.mjs` boots the real
+generated web patch in a temp home) with a temporary diagnostic step — since
+removed — reproduced the exact user-visible failure:
+
+```
+settings.update('agent-preset-registry', { selectedDefault: 'cc' })
+→ Error: settings namespace "agent-preset-registry" is not registered
+  (defaultId stayed "standard")
+```
+
+## Root cause (code-verified, both by this session and an independent seat)
+
+- The write comes from the harness browser client
+  (`ui-agent-preset` → `writeDefaultPreset` →
+  `remote.settings.update('agent-preset-registry', …)`).
+- Upstream harness settings derives namespaces from plugin entries (entry id
+  = ns, Config schema = ns schema), so the write is legal there and lands as a
+  profile override feeding the registry's volatile `selectedDefault`.
+- The web profile swaps that service for `@dsh-cc/settings/cascade`
+  (`cc-web/cordis.patch.yml` rows 8-12), which is explicit-registration-only:
+  `update` on an unregistered ns throws (`settings/src/write.ts:156`), and the
+  registry's boot-time `configure()` registers nothing on either face.
+- The TUI never hits it because `/preset` (command-preset) registers its own
+  `vwa-preset` ns at mount — the documented precedent for exactly this error
+  class. The browser write path is web-only.
+
+## Fix (option B, operator-approved): register + mirror, in web-settings-bridge
+
+`web-settings-bridge` already exists for this gap class (its header: "every
+cc lane swaps the harness settings service for the cascade") and already has
+ONE fully-hardened mirror (settings `web.searchProvider` → the `web` entry's
+config, via raw-file watch + `configEditor.edit`, with ownership guards,
+no-op short-circuit, bounded rejection budget, and inert-on-ownership). The
+fix generalizes that machinery to a second mirror.
+
+### Change 1 — register the namespace (write side)
+
+In `apply()`: `registerNamespaceSafe(ctx, 'agent-preset-registry',
+AgentPresetSettingsSchema)` with `AgentPresetSettingsSchema =
+z.object({ selectedDefault: z.string() })` (matching the harness registry's
+own Config shape for that field). Same try/warn wrapper as the existing two
+registrations. After this, the browser write lands in the user
+`settings.json` under that ns and the throw disappears.
+
+Registration alone is a silent no-op fix (nothing reads the value back), so:
+
+### Change 2 — mirror `selectedDefault` into the registry entry (read side)
+
+Generalize the bridge class from "one hardcoded mirror" to "a mirror
+described by data", then run two instances:
+
+- **Mirror spec** (new, injectable): `{ ns, sourceKey, entryId, configKey }`.
+  - existing: `{ ns: 'web', sourceKey: 'searchProvider', entryId: 'web',
+    configKey: 'searchProvider' }`
+  - new: `{ ns: 'agent-preset-registry', sourceKey: 'selectedDefault',
+    entryId: 'agent-preset-registry', configKey: 'selectedDefault' }`
+- `readSource` (source.ts) generalizes from "read web.searchProvider" to
+  "read `<ns>.<sourceKey>`" with the same no-change/absent classification.
+- The entry lookup, ownership preflight (preflight + in-callback re-check),
+  no-op short-circuit (`isDeepStrictEqual`), unset-on-absent (delete the
+  config key when the settings value is absent — falling back to the
+  composition default), rejection budget, and inert-on-ownership all stay
+  per-instance, exactly as today.
+- `ownership.ts` generalizes the entry id (the home-patch override scan is
+  the same operation against a different entry id and name).
+- Both instances share one filesystem watch: the plugin mounts one
+  `watchHome()` whose callback schedules BOTH mirrors (one watcher, two
+  reconciles) — two independent watchers would double every event for no
+  benefit.
+- The `settings/document-updated` poke schedules both.
+
+### Why a mirror and not "make the registry read settings"
+
+The registry is pinned harness code (frozen). `configEditor.edit` writing a
+profile override for the registry entry is the harness-native mechanism the
+upstream settings service itself uses — the mirror is a faithful
+reconstruction of that semantic for one key, on the already-shipped and
+reviewed searchProvider pattern, not a new invention.
+
+### Loop-freedom argument (carried over from the existing mirror)
+
+`configEditor.edit` writes the profile patch, never `settings.json`; the
+watcher watches only the settings file; a value that already matches makes
+no write. Every trigger remains external (file event, document event, retry
+timer). Adding the second mirror adds no cycle: both mirrors read
+`settings.json` and write disjoint entries.
+
+### One shared-behavior subtlety (called out for review)
+
+The registry's `selectedDefault` is `z.string().volatile()`; the probe must
+confirm that a `configEditor.edit` of the registry entry is reflected by
+`agentPresets.defaultId` **without a restart**. If cordis does not live-reload
+an entry's effective config after an edit, the mirror still persists the
+value (correct after restart) but the live read lags — in that case the
+fallback is to accept restart-scoped semantics and document it. The probe
+assertion below discriminates exactly this.
+
+## Files
+
+1. `packages/compat/web-settings-bridge/src/index.ts` — mirror
+   generalization, second instance, ns registration.
+2. `packages/compat/web-settings-bridge/src/source.ts` — generalized
+   `<ns>.<key>` read.
+3. `packages/compat/web-settings-bridge/src/ownership.ts` — generalized
+   entry id/name.
+4. `packages/compat/web-settings-bridge/tests/` — existing suite keeps
+   passing (constructor-injected collaborators unchanged); new cases:
+   second-mirror reconcile, unset-on-absent, ownership abort, shared
+   watcher fan-out.
+5. `scripts/web-cc-probe-assert.mjs` — permanent assertion (below).
+
+## Verification
+
+1. Unit: `CI=true npx vitest run packages/compat/web-settings-bridge`.
+2. Live probe (`node scripts/web-cc-layer-probe.mjs`, unrestricted host
+   sandbox — the nested-backend hooks leg is environmental), new record step
+   `preset_default_settings`:
+   - `settings.update('agent-preset-registry', { selectedDefault: 'cc' })`
+     resolves (no throw) — the user-visible bug is gone;
+   - after the bridge's debounce window, `agentPresets.defaultId === 'cc'`
+     — the default actually changed (also discriminates the volatile
+     live-reload subtlety above);
+   - a second identical update makes no further change (idempotence; the
+     mirror's no-op short-circuit).
+3. `tsc -b tsconfig.packages.json`.
+
+## Rollout
+
+Single PR to `next`; no migration (the ns is absent from existing user
+files until first write, and absent = unset = composition default).
