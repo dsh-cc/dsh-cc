@@ -1,6 +1,7 @@
 # Implementation plan: workspace-isolated MCP servers (mcp-config, mcp-client, lsp-on-write)
 
-- **Status**: v2 — folds cold review (critic NO-GO: 4×P1, 4×P2; all plan-text edits). Implements the converged
+- **Status**: v3 — W1–W4 landed and live-probed (see below); folds the three
+  defects the W5 live probe caught. Implements the converged
   design [2026-12-22-web-cc-serena-workspace-isolation.md](2026-12-22-web-cc-serena-workspace-isolation.md) Rev 10 ("the Design"; section refs §1–§8/§3a are to it).
 - **Base**: `feat/mcp-workspace-isolated-servers` @ `1e71526c` docs commit on
   `2eec4156` (origin/next), in `.claude/worktrees/pair-next/dsh-cc`
@@ -142,3 +143,21 @@ Design doc itself rides the branch as `docs/plans/2026-12-22-web-cc-serena-works
    the main thread runs mcp-client's existing suite before the PR, not after.
 4. The binding proof's parse is serena-text-shaped; keep it tolerant (find tag,
    extract path, realpath compare) and covered by fixture text from anchor 17.
+5. (v3, W5-discovered) The fork's vitest-only `assertSupportedJsonSchema` gate in
+   `core/tools.register` rejects common external MCP schemas (serena 2.1.0 uses
+   bare `anyOf`, e.g. `find_declaration.containing_symbol_name_path`,
+   `replace_in_files.occurrence_ids`), and `syncTools`' generation-level rollback
+   turns one rejection into a ZERO-tool surface with the entry still `ready`.
+   Production `register` keeps such schemas verbatim — the vitest-only demotion
+   (`schemaForRegistration` → permissive `{type:'object'}`) exists so tests can
+   mount real servers; it must stay VITEST-scoped or it defeats the gate.
+6. (v3, W5-discovered) serena 2.1.0's activation receipt has TWO phrasings
+   (`The project with name 'X' at P is activated.` vs the first-activation
+   `Created and activated a new project with name 'X' at P.`) — the binding-proof
+   parser accepts both (`get_project_activation_message`).
+7. (v3, W5-discovered) any pre-existing `.serena/project.yml` a POINTED
+   workspace carries MUST include the `language_servers:` key — serena 2.1.0
+   `_from_dict` reads it unguarded (`KeyError 'language_servers'` → child dies
+   at startup with a `Connection closed` client-side error). Legit workspaces
+   always have it (autogen writes the full template); fixtures must too.
+   Hostile-workspace probe rows supply a complete minimal project.yml.
