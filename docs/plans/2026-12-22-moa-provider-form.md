@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 14** — three seats in flight (critic native
+Status: **Draft for review, round 15** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -192,6 +192,16 @@ Claim handling:
    never alters provider-form state (matching admission mode, where mid-turn
    messages never re-classify).
 3. **Provenance classes** (for the created record):
+   - THE CARVE CONSULTS FIRST (r14-codex): on a transition turn, an
+     escalation-class claim FIRST applies the per-turn composite verdict
+     for that turn — a refusal verdict replays the terminal (zero
+     forwards, zero rows), an authority error replaces the transition
+     record with a `consumed-silent` passthrough, a decision match
+     replaces it with the silent ledger resume — and ONLY on `clean` does
+     the provenance class below produce a fresh `floor`/`refusal`
+     record. The carve never produces a publishable outcome against a
+     non-clean verdict, including when the transition passthrough already
+     forwarded.
    - `source.kind === 'moa-escalation'` → run the session-scoped **restore
      pass first** (§4.6), then create
      `{kind:'floor', disposition:'open', decision:{tier: floor},
@@ -224,8 +234,11 @@ Claim handling:
    undefined` (the compaction summarizer's `purpose: 'compaction'` is the
    concrete verified caller) BYPASSES the record store entirely: served by
    the §4.5 fallback tier, silently — AUXILIARY PATHS ARE EXEMPT FROM THE
-   FLOOR RULE (floor applies to classify/floor serves only; a floor-raised
-   compaction summarization would be wrong, r8 fold) — and the serve row carries
+   FLOOR RULE (it applies UNIFORMLY to the claim classes — classify,
+   floor, passthrough — their fallback/decision computations floor to the
+   same `serve = max(decision, floor)`; ONLY the auxiliary purpose-gated
+   path is exempt uniformly; a floor-raised compaction summarization would
+   be wrong, r8/r14 folds) — and the serve row carries
    `reason: 'auxiliary'`, `turnId: -1`, `bindOk: false`, and no `cache` —
    never classified, never touches records/postedTurns/status rows, even
    when it arrives with a valid `sessionId`. Scope note, normative:
@@ -272,9 +285,8 @@ Claim handling:
    (a) freeze the served outcome `{turn, tier, servedRoute, cacheSource}`;
    (b) write `tierFor(sessionId, turn)`; (c) queue the status row; (d) append
    exactly one `route` ledger row for the turn (its `cache` records the
-   acquisition: `'claim'` for claim-time, `'lazy'` for the degraded inline
-   path, `'floor'` for floor; `fallbackReason` carries the reason on fallback
-   serves); (e) set the record's `decision` to the frozen outcome and the
+   acquisition: `'claim'` for claim-time, `'floor'` for floor;
+   `fallbackReason` carries the reason on fallback serves); (e) set the record's `decision` to the frozen outcome and the
    disposition `consumed-published`; add the turn to `postedTurns`. A
    `passthrough` consume computes the SILENT decision exactly once — the §4.5
    fallback tier with reason `no-claim`, FLOOR-SUBJECT like every claim-class
@@ -319,14 +331,15 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    session-state creation, at ANY of the THREE creation paths — a
    claim-created state runs them BEFORE any record is created, a
    stream-first state runs them here, and an observer-created state
-   (transition) runs them on its FIRST claim (its own creation only makes
-   a passthrough record, which publishes nothing; and before the
-   transition record's FIRST forward, the (a)+(b) composite verdict for
-   that turn is consulted exactly like a claim-created state's — a
-   refusal- or match-shaped verdict replaces the transition passthrough
-   with the refuse/silent outcome instead, so an observer leg can never
-   forward past a durable refusal, r12 fold; enumerated explicitly per
-   r11) — with `recoveryDone` sticking for the state's life, so
+   (transition) runs them at the EARLIER of its FIRST claim OR its
+   first consume (so a stream-before-first-claim triggers the rebuild
+   itself instead of finessing it; and before the transition record's
+   FIRST forward, the (a)+(b) composite verdict for that turn is consulted
+   exactly like a claim-created state's — a refusal- or match-shaped
+   verdict replaces the transition passthrough with the refuse/silent
+   outcome instead, so an observer leg can never forward past a durable
+   refusal, r12/r14 folds; enumerated explicitly per r11) — with
+   `recoveryDone` sticking for the state's life, so
    no entry point can consume a rebuilt record unchecked:
    (a) **Provenance restore (collect only)**: run the session-scoped restore
    pass (`restoreEscalationFloor` over this session's durable
@@ -378,8 +391,8 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    - ANY authority reader error sides silent (fallback, floor-subject) —
      a restored floor does NOT outrank a reader error.
    - A decision match resumes silently from the ledger row's
-     `servedTier`/`servedProvider`/`servedModel` (zero re-classification,
-     serve rows `cache:'lazy'`, `bindOk:false`) — the served route is
+     `servedTier`/`servedProvider`/`servedModel` (zero re-classification;
+     resume serve rows carry NO `cache` — a resume is not an acquisition) — the served route is
      `max(ledger served route, floor)` under the same floor rule, so a
      provenance-matched escalation floor above the recorded tier raises
      the resume to the floor (codex-r13 cell route); a status-row-only match
@@ -402,27 +415,16 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    or authority outcome can only take effect once a claim exists to bind
    provenance to; the baseline restore itself requires an opening with
    `originSeq`, codex-r13 same-turn oracle constraint).
-   (e) **Lazy inline classification** — only with provenance checked,
-   authority rebuilt or cleared, AND `sessionId` present — FIRST abort any
-   live detached token for this session and create the record
-   `{kind:'classify', disposition:'open', claimText, claimMessageId}`
-   where `claimText` and `claimMessageId` equal the canonicalized text and
-   id of the located last `source.kind === 'user'` message
-   (an empty/located-none text degrades the record to `passthrough` —
-   never classifies; its serve rows carry the CLOSED reason
-   `lazy-impasse`, not `no-claim`, so the enum fires exactly here);
-   with the lazy inline classify
-   awaited inside this `stream()` (own budget; input = the last visible
-   `source.kind === 'user'` message of `options.messages` plus context, NOT
-   any text-matched claim). On success: the publish transition of §4.3-7
-   runs with `cache: 'lazy'` on the route row. On failure: set
-   `decision:{served: fallback, reason}` with disposition `consumed-silent`,
-   and every later step of the turn serves THAT fallback record without
-   re-paying the classifier (no second inline call, no tier flip; serve rows
-   carry `cache: 'lazy'` + `reason`). Sessions WITHOUT `options.sessionId`
-   never reach this rule at all: they take the §4.5 fallback with reason
-   `no-claim` (no cross-session global slot exists).
-
+   (e) **There is no lazy recovery path (r14-codex reachable-shape fold)**:
+   with turn-anchored records, every genuine opening is classified at CLAIM
+   time (detached), and a stream can never precede its own turn's claim in
+   this loop — a reachable `known-T ∧ no-record` state cannot occur, so the
+   former lazy-inline branch was dead text making unkeepable promises.
+   Claim-time classification fully subsumes it. Writer-retired remnants,
+   kept ONLY for reader tolerance on historical rows: the `cache` value
+   `'lazy'` and the `fallbackReason` value `'lazy-impasse'` REMAIN VALID
+   ON READ and are NEVER WRITTEN by this design (new serve rows use
+   `cache: 'claim' | 'floor'` only, and the `'no-claim'` reason family).
 Escalation turn walk-through: retry followup claims → restore-first → `floor`
 record created (decision already holds the floor tier); every step of the
 turn serves the record; a crash between dispatch and retry resumes to the
@@ -546,9 +548,12 @@ Additive fields on `routing.jsonl`:
   'admission'` (absent ⇒ legacy), `servedTier?`, `servedProvider?`,
   `servedModel?` (present on every DECISION serve — classify and floor;
   ABSENT on refusal rows, which serve nothing), `effectiveEffort?`,
-  `cache: 'claim' | 'lazy' | 'floor'`, `originTurnId`, `bindOk`,
+  `cache: 'claim' | 'floor'` (plus the reader-tolerant
+  retired value `'lazy'`, never written since the lazy path was subsumed),
+  `originTurnId`, `bindOk`,
   `fallbackReason?` (closed enum: `classify-failed | classify-timeout |
-  unarmed | tier-unresolvable | lazy-impasse | no-claim`), `failure?`
+  unarmed | tier-unresolvable | no-claim`, plus the retired read-only
+  value `lazy-impasse` for historical rows), `failure?`
   (the refusal row's terminal code, e.g. `MOA_FLOOR_UNRESTORABLE`),
   and `scope?: 'child'` (absent ⇒ root; additive, computed from the claim's
   agent via the existing subagent guard). Diagnostics go to the log, never
@@ -557,10 +562,19 @@ Additive fields on `routing.jsonl`:
   `passthrough`/suppressed/silent serves.
 - `type: 'serve'` per forwarded request: `{type:'serve', sessionId, turnId,
   tier, provider, model, effort?, bindOk, reason?, cache?, scope?: 'child'}`
-  where `cache ∈ 'claim' | 'lazy' | 'floor'` records the acquisition of the
+  where `cache ∈ 'claim' | 'floor'` (plus reader-tolerant `'lazy'` on
+  historical rows) records the acquisition of the
   serve's decision and `reason` is present on unbound and fallback serves
   (additive, from the same closed enum extended with `auxiliary`; route rows
   exist only for classify/floor/refusal outcomes per §4.3-7).
+- **Status rows as publication authority (r14 marker site)**: this design's
+  own queued status rows are `kind:'moa'` notice payloads carrying the
+  additive fields `{via:'provider', tier?, model?, originTurnId?}` —
+  REQUIRED for any row that may stand in as a provider-form publication
+  authority; admission-mode notices never carry the marker, so
+  `kind:'moa'` alone never qualifies a row for the recovery authority
+  (the reader contract both sides of queue/reader share, closing the
+  marker site).
 - Readers: USER-selection baselines skip `via:'provider'` rows; per-session
   readers select by `sessionId`; provider rows are never treated as user
   writes (reader enumeration grep-pinned in S3).
@@ -675,17 +689,17 @@ absent-preserving readers yield defaults.
 
 | Case | Outcome |
 |---|---|
-| claim-path classify pending past consume deadline | fallback tier; `route` row `fallbackReason: 'classify-timeout'` (lazy-path failures publish NO route row; their serve rows carry `cache:'lazy'` + `reason`, and the stored record serves every later step — asymmetric by design) |
+| claim-path classify pending past consume deadline | fallback tier; `route` row `fallbackReason: 'classify-timeout'` — a deadline crossing freezes the fallback as the classification's decision (the publish transition applies once) |
 | classify throws / System One unreachable | same asymmetry as above under `classify-failed` |
 | auxiliary request (`options.purpose !== undefined`) on the moa route | fallback tier; serve row `reason: 'auxiliary'`; zero record interaction |
 | LIVE-observed mid-turn switch INTO the moa route | transition turn (transition-origin `passthrough`): silent fallback for the turn's remaining steps; idle selection after turn N does NOT create one (turn N+1 classifies) |
 | recovery: provenance restored (open floor) | turn serves per restored floor/refusal; zero classification |
 | recovery: ANY authority reader erroring | silent fallback (fail-closed); warn-once; zero publish, zero classification |
 | authority match restricted by mode | only `via:'provider'` ledger rows (admission/legacy rows never stand in), and status rows admitted only when the row payload carries the {via:'provider'} marker the provider queuer sets (`kind:'moa'` alone never qualifies) |
-| recovery: `T` already published (dual-authority match) | serve the ledger-recorded tier silently (zero re-classification); status-row-only authority ⇒ fallback silently, warn-once |
+| recovery: `T` already published (dual-authority match) | serve `max(ledger-recorded tier, floor)` silently (zero re-classification, floor-rule consistent); status-row-only authority ⇒ serve `max(fallback, floor)` silently, warn-once |
 | recovery: `T` matched by a REFUSAL-shaped ledger row | replay `MOA_FLOOR_UNRESTORABLE`; zero forwards, zero new rows |
 | recovery: a turn serving after silent resume can never be judge-marked | `tierFor` stays unbound for it (fail-safe; the escalation floor itself stays restored) |
-| recovery: both authorities readable but BOTH EMPTY for `T` | lazy classification proceeds (never-posted turn); publication possible per §4.3-7 |
+| recovery: both authorities readable but BOTH EMPTY for `T` | ordinary latch by the claim's provenance class (never-posted turn; a route row per §4.3-7 possible) |
 | accepted residual: ledger append lost + status row expired (both-lost) | lazy re-classification re-publishes — capped at one duplicated row PER STATE LIFETIME; cross-lifetime repeats possible under identical evidence, each warned (§4.4-2(b) honesty note) |
 | recovery: unknown `T` (stream-first, no claim) | silent `no-claim` fallback per call; rows `turnId: -1`, `bindOk: false` |
 | ladder degenerate at decision time | fallback tier; row `unarmed`; warn-once |
@@ -741,15 +755,21 @@ emission, forward effort strip, zero-retry policy shape, purpose
 augmentation, consumer skip pins, per-tree re-election incl. DUPLICATE
 reconciliation + deposit ordering + slot-owner catalog scope + ladder-
 divergence warn, session isolation (concurrent sessions incl. same turn
-numbers). Recovery case matrix FULL (canonical composite order `refusal > error >
-decision > restored-floor > clean`, with refusal replay as the ONLY
-error-surviving local action — oracle rows pin forwards/route rows/status
-rows per cell): {refusal+error+floor, decision+error, decision+floor,
-both-unreadable, both-readable-but-empty, accepted both-lost window} × all
-THREE entry paths (claim / stream-first / observer-deferred);
+numbers). Recovery case matrix FULL (canonical composite `refusal > authority error
+> decision match > restored-floor serve (provenance-bound only) > clean`,
+refusal replay as the ONLY error-surviving local action). Per-cell
+oracle rows pin the EXPECTED forwards/route rows/status rows for
+{refusal+error+floor ⇒ terminal replay 0/0/1 regardless of entry path;
+decision+error ⇒ silent fallback 1/0/0; decision+floor ⇒ silent resume
+max(ledger,floor) 1/0/1; both-unreadable ⇒ silent fallback 1/0/0;
+both-readable-but-empty ⇒ ordinary latch (classify/passthrough by claim
+class) — across the THREE entry paths (claim-first / stream-first(=d,
+unknown-T oracle ONLY) / observer first-consume(=defer-rebuild)).
 `via:'provider'`-only ledger rows AND status rows carrying the
-`{via:'provider'}` payload marker; escalation-carve-over-immunity case
-(transition passthrough replaced by floor/refusal record, mid-turn);
+`{via:'provider'}` payload marker (schema site §4.9); escalation
+carve-over-immunity case (transition passthrough replaced by
+floor/refusal record even after first consume, verdict consult first,
+mid-turn);
 transition-turn scoping (live in-flight switch vs idle vs restart vs
 boot-fresh; observer-created record; purge-on-switch-away); auxiliary floor
 policy (exempt); replacement disposition guard (open-only) +
@@ -992,7 +1012,23 @@ switch.
   oracle pinned to unknown-T-until-first-claim; decision+floor route =
   max(ledger route, floor); lazy-impasse attribution restored; ONE
   five-term composite literal at all consult sites.
-- **R14** (this revision): all three seats verify the r13 folds +
+- **R14** (`5f7bb14e`): codex NO-GO (carve must consult verdict before
+  replacement; observer consume scheduling; restricted-floor sentence
+  alive; lazy-impasse serves; reachable-shape of the lazy path itself);
+  critic GO-WITH-CHANGES (§4.9 marker site absent + lazy-impasse def
+  mismatch + status-row floor-subjectness + nit); substitute
+  GO-WITH-CHANGES (marker dangling cross-ref; §6 already-published cell
+  vs new max-route rule; 3 nits). v4.12 folds all: THE DEAD LAZY PATH
+  IS REMOVED (no reachable known-T-no-record state exists — claim-time
+  subsumes it; `cache:'lazy'`/`lazy-impasse` kept reader-retired only);
+  §4.9 gains the status-row marker schema site (queue/reader shared
+  contract); the carve consumes the composite verdict BEFORE any
+  replacement incl. post-forward; observer legs rebuild at min(first
+  claim, first consume); the restricted-floor sentence is replaced by
+  one uniform claim-class rule; §6 resume routes = max(ledger, floor)
+  / max(fallback, floor); §8 matrix becomes per-cell-per-entry oracle
+  counts for every overlap class.
+- **R15** (this revision): all three seats verify the r14 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
