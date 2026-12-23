@@ -1,9 +1,7 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 4** — two-seat gate (substitute seat + codex
-bridge), roster reduced from three by explicit operator decision (grok bridge
-excluded). The critic seat is unspawnable on the operator's host (alias-effort
-validation rejects every named spawn); a substitute seat covers it.
+Status: **Draft for review, round 6** — two/three-seat gate (critic native
+restored + substitute + codex bridge), roster history in §12.
 
 Source baseline: `next` @ `6421b818` (branch `feature/moa-provider-form`).
 Feature family: moa (tiered cascade routing), interaction realm. Harness line:
@@ -97,122 +95,130 @@ decision time covers the configured-but-degenerate case.
 Claim event facts (P-claim): `agent/inbox/claimed` fires once per claimed
 MESSAGE with no opening flag; opening batches fire several consecutive claims
 for the new turn; mid-turn claims (steered user text, tool-result contexts,
-notices) share the CURRENT turn number.
+notices) share the CURRENT turn number; turns increment monotonically per
+session (the agent is seeded with the durable `lastTurn` across resume).
 
-Per-session state (`lastClaim`, `lastSeenTurn`, `live`, `finalized`) is created
-only for sessions whose `agent.model.current()?.provider === 'moa'` (admission
-mode untouched; its own classification gate ALSO hard-refuses when the current
-pair is the moa route).
+Per-session state (`lastSeenTurn`, `lastClaim`, `records`, `postedTurns`) is
+created only for sessions whose `agent.model.current()?.provider === 'moa'`
+(admission mode untouched; its own classification gate ALSO hard-refuses when
+the current pair is the moa route — hard exclusion inside `routeAdmission`).
+
+A **turn record** is the per-turn carrier of everything the turn serves:
+`{kind, disposition, token?, claimText?, promise?, decision?, failure?}` with
+`kind ∈ 'classify' | 'floor' | 'passthrough' | 'refusal'` and
+`disposition ∈ 'open' | 'consumed-published' | 'consumed-silent' |
+'suppressed'`. `records` is a `Map<turnNumber, TurnRecord>`; `postedTurns` is
+the per-session set of turns that already wrote their route row (the
+publish-once guard).
 
 Claim handling:
 
 1. Record `lastClaim = {turn, text, kind, at}` always.
-2. **Turn-open latching**: the claim is treated as turn-opening iff
-   `turn > lastSeenTurn` (turns increment per turn); then `lastSeenTurn = turn`
-   and the slot is parked per class below. A same-turn claim while
-   `live.disposition === 'open'` is an **opening-batch sibling**: it
-   REPLACES the live
-   slot (the batch's last message is the opening — existing capture doctrine),
-   aborting the previous pending classification. A same-turn claim AFTER
-   consume is mid-turn and NEVER alters provider-form state (matching admission
-   mode, where mid-turn messages never re-classify).
-3. **Provenance classes** (for the parked slot):
+2. **Turn-open latching**: `turn > lastSeenTurn` turns the claim turn-opening:
+   set `lastSeenTurn = turn` and create the turn's record per the provenance
+   class below. A same-turn claim while the record's disposition is `open` and
+   its kind is `classify` is an **opening-batch sibling**: it REPLACES the
+   record (the batch's last message is the opening — existing capture
+   doctrine), aborting the previous pending classification. A same-turn claim
+   in any other state, or a claim with `turn < lastSeenTurn` (stale), never
+   alters provider-form state (matching admission mode, where mid-turn
+   messages never re-classify).
+3. **Provenance classes** (for the created record):
    - `source.kind === 'moa-escalation'` → run the session-scoped **restore
-     pass first** (§4.6), then park `{kind:'floor', floor}`; empty floor parks
-     `{kind:'refusal', code:'MOA_FLOOR_UNRESTORABLE'}`. Never classify.
-   - any other non-`user` kind → park `{kind:'passthrough'}`. Never classify,
-     never consult floors (r2-N1 fold).
-   - `source.kind === 'user'` → park `{kind:'classify', token, text}` and start
-     the detached budgeted classification (claimed message + visible context,
-     same input construction as admission mode).
-4. Inside `stream(options)` (single options object): resolve the decision via
-   §4.4's matching order; `refusal` yields the terminal failure chunk;
-   `passthrough` serves `finalized` when present, else the §4.5 fallback with
-   reason `no-claim`; a `floor` slot serves tier = floor (no classification is
-   involved); a `classify` slot serves its settled tier. `finalized` binds on
-   `classify` and `floor` serves ONLY — `passthrough` and `refusal` never
-   finalize (r3-NEW-2 fold). Floor and classify serves are subject to the
-   §4.5 floor rule.
+     pass first** (§4.6), then create
+     `{kind:'floor', disposition:'open', decision:{tier: floor}}`; empty floor
+     creates `{kind:'refusal', disposition:'open', failure:'MOA_FLOOR_UNRESTORABLE'}`.
+     Never classify.
+   - any other non-`user` kind → create `{kind:'passthrough',
+     disposition:'open'}`. Never classify, never consult floors.
+   - `source.kind === 'user'` with an EMPTY canonicalized text (image-only
+     opening) → create `{kind:'passthrough', disposition:'open'}` (there is
+     nothing to classify; r5-critic nit).
+   - `source.kind === 'user'` otherwise → create `{kind:'classify',
+     disposition:'open', token, text}` and start the detached budgeted
+     classification (claimed message + visible context, same input
+     construction as admission mode).
+4. Inside `stream(options)` (single options object): resolve the turn via
+   §4.4's record lookup; `refusal` yields the terminal failure chunk;
+   `passthrough` serves its stored silent decision (computed once at first
+   consume, §4.5 fallback with reason `no-claim` initially) with no
+   publication anywhere; a `floor` record serves tier = floor; a `classify`
+   record serves its settled tier. Floor and classify serves are subject to
+   the §4.5 floor rule.
 5. Forward: `ctx.llm.stream({...options, provider: tier.provider,
    model: tier.model, purpose: 'moa-forward', reasoningEffort: clampedOrOmitted})`,
    yielding every chunk except inner `replayState` (§4.7).
-6. **Outer retry policy**: `providerRetryPolicy('moa')` returns a fully resolved
-   zero-retry policy whose exact `ResolvedRetryPolicy` shape is pinned against
-   `dsh-llm/src/retry-policy.ts:63-81` at implementation (never a partial
-   literal, never `undefined` — the default is 5). Evidence: the retry plugin
-   executes the OUTER provider's prepared policy at step recovery; the moa
-   adapter declares none, so transient tier failures surface once, visibly
-   (deliberate v1 simplicity; composition deferred to §11).
-7. **Consume transition (lifecycle vs publication split; r4-NEW-1 fold)**: a
-   consume of the LIVE slot (matching-order rules 1-2 hit it, or a refusal)
-   ALWAYS flips its lifecycle — `live.disposition` leaves `open` — regardless
-   of slot kind, so a later same-turn claim is never re-read as an
-   opening-batch sibling and continuation behavior is deterministic. The
-   publish effects run ONLY for `classify`/`floor` serves, exactly once and in
-   one synchronous section: (a) freeze the served outcome `{claimText, turn,
-   tier, servedRoute, cacheSource}`; (b) write `tierFor(sessionId, turn)`;
-   (c) replace `finalized` with the frozen outcome; (d) queue the status row;
-   (e) append the one `route` ledger row for the turn; (f) set the disposition
-   (`consumed-published`). A `passthrough` serve and a `refusal` consume run
-   NONE of (a)-(e) — they never finalize, never write `tierFor`, never queue a
-   row, never append a route row — and their disposition becomes
-   `consumed-silent` (their serve is still ledgered by the §4.9 `serve` row
-   with `reason`). A deadline crossing on a `classify` slot runs the same
-   (a)-(f) with the fallback outcome frozen (`cache: 'claim'`,
-   `fallbackReason: 'classify-timeout'`). Abort, replacement, and
-   `session/disposed` set `suppressed` and publish nothing.
+6. **Outer retry policy**: `providerRetryPolicy('moa')` returns a fully
+   resolved zero-retry policy whose exact `ResolvedRetryPolicy` shape is
+   pinned against `dsh-llm/src/retry-policy.ts:63-81` at implementation
+   (never a partial literal, never `undefined` — the default is 5). The retry
+   plugin executes the OUTER provider's prepared policy at step recovery; the
+   moa adapter declares none (deliberate v1; composition deferred to §11).
+7. **Publish transition (once per turn, atomic)**: on the FIRST serve of a
+   `classify` or `floor` record — including a deadline crossing that freezes
+   the fallback outcome as the classification's decision — perform exactly
+   once, in one synchronous section, guarded by `postedTurns` (a repeat
+   attempt for an already-posted turn suppresses entirely + warn-once):
+   (a) freeze the served outcome `{turn, tier, servedRoute, cacheSource}`;
+   (b) write `tierFor(sessionId, turn)`; (c) store the frozen outcome as the
+   record's `decision`; (d) queue the status row; (e) append exactly one
+   `route` ledger row for the turn (its `cache` records the acquisition:
+   `'claim'` for claim-time, `'lazy'` for the degraded inline path,
+   `'floor'` for floor; `fallbackReason` carries the reason on fallback
+   serves); (f) set the record `decision` and the disposition
+   `consumed-published`; add the turn to `postedTurns`. A `passthrough`
+   consume computes the silent decision once (fallback + `no-claim`, or a
+   floor-respecting resolved rung) and serves it for every later step of the
+   turn with disposition `consumed-silent` — NEVER finalize/tierFor/status
+   row/route row. A `refusal` consume writes exactly one `type:'route'` row
+   for the turn (`cache:'floor'`, `bindOk:false`,
+   `failure:'MOA_FLOOR_UNRESTORABLE'`) with disposition `consumed-silent`,
+   yields the terminal chunk, and NEVER appends a `serve` row (nothing is
+   forwarded). Abort/replacement/`session/disposed` set `suppressed` and
+   publish nothing; a suppressed turn serves the fallback silently on any
+   later consume, never re-classifying.
 8. **Survivorship (publication authority)**: a classification settles its
-   result into the slot only while `live.token === token &&
-   live.disposition === 'open'`; any other settle is dropped entirely — no
-   slot write, no finalized write, no row, no notice — and its controller is
-   aborted. The claim-time sibling-replacement window (§4.3-2) expires when
-   the disposition leaves `open`, so a late or aborted classifier can never
-   mutate a turn's served outcome.
+   result into the record only while `record.token === token &&
+   record.disposition === 'open'`; any other settle is dropped entirely and
+   its controller is aborted. The lazy path (§4.4) FIRST aborts any detached
+   token and atomically claims the record (before its inline classify), so a
+   late detached settle can never overwrite it (r5-critic 1 fold).
 
-### 4.4 Matching order inside `stream()` (P0-2/P1-5 fold)
+### 4.4 Record lookup inside `stream()` (turn-anchored, no text matching)
 
-`live = {token, turn, claimText, kind, promise?, result?, disposition}` with
-`disposition ∈ 'open' | 'consumed-published' | 'consumed-silent' |
-'suppressed'` and `claimText` the
-canonicalized text of THAT CLAIM's own message (whatever its kind); `finalized =
-{claimText, turn, decision}` replaced only when a later turn binds. Frozen
-matching order:
+Matching is anchored on the current turn, never on message text. The agent
+loop serializes turns per session, so the turn a `stream()` belongs to is the
+session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
 
-1. **Tail-window match (F2 fold)**: `live.claimText` text-matches ANY of the
-   LAST TWO messages of `options.messages` (later index wins on a tie) → use
-   `live` (await within budget when pending). The window is two, not one: the
-   main loop may append exactly one trailing runtime-context message after the
-   claimed batch (the loop builds `messages: [...claimed, context]` when the
-   projected context changed), so the fresh claim can sit at `length - 2`; a
-   deeper position is not this turn's claim to match.
-2. `live.disposition !== 'open'` AND `finalized` exists AND its `claimText`
-   still appears anywhere in `options.messages` (compaction guard) → use
-   `finalized`
-   (continuation steps: tool results or runtime context now trail, the opening
-   no longer ends the list). (`live` may be absent entirely after a lazy bind;
-   the check reads `live?.disposition !== 'open'`.)
-3. Otherwise → **lazy classification** (r4-NEW-2 contract): the classify call
-   runs INLINE inside this `stream()` await (own budget, no detached token),
-   then performs the SAME atomic publish transition as a `classify` serve,
-   with the row written `cache: 'lazy'` (never `'claim'`), `finalized`
-   written, and the synthetic live record concluded
-   (`disposition: 'consumed-published'`) so every later step of this turn
-   takes rule 2. Turn binding: `turnId = lastClaim.turn` when a `lastClaim`
-   exists for this session (`bindOk: true`), else `turnId: -1` with
-   `bindOk: false` (the defined missing-evidence outcome; the serve remains
-   legal because consent is the selection). A failed lazy classification
-   serves the fallback (`reason` from the taxonomy, `cache: 'lazy'` on the
-   serve row) and writes NO route row, no `tierFor`, no `finalized`.
-   Sessions WITHOUT `options.sessionId` never reach here: they fail the
-   matching at rule 1 immediately and take the fallback with reason `no-claim`
-   (r2-P2-12 fold — no cross-session global slot exists).
+1. `rec` exists → serve per its kind and disposition as §4.3-4/-7/-8 describe
+   (await its promise within budget when `classify` + `open`; the serve steps
+   of the whole turn read this same record — compaction, hook/appended
+   context, tool results, and canonicalization quirks can never route the
+   continuation elsewhere, because no text property participates).
+2. No record for `T` (module state loss, fresh process observing a resumed
+   turn, or the sessionless diagnostic path after the no-claim gate) →
+   **lazy inline classification**, when `sessionId` is present: FIRST abort any
+   live detached token for this session and create the record
+   `{kind:'classify', disposition:'open'}` — with the lazy inline classify
+   awaited inside this `stream()` (own budget; input = the last visible
+   `source.kind === 'user'` message of `options.messages` plus context, NOT
+   any text-matched claim). On success: the publish transition of §4.3-7
+   runs with `cache: 'lazy'` on the route row. On failure: set
+   `decision:{served: fallback, reason}` with disposition `consumed-silent`,
+   and every later step of the turn serves THAT fallback record without
+   re-paying the classifier (no second inline call, no tier flip; serve rows
+   carry `cache: 'lazy'` + `reason`). Sessions WITHOUT `options.sessionId`
+   never reach here: they take the §4.5 fallback with reason `no-claim` (no
+   cross-session global slot exists). A lazy turn is bound
+   (`bindOk: true`, `turnId = T`) whenever the record was creatable for the
+   current `T`; `turnId: -1` with `bindOk: false` is the defined
+   missing-evidence outcome when even `T` cannot be established.
 
 Escalation turn walk-through: retry followup claims → restore-first → `floor`
-slot parks (its `claimText` is the escalation prompt itself); step 1 matches by
-rule 1; later steps match by rule 2; a crash between dispatch and retry resumes
-to the followup's re-claim, and the restore pass rebuilds the floor from
-durable records alone (never a refusal while valid records exist).
-
+record created (decision already holds the floor tier); every step of the
+turn serves the record; a crash between dispatch and retry resumes to the
+followup's re-claim, and the restore pass rebuilds the floor from durable
+records alone (never a refusal while valid records exist).
 ### 4.5 Fail-open and terminal catalogue (N3/n1 fold)
 
 Fallback tier (`moa.provider.fallback-tier`, default `'blueprint'`): served on
@@ -228,10 +234,11 @@ Terminal failures (each a named finish-chunk failure, never a silent serve):
 - `MOA_FLOOR_UNRESTORABLE` — refusal marker hit.
 - `MOA_SELF_ROUTE` — a resolved tier names provider `moa` (per-use check, fail
   loud once per process).
-- `MOA_NO_SERVABLE_RUNG` — the decision tier and every lower eligible
-  (floor-permitting) rung failed to resolve; a usable fallback rung — even the
-  lowest — MUST be served, so this marks only the exhaustion of resolvable
-  eligible rungs.
+- `MOA_NO_SERVABLE_RUNG` — the decision tier and every lower eligible rung
+  failed to resolve, WHERE "eligible" means floor-permitting at every step
+  (the floor rule binds the walk itself); a usable fallback rung ABOVE OR AT
+  the floor — even the lowest floor-permitting one — MUST be served, so this
+  marks only the exhaustion of resolvable, floor-permitting rungs.
 
 ### 4.6 Judge, escalation, restore (P1-4/P1-6/P1-7 fold; F4/F5 fold)
 
@@ -299,7 +306,11 @@ site), **input-ledger** (`observe.ts:455-474` record/observer sites). Acknowledg
 consumers left untouched: `session-checkpoint-policy` (double flush is
 idempotent). Verified-clean-by-construction: advisor-watchdog,
 compaction-cost-gate, dsh-timeline main-request filter, session-title, token
-meter (no `llm/stream` listener). Any further counter found by the S4
+meter (no `llm/stream` listener), and the cc-model-aliases `llm/stream` guard
+(service.ts:141 region) — it neither counts nor records; the live hazard it
+implies: a mis-resolved tier route pointing at a System One alias fails at
+forward via that guard (mapped by the §6 taxonomy row for tier-forward guard
+failures). Any further counter found by the S4
 enumeration joins the skip list before the slice ships (enumeration output
 pinned in the slice PR).
 
@@ -316,12 +327,20 @@ Additive fields on `routing.jsonl`:
   classify-timeout | unarmed | tier-unresolvable | lazy-impasse | no-claim`;
   diagnostics go to the log, never the row).
 - `type: 'serve'` per forwarded request: `{type:'serve', sessionId, turnId,
-  tier, provider, model, effort?, bindOk, reason?}` — `reason` is present on
+  tier, provider, model, effort?, bindOk, reason?, cache?}` where `cache ∈
+  'claim' | 'lazy' | 'floor'` records the acquisition of the serve's
+  decision; `reason` is present on
   unbound and fallback serves (additive, from the same closed enum; route rows
   exist only for classify/floor decision serves per §4.3-7).
 - Readers: USER-selection baselines skip `via:'provider'` rows; per-session
   readers select by `sessionId`; provider rows are never treated as user
   writes (reader enumeration grep-pinned in S3).
+- Write boundary (r5-codex #6): every publish appends EXACTLY ONE best-effort
+  row per document point (`appendJsonl` enqueue, fire-and-forget); persistence
+  is NOT awaited before forwarding (ordering/latency wins over durability of
+  instrumentation); a write failure logs warn-once and never blocks or alters
+  the serve; `bindOk` reflects in-memory bind state only, not ledger
+  persistence.
 
 ### 4.10 Catalog answers (P1-3/P2-8 fold)
 
@@ -386,7 +405,12 @@ reader, routes, forward stream) — sibling contexts are not interchangeable
   emits `llm/adapters-updated`; each surviving tree re-checks on that event
   and the first to observe the absence re-registers its OWN adapter and takes
   the slot. A loser's `DUPLICATE_ADAPTER`-class throw is reconciled as
-  "another tree won — adopt the slot" and proceeds mounted. The bounded
+  "another tree won — adopt the slot" and proceeds mounted. DEPOSIT ORDERING:
+  every tree's per-tree deps resolver is written into the process-level slot
+  registry at apply time, BEFORE any registration attempt, so the winner's
+  adapter can always resolve a loser-tree session's dependencies (a tree that
+  never deposited — a stale copy — degrades those sessions to
+  `tier-unresolvable` with a warn, never a sibling's settings). The bounded
   `NO_ADAPTER` window between owner disposal and survivor registration is
   accepted explicitly: it exists only across preset-tree unmounts (process
   exit in practice), and any dispatch racing it surfaces the harness's own
@@ -417,11 +441,14 @@ absent-preserving readers yield defaults.
 | ladder degenerate at decision time | fallback tier; row `unarmed`; warn-once |
 | tier unresolvable at forward | walk lower eligible rungs ≥ floor; else `MOA_NO_SERVABLE_RUNG` |
 | tier names provider `moa` | `MOA_SELF_ROUTE` (once per process) |
-| floor unrestorable at escalation claim | `MOA_FLOOR_UNRESTORABLE` |
+| floor unrestorable at escalation claim | `MOA_FLOOR_UNRESTORABLE` + exactly one `route` row (`cache:'floor'`, `bindOk:false`, `failure`) — never a serve row |
+| tier route rejected by an outside stream guard (e.g. System One alias) | the inner call's own failure propagates per the inner-throw rule; ladder hygiene: such tiers' arming-time resolution SHOULD exclude System One routes (config hygiene, logged) |
+| suppressed turn (aborted/superseded claim work) consumes | fallback served silently; zero classification, zero publish |
+| image-only (empty-text) opening | `passthrough` — fallback serve with serve-row reason `no-claim` |
 | token-replaced / disposed / aborted classification | suppressed publication everywhere (§4.3-7) |
 | aborted adapter call (`options.signal`) | no serve, no publication |
 | mid-turn claim after consume | no provider-form state change (§4.3-2) |
-| `passthrough` opening | finalized if present, else fallback `no-claim` |
+| `passthrough` opening | its stored silent decision when computed, else fallback `no-claim` (silent; zero publish, §4.3-7) |
 | no `sessionId` in options | fallback `no-claim` (no global slot) |
 | carried effort evicted by a re-arm shrinking the resolvable union | harness `UNSUPPORTED_REASONING_EFFORT` at step preparation (documented residual in §4.10); healed by re-selecting the route or changing effort |
 | inner stream throws | tier call's own terminal failure; no outer retry |
@@ -430,8 +457,10 @@ absent-preserving readers yield defaults.
 
 ## 7. What must NOT change (observable invariants)
 
-- Admission-mode behavior and arming truth table for sessions that never
-  select the `moa` route (byte-identical).
+- Admission-mode behavior and arming truth table are byte-identical for
+  SINGLE-SESSION admission mode; for concurrent sessions, the §4.6 keyed-store
+  migration changes cross-session isolation only (removing today's collision
+  surface — a strict improvement, not a behavior change within one session).
 - No upstream edits; no runtime monkey-patching.
 - Judge/escalation subagent scoping (`isSubagentAgent` untouched).
 - Ledger paths; additive-field-only evolution.
@@ -473,9 +502,14 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
 - **G-acp**: the ACP lane composition (same preset tree) lists the route.
 - **G-fallback**: question server 500/timeout ⇒ fallback tier + reasons.
 - **G-retry**: acceptance enabled, non-shadow; scripted reject ⇒ escalation
-  followup + floor-tier retry; crash barrier = kill the SERVER process after
-  dispatch lands (in-memory bookkeeping dies), restart, resume session, drive
-  the retry ⇒ floor served from durable records alone, retry count preserved.
+  followup + floor-tier retry. Crash barrier — restart the DSH SERVER process
+  (the bookkeeping owner: its in-memory EscalationBookkeeping dies with it),
+  in the explicit sequence: boot the isolated harness, force the reject and
+  let the dispatch land, SIGTERM the server, restart it with the same
+  profile, resume the SAME session id, then drive the retry turn. Assert the
+  floor is served and the retry count preserved — proving rebuild from
+  durable records alone (the in-memory owner is gone). The fixture's canned
+  tier/question servers play NO role in the barrier.
 - **G-stamp**: stamps literal `{provider:'moa', model:'moa'}`; canned server's
   request log proves the real wire route.
 - **G-account**: crusher fixture owns defer state; one physical request ⇒ each
@@ -552,7 +586,20 @@ switch.
   and NEW-2 (P2: lazy transition contract ambiguous — lazy is inline, runs the
   same atomic publish with `cache:'lazy'`, concludes a synthetic live record;
   failed lazy = fallback serve only) — both folded into this revision (v4.2).
-- **R5** (this revision): both seats verify the NEW-1/NEW-2 folds +
+- **R5** (`ddf67a00`): three verdicts. codex NO-GO — NEW-1/NEW-2 folds
+  largely RESOLVED, 4 P1 + 2 P2 new (closed-slot tail match, passthrough next-
+  step classification, splice bypass of a parked floor/refusal, compaction
+  double-publication, lazy serve-row fields, ledger write boundary).
+  substitute NO-GO — same lazy cluster: F-A (publish-once per turn violated
+  twice) + F-B/F-C/F-D + 2 nits. critic native (first pass)
+  **GO-WITH-CHANGES** — all load-bearing harness pins independently verified;
+  2 P1 (lazy-with-open-live token interlock; G-retry barrier does not lose
+  the bookkeeping) + 4 P2 + 3 nits. v4.3 folds all three with ONE structural
+  rework: **turn-anchored per-turn record store replaces ALL text matching**
+  (records keyed by turn; publish-once via postedTurns; silent decisions
+  persist per turn; refusal writes one terminal route row; G-retry barrier
+  restarts the DSH server process explicitly).
+- **R6** (this revision): all three seats verify the r5 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
