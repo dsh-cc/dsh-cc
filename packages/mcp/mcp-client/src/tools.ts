@@ -27,6 +27,7 @@ import type { ToolDefinition, ToolExecution } from '@dsh-cc/tools'
 import { assertSupportedJsonSchema } from '@dsh-cc/tools'
 import type { JsonSchemaNode, JsonValue } from '@dsh-cc/tools'
 import { DEFAULT_DEFER_TOOL_THRESHOLD, publishListedTool, toolSearchSeam } from './defer.ts'
+import { extractText, mcpResultToToolResult } from './tool-result.ts'
 
 export { DEFAULT_DEFER_TOOL_THRESHOLD } from './defer.ts'
 
@@ -52,6 +53,19 @@ export interface ToolBridgeOptions {
    * token flow before the bridge retries the request once.
    */
   onUnauthorized?: () => Promise<void> | void
+  /**
+   * Layer A seam for workspace-isolated servers (design
+   * 2026-12-22-web-cc-serena-workspace-isolation §3): build the registered
+   * tool's executor. Omission uses the classic client-bound {@link createExecutor}
+   * — non-isolated bridge behavior unchanged, bit for bit.
+   */
+  executorFactory?: (client: Client, rawName: string, taskRequired: boolean, opts: ToolBridgeOptions) => ToolDefinition['execute']
+  /**
+   * Layer A seam for workspace-isolated servers: drop a raw `tools/list`
+   * entry from BOTH the fingerprinted payload and the registered surface
+   * (the `denyTools` hard filter). Omission registers every listed tool.
+   */
+  rawToolFilter?: (tool: unknown) => boolean
 }
 
 /** State for one sync generation: the current set of disposers keyed by public name. */
@@ -149,8 +163,8 @@ const HASH_LENGTH = 12
 /** Raw result record: the bridge owns JSON-value validation after transport. */
 const RawCallToolResultSchema = z.record(z.string(), z.unknown())
 
-/** List without mutating the SDK's per-page output-validator cache. */
-function listToolsUncached(client: Client, cursor?: string) {
+/** List without mutating the SDK's per-page output-validator cache. Exported for the isolation pool's per-entry list capture. */
+export function listToolsUncached(client: Client, cursor?: string) {
   return client.request(
     { method: 'tools/list', ...cursor === undefined ? {} : { params: { cursor } } },
     ListToolsResultSchema,
@@ -258,8 +272,11 @@ export async function syncTools(
   const rawTools: unknown[] = []
   let cursor: string | undefined
   do {
-    const response = await listToolsUncached(client, cursor)
+  const response = await listToolsUncached(client, cursor)
     for (const tool of response.tools) {
+      // Layer A deny seam: filtered tools enter neither the fingerprinted
+      // payload nor the registered surface.
+      if (opts.rawToolFilter !== undefined && !opts.rawToolFilter(tool)) continue
       rawTools.push(tool)
       const publicName = publicToolName(opts.serverName, tool.name)
       if (definitions.has(publicName)) {
@@ -275,7 +292,7 @@ export async function syncTools(
           description: tool.description ?? '',
           parameters: tool.inputSchema,
           output: createOutput(tool.name, supportedOutputSchema(tool.outputSchema)),
-          execute: createExecutor(client, tool.name, tool.execution?.taskSupport === 'required', opts),
+          execute: (opts.executorFactory ?? createExecutor)(client, tool.name, tool.execution?.taskSupport === 'required', opts),
           mcp: { server: opts.serverName, rawName: tool.name }, // classification identity, never model-visible
           annotations: { readOnlyHint: tool.annotations?.readOnlyHint === true }, // untrusted server-authored hint
         },
@@ -325,18 +342,6 @@ export async function syncTools(
     return emptyToolGeneration()
   }
   return { disposers, fingerprint, client, eagerCount, deferredCount }
-}
-
-/**
- * The shape we read from each MCP content block. Intentionally looser than the
- * SDK's `ContentBlock` type: we're at a network trust boundary (data arrives
- * from an external MCP server process via JSON-RPC), so fields that the SDK
- * declares required may be absent at runtime if the server is buggy.
- */
-interface McpContentBlock {
-  type: string
-  text?: string
-  mimeType?: string
 }
 
 /** Keep a supported advertised schema; unsupported MCP vocabulary falls back to JsonValue. */
@@ -424,77 +429,6 @@ function createExecutor(
       () => callToolUncached(client, rawName, argsObj, exec.signal, opts.toolCallTimeoutMs),
       opts.onUnauthorized,
     )
-
-    // The SDK may return a legacy `toolResult` shape; normalize to content array.
-    if (!Array.isArray(result.content)) {
-      const rendered: unknown = 'toolResult' in result
-        ? JSON.stringify(result.toolResult)
-        : '(no output)'
-      const text = typeof rendered === 'string' ? rendered : '(no output)'
-      if (result.isError === true) throw new Error(text)
-      return {
-        content: [{ type: 'text', text }],
-        ...result.structuredContent !== undefined
-          ? { structuredContent: result.structuredContent as JsonValue }
-          : {},
-      }
-    }
-
-    // Trust boundary: the SDK's return type erases to `any[]` due to the
-    // union of CallToolResult | CompatibilityCallToolResult; extractText
-    // validates each element.
-    const content = result.content as unknown as JsonValue[]
-    const text = extractText(content, rawName)
-
-    // MCP isError → throw so ToolRuntime produces an isError result for the model.
-    if (result.isError === true) {
-      throw new Error(text)
-    }
-
-    return {
-      content,
-      ...result.structuredContent !== undefined
-        ? { structuredContent: result.structuredContent as JsonValue }
-        : {},
-    }
+    return mcpResultToToolResult(result, rawName)
   }
-}
-
-/**
- * Extract text from an MCP content array into a single string.
- * - text blocks: join with '\n'
- * - image/audio/resource blocks: replaced with a placeholder
- *
- * Defensive: fields that the MCP spec declares required (mimeType, text) are
- * guarded with fallbacks because this is a network trust boundary.
- */
-function extractText(mcpContent: JsonValue[], toolName: string): string {
-  const parts: string[] = []
-
-  for (const value of mcpContent) {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      parts.push('[unsupported content type: unknown]')
-      continue
-    }
-    const block = value as unknown as McpContentBlock
-    switch (block.type) {
-      case 'text':
-        if (block.text !== undefined) parts.push(block.text)
-        break
-      case 'image':
-        parts.push(`[image: ${block.mimeType ?? 'unknown'}, content discarded]`)
-        break
-      case 'audio':
-        parts.push(`[audio: ${block.mimeType ?? 'unknown'}, content discarded]`)
-        break
-      case 'resource':
-      case 'resource_link':
-        parts.push('[resource: content discarded]')
-        break
-      default:
-        parts.push(`[unsupported content type: ${block.type}]`)
-    }
-  }
-
-  return parts.join('\n') || `(${toolName} returned no text content)`
 }
