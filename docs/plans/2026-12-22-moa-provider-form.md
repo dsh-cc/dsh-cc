@@ -20,9 +20,9 @@ keying extended to the tier stores.
 
 Today moa can only classify where the host awaits `routeBeforeAdmission(agent,
 opening)` before `agent.followup(...)` (four call sites —
-`packages/ui/tui/src/harness/driver-queue.ts:70,342`,
+`packages/ui/tui/src/harness/driver-queue.ts:71,342`,
 `packages/interaction/command-init/src/index.ts:25`,
-`packages/compat/cc-plugin-loader/src/commands.ts:323`,
+`packages/compat/cc-plugin-loader/src/commands.ts:351`,
 `packages/acp/cc-acp/src/session.ts:307`). The web lane's admission (harness
 session-controller `prompt()` → `agent.followup(message)`) carries no such call,
 and the installed 0.3.0-rc.4 bundle contains zero admission-hook references —
@@ -61,9 +61,9 @@ chains; replay continuation (withdrawn, §4.7); child-refusal behavior switch
 | P-classify-sites | classification only inside `routeAdmission` via host-called `routeBeforeAdmission` | `moa/src/router.ts:342,346` |
 | P-arm | pool `validateArming()` × real settings → `ok: true` | probe exit 0 |
 | P-register | adapter members + catalog requirements; empty `reasoning.efforts` rejected | `dsh-llm/src/index.ts:160-290,856-861,917-934` |
-| P-retry | failed-request recovery runs the OUTER provider's prepared policy via `agent/request-error`; `ctx.llm.stream` dispatches/normalizes only; the retry plugin executes `providerRetryPolicy` — an outer fully-resolved zero-retry policy is the correct lever | `agent-loop/src/agent.ts:525-560`; `dsh-llm-retry/src/index.ts:221,241`; `dsh-llm/src/retry-policy.ts:36-46` |
+| P-retry | failed-request recovery runs the OUTER provider's prepared policy via `agent/request-error`; `ctx.llm.stream` dispatches/normalizes only; the retry plugin executes `providerRetryPolicy` — an outer fully-resolved zero-retry policy is the correct lever | `agent-loop/src/agent.ts:525-560`; `dsh-llm-retry/src/index.ts:221,241`; `dsh-llm/src/retry-policy.ts:63-81` |
 | P-replay | `forAdapter()` strips foreign `replayState`; `finish.replayState` + stamp sites | `dsh-llm/src/index.ts:1016-1035`; `dsh-llm/src/types.ts:486-507`; `agent-loop/src/agent.ts:550-555` |
-| P-claim | `agent/inbox/claimed` fires PER MESSAGE with no opening flag; batches and mid-turn (steer/tool-result context/notice) claims share the turn number; turn numbers increment per turn | `dsh-agent-loop/src/inbox.ts:202-205`; `agent-loop/src/agent.ts:567-585,291-311` |
+| P-claim | `agent/inbox/claimed` fires PER MESSAGE with no opening flag; batches and mid-turn (steer/tool-result context/notice) claims share the turn number; turn numbers increment per turn | `dsh-agent-loop/src/inbox.ts:201-206`; `agent-loop/src/agent.ts:567-585,291-311` |
 | P-consumers | counting/recording consumers of `llm/stream` enumerated; see §4.8 list | repo + harness greps (enumerated in round-2 review, re-verified in S4) |
 | P-settings | integer convention: finite check → truncate → clamp; nonnumeric/NaN/±Inf → default | `moa/src/settings.ts:128-147` |
 | P-child-inherit | children inherit `parent.model.current()` incl. effort unless overridden | `dsh-subagent/src/child-agent.ts:67-78` |
@@ -88,7 +88,7 @@ preset row: packages/preset/cc/agent.shared.cordis.yml — `- id: moa-provider`
 Provider id `moa`; advertised model `moa` (`moa (tiered routing)`) — and the
 picker posture (P2-10 fold): `listModels('moa')` returns the EMPTY list whenever
 no resolvable ladder exists (the adapter contract's own off switch,
-`dsh-llm/src/index.ts:248-259`), so the route is invisible in pickers in a
+`dsh-llm/src/index.ts:234-244`), so the route is invisible in pickers in a
 degenerate configuration and appears once resolvable; one warn-once log at
 decision time covers the configured-but-degenerate case.
 
@@ -137,22 +137,29 @@ Claim handling:
    yielding every chunk except inner `replayState` (§4.7).
 6. **Outer retry policy**: `providerRetryPolicy('moa')` returns a fully resolved
    zero-retry policy whose exact `ResolvedRetryPolicy` shape is pinned against
-   `dsh-llm/src/retry-policy.ts:36-46` at implementation (never a partial
+   `dsh-llm/src/retry-policy.ts:63-81` at implementation (never a partial
    literal, never `undefined` — the default is 5). Evidence: the retry plugin
    executes the OUTER provider's prepared policy at step recovery; the moa
    adapter declares none, so transient tier failures surface once, visibly
    (deliberate v1 simplicity; composition deferred to §11).
-7. **Consume-close transition (atomic, F3 fold)**: the FIRST consume that serves
-   a decision for a turn performs, exactly once and in one synchronous section:
-   (a) freeze the served outcome `{claimText, turn, tier, servedRoute,
-   cacheSource}`; (b) write `tierFor(sessionId, turn)`; (c) replace `finalized`
-   with the frozen outcome; (d) queue the status row; (e) append the one `route`
-   ledger row for the turn; (f) CLOSE the live slot (`live.closed = true`,
-   disposition recorded). Subsequently, §4.4 rule 2's continuation path reads
-   `finalized`, never the classifier. A deadline crossing runs the same
-   transition with the fallback outcome frozen as the decision. Abort,
-   replacement, and `session/disposed` close the slot with disposition
-   `suppressed` and publish nothing.
+7. **Consume-close transition (atomic, F3 fold; P2-2-scoped)**: applies ONLY to
+   `classify` and `floor` serves — including a deadline crossing that freezes
+   the fallback outcome as the classification's decision. A `passthrough`
+   serve (fallback or finalized reuse) and a `refusal` consume perform NONE of
+   (a)-(f): they never finalize, never write `tierFor`, never queue a row, and
+   never append a route row (their serve is still ledgered by the §4.9
+   `serve` row, which carries `reason` additively for unbound/fallback
+   serves). For a decision serve, the FIRST consume performs, exactly once and
+   in one synchronous section: (a) freeze the served outcome `{claimText,
+   turn, tier, servedRoute, cacheSource}`; (b) write `tierFor(sessionId,
+   turn)`; (c) replace `finalized` with the frozen outcome; (d) queue the
+   status row; (e) append the one `route` ledger row for the turn (whose
+   `cache` is `claim` even on a deadline-crossing fallback serve, with
+   `fallbackReason` carrying the reason; `floor` serves write `cache: 'floor'`);
+   (f) CLOSE the live slot (`live.closed = true`, disposition recorded).
+   Subsequently, §4.4 rule 2's continuation path reads `finalized`, never the
+   classifier. Abort, replacement, and `session/disposed` close the slot with
+   disposition `suppressed` and publish nothing.
 8. **Survivorship (publication authority)**: a classification settles its result
    into the slot only while `live.token === token && live.closed === false`;
    any other settle is dropped entirely — no slot write, no finalized write, no
@@ -162,7 +169,8 @@ Claim handling:
 
 ### 4.4 Matching order inside `stream()` (P0-2/P1-5 fold)
 
-`live = {token, turn, claimText, kind, promise?, result?}` with `claimText` the
+`live = {token, turn, claimText, kind, promise?, result?, closed?}` with
+`claimText` the
 canonicalized text of THAT CLAIM's own message (whatever its kind); `finalized =
 {claimText, turn, decision}` replaced only when a later turn binds. Frozen
 matching order:
@@ -275,7 +283,7 @@ Inner forwards carry `purpose: 'moa-forward'` (module augmentation of
 consumer that counts or records per physical stream, verbatim list (re-verified
 by grep at S4): **context-crusher** (`defer/pass.ts:93` exclusion site),
 **cache-health** (record site), **reasoning-fold** (`index.ts:78-88` record
-site), **input-ledger** (`observe.ts:110` record site). Acknowledged-benign
+site), **input-ledger** (`observe.ts:455-474` record/observer sites). Acknowledged-benign
 consumers left untouched: `session-checkpoint-policy` (double flush is
 idempotent). Verified-clean-by-construction: advisor-watchdog,
 compaction-cost-gate, dsh-timeline main-request filter, session-title, token
@@ -296,7 +304,9 @@ Additive fields on `routing.jsonl`:
   classify-timeout | unarmed | tier-unresolvable | lazy-impasse | no-claim`;
   diagnostics go to the log, never the row).
 - `type: 'serve'` per forwarded request: `{type:'serve', sessionId, turnId,
-  tier, provider, model, effort?, bindOk}`.
+  tier, provider, model, effort?, bindOk, reason?}` — `reason` is present on
+  unbound and fallback serves (additive, from the same closed enum; route rows
+  exist only for classify/floor decision serves per §4.3-7).
 - Readers: USER-selection baselines skip `via:'provider'` rows; per-session
   readers select by `sessionId`; provider rows are never treated as user
   writes (reader enumeration grep-pinned in S3).
@@ -307,7 +317,7 @@ Additive fields on `routing.jsonl`:
   `listModels('moa')` → one entry or empty per §4.2's posture.
 - `resolveModel('moa', 'moa')` — **session-independent by design (F1 fold)**:
   `resolveModel`/`prepareCall` receive provider/model/signal only (no session,
-  no requested effort — `dsh-llm/src/index.ts:255,1791`), so every answer must
+  no requested effort — `dsh-llm/src/index.ts:255,272`), so every answer must
   be computable without learning WHO is asking:
   - context window = minimum over individually resolvable ladder routes,
     omitted when none resolve;
@@ -518,8 +528,13 @@ switch.
   `git restore --staged` executed mid-review on a then-clean worktree — net
   content effect zero, reviewed bytes re-verified against the `/tmp` staged
   copy; disclosed verbatim for the record.
-- **R4** (this revision): both seats verify the F1-F6 + NEW-1..4 folds +
-  new-finding scan.
+- **R4** (6687876e basis): substitute seat **GO-WITH-CHANGES** — the four r3
+  folds RESOLVED; P2-1 (line-pin defect, corrected), P2-2 (consume-close scope
+  ambiguity — scoped to classify/floor serves), plus a batch of pre-existing
+  ±line pins (driver-queue :71, commands :351, retry-policy :63-81,
+  inbox :201-206, off-switch :234-244, observe.ts :455-474, resolveModel/
+  prepareCall :255,272) — all folded into this revision. Codex seat verifies
+  the F1-F6 folds on this revision in its own window.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
 
