@@ -1,9 +1,11 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 7** — three seats in flight (critic native
+Status: **Draft for review, round 8** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
-Source baseline: `next` @ `6421b818` (branch `feature/moa-provider-form`).
+Source baseline (the merge-base at branch creation): `next` @ `6421b818`
+(branch `feature/moa-provider-form`). Review briefs pin `origin/next` at
+their own dispatch time, separately.
 Feature family: moa (tiered cascade routing), interaction realm. Harness line:
 deepseek-harness 0.3.0-rc.4 (the pinned sibling line of `next`).
 
@@ -18,7 +20,7 @@ keying extended to the tier stores.
 
 Today moa can only classify where the host awaits `routeBeforeAdmission(agent,
 opening)` before `agent.followup(...)` (four call sites —
-`packages/ui/tui/src/harness/driver-queue.ts:71,342`,
+`packages/ui/tui/src/harness/driver-queue.ts:70,342`,
 `packages/interaction/command-init/src/index.ts:25`,
 `packages/compat/cc-plugin-loader/src/commands.ts:351`,
 `packages/acp/cc-acp/src/session.ts:307`). The web lane's admission (harness
@@ -101,7 +103,15 @@ session (the agent is seeded with the durable `lastTurn` across resume).
 Per-session state (`lastSeenTurn`, `lastClaim`, `records`, `postedTurns`) is
 created only for sessions whose `agent.model.current()?.provider === 'moa'`
 (admission mode untouched; its own classification gate ALSO hard-refuses when
-the current pair is the moa route — hard exclusion inside `routeAdmission`).
+the current pair is the moa route — hard exclusion inside `routeAdmission`),
+at the FIRST event under that gate. **Transition turn (r6-critic fold, r7
+creation-rule fold)**: when state is created from a CLAIM, the current turn
+is the transition turn — it receives a `passthrough` record directly
+(`lastSeenTurn = claim.turn`, silent fallback for its remaining steps,
+NEVER a fresh classification of the in-flight turn, matching admission
+mode's no-reroute-mid-turn); normal latching resumes at the next claim. When
+state is created from a STREAM with no claim yet, the unknown-`T` rule of
+§4.4-2(c) applies (silent `no-claim` fallback per call, no record).
 
 A **turn record** is the per-turn carrier of everything the turn serves:
 `{kind, disposition, token?, claimText?, promise?, decision?, failure?}` with
@@ -114,15 +124,20 @@ publish-once guard).
 Claim handling:
 
 1. Record `lastClaim = {turn, text, kind, at}` always.
-2. **Turn-open latching**: `turn > lastSeenTurn` turns the claim turn-opening:
-   set `lastSeenTurn = turn` and create the turn's record per the provenance
-   class below. A same-turn claim while the record's disposition is `open` and
-   its kind is `classify` is an **opening-batch sibling**: it REPLACES the
-   record (the batch's last message is the opening — existing capture
-   doctrine), aborting the previous pending classification. A same-turn claim
-   in any other state, or a claim with `turn < lastSeenTurn` (stale), never
-   alters provider-form state (matching admission mode, where mid-turn
-   messages never re-classify).
+2. **Turn-open latching with class precedence (r6 fold)**: `turn >
+   lastSeenTurn` turns the claim turn-opening: set `lastSeenTurn = turn` and
+   create the turn's record per the provenance class below. Within one turn's
+   claims, provenance classes carry precedence
+   `escalation (floor/refusal) > classify > passthrough`. A same-turn claim
+   whose class is STRICTLY HIGHER than the live record's class REPLACES the
+   record (aborting any pending classification) — so an image/structural
+   `passthrough` can never mask a later escalation in the same opening batch,
+   regardless of arrival order. EQUAL-precedence replacement happens only for
+   `classify`-over-`classify` (opening-batch sibling, batch-final-wins,
+   previous classification aborted). A same-turn claim of LOWER precedence,
+   or a claim with `turn < lastSeenTurn` (stale), never alters provider-form
+   state (matching admission mode, where mid-turn messages never
+   re-classify).
 3. **Provenance classes** (for the created record):
    - `source.kind === 'moa-escalation'` → run the session-scoped **restore
      pass first** (§4.6), then create
@@ -139,14 +154,20 @@ Claim handling:
      classification (claimed message + visible context, same input
      construction as admission mode).
 4. Inside `stream(options)` (single options object): **purpose gate first
-   (r6-critic auxiliary-stream fold)** — main-conversation requests carry no
-   `purpose`; any request with `options.purpose !== undefined` (compaction
-   summarizations, titles, side queries, decision lanes, …) BYPASSES the
-   record store entirely: it is served by the §4.5 fallback tier, silently,
-   with a serve row carrying `reason: 'auxiliary'` — never classified,
-   never touches records/postedTurns/status rows, even when it arrives with
-   a valid `sessionId` (the summarizer's conversation-route fallback is the
-   concrete caller). Only then: resolve the turn via §4.4's record lookup; `refusal` yields the terminal failure chunk;
+   (r6/r7 auxiliary folds)** — any request with `options.purpose !==
+   undefined` (the compaction summarizer's `purpose: 'compaction'` is the
+   concrete verified caller) BYPASSES the record store entirely: served by
+   the §4.5 fallback tier, silently, and the serve row carries
+   `reason: 'auxiliary'`, `turnId: -1`, `bindOk: false`, and no `cache` —
+   never classified, never touches records/postedTurns/status rows, even
+   when it arrives with a valid `sessionId`. Scope note, normative:
+   main-conversation requests are TODAY'S ONLY purposeless,
+   sessionId-bearing streams reaching this adapter (verified callers surveyed
+   in r7); the S4 enumeration gate (G-aux) asserts that third class EMPTY
+   across repo + harness callers — `[(purpose set) | (no sessionId)]` — and
+   any violator is retrofitted (given a purpose or stripped session) BEFORE
+   the slice ships. With the gate passed: resolve the turn via §4.4's
+   record lookup; `refusal` yields the terminal failure chunk;
    `passthrough` serves its stored silent decision (computed once at first
    consume, §4.5 fallback with reason `no-claim` initially) with no
    publication anywhere; a `floor` record serves tier = floor; a `classify`
@@ -203,9 +224,29 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    of the whole turn read this same record — compaction, hook/appended
    context, tool results, and canonicalization quirks can never route the
    continuation elsewhere, because no text property participates).
-2. No record for `T` (module state loss, fresh process observing a resumed
-   turn, or the sessionless diagnostic path after the no-claim gate) →
-   **lazy inline classification**, when `sessionId` is present: FIRST abort any
+2. No record for `T` → **recovery BEFORE anything else, normatively (r6/r7
+   folds)**:
+   (a) **Provenance restore**: run the session-scoped restore pass
+   (`restoreEscalationFloor` over this session's durable `moa-escalation`
+   records): an open floor whose retry has not landed makes the turn's
+   provenance escalation — create the `floor`/`refusal` record from the
+   restored floor and serve per rule 1, with ZERO classification.
+   (b) **Publication-authority rebuild**: before any lazy classification,
+   rebuild `postedTurns` for THIS session from the two durable authorities:
+   the session's ledger `route` rows (via the sidecar reader, keyed by
+   `sessionId`/`originTurnId`), AND the session's durable `kind:'moa'`
+   status rows in the session log (a publication may leave its durable
+   status row while its best-effort ledger append was lost — a turn with
+   either authority's row for `T` counts as already published and never
+   re-publishes). If BOTH authorities are unreadable, recovery stays
+   SILENT (fallback serves, warn-once, zero publish, zero classification).
+   (c) **Unknown `T`** (fresh state, stream-first with no claim yet): serve
+   the §4.5 fallback silently with rows carrying `turnId: -1` and
+   `bindOk: false` — a silent `no-claim` fallback per call, with NO lazy
+   classification and NO record, so no repeated classify and no sentinel
+   record ever binds turns together.
+   (d) Only with provenance restored, authority rebuilt or cleared, AND
+   `sessionId` present: **lazy inline classification** — FIRST abort any
    live detached token for this session and create the record
    `{kind:'classify', disposition:'open'}` — with the lazy inline classify
    awaited inside this `stream()` (own budget; input = the last visible
@@ -216,17 +257,15 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    and every later step of the turn serves THAT fallback record without
    re-paying the classifier (no second inline call, no tier flip; serve rows
    carry `cache: 'lazy'` + `reason`). Sessions WITHOUT `options.sessionId`
-   never reach here: they take the §4.5 fallback with reason `no-claim` (no
-   cross-session global slot exists). A lazy turn is bound
-   (`bindOk: true`, `turnId = T`) whenever the record was creatable for the
-   current `T`; `turnId: -1` with `bindOk: false` is the defined
-   missing-evidence outcome when even `T` cannot be established.
+   never reach this rule at all: they take the §4.5 fallback with reason
+   `no-claim` (no cross-session global slot exists).
 
 Escalation turn walk-through: retry followup claims → restore-first → `floor`
 record created (decision already holds the floor tier); every step of the
 turn serves the record; a crash between dispatch and retry resumes to the
 followup's re-claim, and the restore pass rebuilds the floor from durable
 records alone (never a refusal while valid records exist).
+
 ### 4.5 Fail-open and terminal catalogue (N3/n1 fold)
 
 Fallback tier (`moa.provider.fallback-tier`, default `'blueprint'`): served on
@@ -433,7 +472,11 @@ reader, routes, forward stream) — sibling contexts are not interchangeable
 - Request-time dependencies resolve BY SESSION: claims record
   `sessionId → treeTag`; forwarding uses that tree's resolver; a session whose
   tree unmounted fails open with `tier-unresolvable` (never a sibling's
-  settings).
+  settings). For requests with NO recorded mapping (auxiliary calls,
+  sessionless calls, pre-first-claim fallback serves): the adapter uses the
+  SLOT OWNER tree's resolver — a live tree by construction — as the
+  documented degraded default (identical composition by preset; never a
+  stale tree; r7-codex resolver fold).
 
 ## 5. Settings (P2-9 fold: one provider key only; budgets reused)
 
@@ -545,6 +588,9 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   §4.8 consumer's counter +1 exactly; durable token-usage projection +1.
 - **G-dual-mount**: cc + vwa trees; entry survives either unmount; foreign
   instance fails loud; session→tree resolution holds.
+- **G-aux**: enumerate every `ctx.llm.stream`/llm caller across repo +
+  harness deps; assert the third class EMPTY — every non-main caller either
+  sets `purpose` or omits `sessionId` (asserts §4.3-4's gate premise live).
 
 ## 9. Implementation slices
 
@@ -643,7 +689,20 @@ switch.
   refusal-row schema made explicit (`failure?`, `served*` absent, row-exists
   sentence corrected, `scope?: 'child'` additive on both row types),
   taxonomy scoping/rows, unit list updated to record-store terms.
-- **R7** (this revision): all three seats verify the r6 folds +
+- **R7** (`82e8eb2d`): codex NO-GO (new-1/new-2/new-3 NOT-RESOLVED —
+  traced: three fold items claimed but never landed on disk after a batched
+  script aborted pre-write; owned, fixed in v4.5) + 4 new (dual-authority
+  publication, transition-turn creation rule, resolver fallback, baseline
+  labels). critic GO-WITH-CHANGES (auxiliary gate premise FALSE vs baseline —
+  PurposeMap empty in types.ts; producers only sometimes set it — gate
+  mended + G-aux probe; sticky-passthrough inversion; recovery authority
+  normativity) + N3/N4. substitute GO-WITH-CHANGES (R7-NEW-1 publish-once
+  not restart-safe; R7-NEW-2 precedence inverted as implemented) + 4 nits.
+  v4.5 folds all: A1 precedence actually landed, A2 transition creation,
+  rule-2 recovery (provenance → dual-authority publication rebuild →
+  unknown-T silent → lazy), auxiliary gate + G-aux, resolver fallback,
+  pins (`driver-queue.ts:70`, blank line, baseline labels).
+- **R8** (this revision): all three seats verify the r7 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
