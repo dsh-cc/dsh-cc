@@ -1,7 +1,7 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 6** — two/three-seat gate (critic native
-restored + substitute + codex bridge), roster history in §12.
+Status: **Draft for review, round 7** — three seats in flight (critic native
++ substitute + codex bridge), roster history in §12.
 
 Source baseline: `next` @ `6421b818` (branch `feature/moa-provider-form`).
 Feature family: moa (tiered cascade routing), interaction realm. Harness line:
@@ -135,11 +135,18 @@ Claim handling:
      opening) → create `{kind:'passthrough', disposition:'open'}` (there is
      nothing to classify; r5-critic nit).
    - `source.kind === 'user'` otherwise → create `{kind:'classify',
-     disposition:'open', token, text}` and start the detached budgeted
+     disposition:'open', token, claimText}` and start the detached budgeted
      classification (claimed message + visible context, same input
      construction as admission mode).
-4. Inside `stream(options)` (single options object): resolve the turn via
-   §4.4's record lookup; `refusal` yields the terminal failure chunk;
+4. Inside `stream(options)` (single options object): **purpose gate first
+   (r6-critic auxiliary-stream fold)** — main-conversation requests carry no
+   `purpose`; any request with `options.purpose !== undefined` (compaction
+   summarizations, titles, side queries, decision lanes, …) BYPASSES the
+   record store entirely: it is served by the §4.5 fallback tier, silently,
+   with a serve row carrying `reason: 'auxiliary'` — never classified,
+   never touches records/postedTurns/status rows, even when it arrives with
+   a valid `sessionId` (the summarizer's conversation-route fallback is the
+   concrete caller). Only then: resolve the turn via §4.4's record lookup; `refusal` yields the terminal failure chunk;
    `passthrough` serves its stored silent decision (computed once at first
    consume, §4.5 fallback with reason `no-claim` initially) with no
    publication anywhere; a `floor` record serves tier = floor; a `classify`
@@ -160,21 +167,22 @@ Claim handling:
    once, in one synchronous section, guarded by `postedTurns` (a repeat
    attempt for an already-posted turn suppresses entirely + warn-once):
    (a) freeze the served outcome `{turn, tier, servedRoute, cacheSource}`;
-   (b) write `tierFor(sessionId, turn)`; (c) store the frozen outcome as the
-   record's `decision`; (d) queue the status row; (e) append exactly one
-   `route` ledger row for the turn (its `cache` records the acquisition:
-   `'claim'` for claim-time, `'lazy'` for the degraded inline path,
-   `'floor'` for floor; `fallbackReason` carries the reason on fallback
-   serves); (f) set the record `decision` and the disposition
-   `consumed-published`; add the turn to `postedTurns`. A `passthrough`
-   consume computes the silent decision once (fallback + `no-claim`, or a
-   floor-respecting resolved rung) and serves it for every later step of the
-   turn with disposition `consumed-silent` — NEVER finalize/tierFor/status
-   row/route row. A `refusal` consume writes exactly one `type:'route'` row
-   for the turn (`cache:'floor'`, `bindOk:false`,
-   `failure:'MOA_FLOOR_UNRESTORABLE'`) with disposition `consumed-silent`,
-   yields the terminal chunk, and NEVER appends a `serve` row (nothing is
-   forwarded). Abort/replacement/`session/disposed` set `suppressed` and
+   (b) write `tierFor(sessionId, turn)`; (c) queue the status row; (d) append
+   exactly one `route` ledger row for the turn (its `cache` records the
+   acquisition: `'claim'` for claim-time, `'lazy'` for the degraded inline
+   path, `'floor'` for floor; `fallbackReason` carries the reason on fallback
+   serves); (e) set the record's `decision` to the frozen outcome and the
+   disposition `consumed-published`; add the turn to `postedTurns`. A
+   `passthrough` consume computes the SILENT decision exactly once — the §4.5
+   fallback tier with reason `no-claim`, subject to the floor rule — and
+   serves it for every later step of the turn with disposition
+   `consumed-silent` and NEVER any finalize/tierFor/status row/route row
+   (one formulation; floors are never consulted at claim for this class). A
+   `refusal` consume writes exactly one `type:'route'` row for the turn
+   (`cache:'floor'`, `bindOk:false`, `failure:'MOA_FLOOR_UNRESTORABLE'`),
+   guarded by `postedTurns` like any other publish, with disposition
+   `consumed-silent`; it yields the terminal chunk and NEVER appends a
+   `serve` row (nothing is forwarded). Abort/replacement/`session/disposed` set `suppressed` and
    publish nothing; a suppressed turn serves the fallback silently on any
    later consume, never re-classifying.
 8. **Survivorship (publication authority)**: a classification settles its
@@ -321,17 +329,24 @@ Additive fields on `routing.jsonl`:
   literal `null` for sessionless diagnostic calls — never another session's
   identity, and per-session readers compare by strict string equality so
   `null` rows are excluded by construction; F6 fold), `via: 'provider' |
-  'admission'` (absent ⇒ legacy), `servedTier`, `servedProvider`, `servedModel`,
-  `effectiveEffort?`, `cache: 'claim' | 'lazy' | 'floor'`, `originTurnId`,
-  `bindOk`, `fallbackReason?` (closed enum: `classify-failed |
-  classify-timeout | unarmed | tier-unresolvable | lazy-impasse | no-claim`;
-  diagnostics go to the log, never the row).
+  'admission'` (absent ⇒ legacy), `servedTier?`, `servedProvider?`,
+  `servedModel?` (present on every DECISION serve — classify and floor;
+  ABSENT on refusal rows, which serve nothing), `effectiveEffort?`,
+  `cache: 'claim' | 'lazy' | 'floor'`, `originTurnId`, `bindOk`,
+  `fallbackReason?` (closed enum: `classify-failed | classify-timeout |
+  unarmed | tier-unresolvable | lazy-impasse | no-claim`), `failure?`
+  (the refusal row's terminal code, e.g. `MOA_FLOOR_UNRESTORABLE`),
+  and `scope?: 'child'` (absent ⇒ root; additive, computed from the claim's
+  agent via the existing subagent guard). Diagnostics go to the log, never
+  the row. Route rows exist for classify serves, floor serves, and refusal
+  consumes (which carry `failure` and no `served*`); they never exist for
+  `passthrough`/suppressed/silent serves.
 - `type: 'serve'` per forwarded request: `{type:'serve', sessionId, turnId,
-  tier, provider, model, effort?, bindOk, reason?, cache?}` where `cache ∈
-  'claim' | 'lazy' | 'floor'` records the acquisition of the serve's
-  decision; `reason` is present on
-  unbound and fallback serves (additive, from the same closed enum; route rows
-  exist only for classify/floor decision serves per §4.3-7).
+  tier, provider, model, effort?, bindOk, reason?, cache?, scope?: 'child'}`
+  where `cache ∈ 'claim' | 'lazy' | 'floor'` records the acquisition of the
+  serve's decision and `reason` is present on unbound and fallback serves
+  (additive, from the same closed enum extended with `auxiliary`; route rows
+  exist only for classify/floor/refusal outcomes per §4.3-7).
 - Readers: USER-selection baselines skip `via:'provider'` rows; per-session
   readers select by `sessionId`; provider rows are never treated as user
   writes (reader enumeration grep-pinned in S3).
@@ -436,8 +451,13 @@ absent-preserving readers yield defaults.
 
 | Case | Outcome |
 |---|---|
-| classify pending past consume deadline | fallback tier; row `classify-timeout` |
-| classify throws / System One unreachable | fallback tier; row `classify-failed` |
+| claim-path classify pending past consume deadline | fallback tier; `route` row `fallbackReason: 'classify-timeout'` (lazy-path failures publish NO route row; their serve rows carry `cache:'lazy'` + `reason`, and the stored record serves every later step — asymmetric by design) |
+| classify throws / System One unreachable | same asymmetry as above under `classify-failed` |
+| auxiliary request (`options.purpose !== undefined`) on the moa route | fallback tier; serve row `reason: 'auxiliary'`; zero record interaction |
+| mid-session switch TO the moa route (transition turn) | `passthrough` record: silent fallback for the turn's remaining steps; normal latching from the next claim |
+| recovery: provenance restored (open floor) | turn serves per restored floor/refusal; zero classification |
+| recovery: ledger authority unreadable | silent fallback; warn-once; zero publish, zero classification |
+| recovery: unknown `T` (stream-first, no claim) | silent `no-claim` fallback per call; rows `turnId: -1`, `bindOk: false` |
 | ladder degenerate at decision time | fallback tier; row `unarmed`; warn-once |
 | tier unresolvable at forward | walk lower eligible rungs ≥ floor; else `MOA_NO_SERVABLE_RUNG` |
 | tier names provider `moa` | `MOA_SELF_ROUTE` (once per process) |
@@ -473,14 +493,23 @@ absent-preserving readers yield defaults.
 
 ## 8. Test and probe plan
 
-Unit (`tests/provider-*.spec.ts`): turn-open latching (batch sibling replace,
-mid-turn no-op), token survivorship/abort suppression, matching order 1-3 with
-escalation and post-crash re-park, restore-before-park, passthrough, floor +
-terminals (incl. usable-lowest fallback and n1's non-terminal no-claim),
-replay strip, catalog union/intersection/omission + `llm/models-updated`
-emission, forward effort strip, zero-retry policy shape, purpose augmentation,
-consumer skip pins, per-tree re-election incl. DUPLICATE reconciliation,
-session isolation (concurrent sessions incl. same turn numbers).
+Unit (`tests/provider-*.spec.ts`): turn-open latching incl. class
+precedence (`escalation > classify > passthrough`; batch-final sibling
+replace absorbs no escalation), transition-turn passthrough doctrine, token
+survivorship/abort suppression, turn-anchored record lookup (same-turn step
+reuse across runtime-context/hook splices, tool results, and post-bind
+compaction — NO text property participates), publish-once via `postedTurns`
+incl. its ledger-rebuild as recovery authority, refused publish-repeat
+suppression, silent-decision persistence for passthrough and failed-lazy,
+restore-before-anything recovery (open-floor first; ledger-unreadable →
+silent; unknown-T → silent `no-claim`), refusal ledger doctrine (one route
+row, `failure` field, zero serve rows), auxiliary purpose gate, floor rule +
+terminals (incl. floor-permitting walk and usable-lowest), replay strip,
+catalog union/per-route computation/omission + `llm/models-updated`
+emission, forward effort strip, zero-retry policy shape, purpose
+augmentation, consumer skip pins, per-tree re-election incl. DUPLICATE
+reconciliation + deposit ordering, session isolation (concurrent sessions
+incl. same turn numbers).
 
 Composition: pinned row in `composition.spec.ts`; web generated-patch guard
 update. Manifest: additive markers on `engine.moa`; parity regen.
@@ -599,7 +628,22 @@ switch.
   (records keyed by turn; publish-once via postedTurns; silent decisions
   persist per turn; refusal writes one terminal route row; G-retry barrier
   restarts the DSH server process explicitly).
-- **R6** (this revision): all three seats verify the r5 folds +
+- **R6** (`2ba73d6c`): codex NO-GO — r5 folds largely RESOLVED; #5 PARTIALLY
+  (refusal-row schema); new P1×3 (opening-batch record precedence,
+  recovery provenance, publication authority after state loss) + P2×2.
+  critic GO-WITH-CHANGES — 9/9 RESOLVED; new P1 (auxiliary `llm.stream`
+  carrying the moa route, e.g. the compaction summarizer's
+  conversation-route fallback) + P2×2 + nits. substitute GO-WITH-CHANGES —
+  R6-NEW-1 (P1: same refusal-schema contradiction), NEW-2..4 (taxonomy
+  scope, state-loss corner, passthrough formulation), 3 nits. v4.4 folds
+  all: class-precedence batches (`escalation > classify > passthrough`),
+  transition-turn passthrough doctrine, recovery-before-anything
+  (provenance restore → ledger-rebuilt publication authority → silent
+  when unavailable → unknown-T silent `no-claim`), auxiliary purpose gate,
+  refusal-row schema made explicit (`failure?`, `served*` absent, row-exists
+  sentence corrected, `scope?: 'child'` additive on both row types),
+  taxonomy scoping/rows, unit list updated to record-store terms.
+- **R7** (this revision): all three seats verify the r6 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
