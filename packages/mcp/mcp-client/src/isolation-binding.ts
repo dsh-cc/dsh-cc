@@ -66,8 +66,14 @@ export function parseActiveProjectPath(text: string): string | undefined {
   const tag = /<active-project>([\s\S]*?)<\/active-project>/.exec(text)
   if (tag === null) return undefined
   const body = tag[1]!
-  // Receipt shape (anchor 17): "… at /private/tmp/… is activated. …".
-  const receipt = /\bat\s+(.+?)\s+is activated\./.exec(body)
+  // Receipt shapes (both verified against serena 2.1.0
+  // `get_project_activation_message`): the returning-project form
+  // `… at /private/tmp/… is activated.` (anchor 17) and the FIRST-activation
+  // form `Created and activated a new project with name 'X' at /path.` —
+  // fresh workspaces (and always the bootstrap scratch) print the latter.
+  const returning = /\bat\s+(.+?)\s+is activated\./.exec(body)
+  const created = /Created and activated a new project with name\s+'[^']*'\s+at\s+(.+?)\.(?:\s|$)/.exec(body)
+  const receipt = returning ?? created
   if (receipt === null) return undefined
   const path = receipt[1]!.trim()
   return path === '' ? undefined : path

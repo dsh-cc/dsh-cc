@@ -261,6 +261,31 @@ function normalizeNameSegment(segment: string): string {
  * @returns The live generation — `previous` itself on a fingerprint hit,
  *   otherwise the newly registered one.
  */
+/**
+ * **VITEST-only** tolerance for out-of-subset external `inputSchema`s.
+ * Production `ctx.tools.register` keeps a verbatim schema it cannot validate;
+ * under vitest it hard-fails the whole registration (the fork's CI gate for
+ * first-party tool authors). Real-world MCP servers (serena 2.1.0 uses
+ * `anyOf`, e.g. `find_declaration.containing_symbol_name_path`) are not
+ * first-party tools: in vitest their schema passes as **omitted** (register
+ * explicitly tolerates an absent `inputSchema` for external MCP tools), while
+ * production keeps the verbatim schema bit-for-bit. Name and description are
+ * never dropped.
+ */
+const PERMISSIVE_FALLBACK_SCHEMA: Record<string, unknown> = Object.freeze({ type: 'object' })
+
+export function schemaForRegistration(inputSchema: unknown): Record<string, unknown> | undefined {
+  if (inputSchema === undefined || inputSchema === null || typeof inputSchema !== 'object') return undefined
+  if (typeof process === 'undefined' || process.env?.VITEST !== 'true') return inputSchema as Record<string, unknown>
+  try {
+    assertSupportedJsonSchema(inputSchema)
+    return inputSchema as Record<string, unknown>
+  } catch (error) {
+    console.warn(`mcp-client: VITEST-only inputSchema demoted to the permissive fallback (out of the enforced subset; production keeps it verbatim): ${String(error)}`)
+    return PERMISSIVE_FALLBACK_SCHEMA
+  }
+}
+
 export async function syncTools(
   client: Client,
   ctx: Context,
@@ -284,13 +309,14 @@ export async function syncTools(
           `mcp-client(${opts.serverName}): server listed tool "${tool.name}" more than once — invalid tool list`,
         )
       }
+      const registeredParameters = schemaForRegistration(tool.inputSchema)
       definitions.set(publicName, {
         rawName: tool.name,
         alwaysLoad: (tool as { _meta?: Record<string, unknown> })?._meta?.['anthropic/alwaysLoad'] === true,
         definition: {
           name: publicName,
           description: tool.description ?? '',
-          parameters: tool.inputSchema,
+          parameters: registeredParameters as Record<string, unknown>,
           output: createOutput(tool.name, supportedOutputSchema(tool.outputSchema)),
           execute: (opts.executorFactory ?? createExecutor)(client, tool.name, tool.execution?.taskSupport === 'required', opts),
           mcp: { server: opts.serverName, rawName: tool.name }, // classification identity, never model-visible

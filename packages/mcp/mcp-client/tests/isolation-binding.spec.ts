@@ -34,6 +34,15 @@ describe('parseActiveProjectPath (anchor-17 fixture text, tolerant parse)', () =
     expect(parseActiveProjectPath(receiptText('/private/tmp/pin-probe/projA'))).toBe('/private/tmp/pin-probe/projA')
   })
 
+  it('extracts the path from the FIRST-activation shape (fresh project)', () => {
+    // serena 2.1.0 `get_project_activation_message` prints this form when the
+    // project is newly created — the shape EVERY fresh workspace and every
+    // bootstrap scratch produces (caught live by the W5 probe).
+    const text = `<active-project>Created and activated a new project with name 'serena' at /private/tmp/w5/bootstrap/serena.\nActive language servers: .\nFile encoding: utf-8.\n</active-project>`
+    expect(parseActiveProjectPath(text)).toBe('/private/tmp/w5/bootstrap/serena')
+    expect(parseActiveProjectPath(`<active-project>Created and activated a new project with name 'x' at C:\\ws\\new-proj.\nFile encoding: utf-8.</active-project>`)).toBe('C:\\ws\\new-proj')
+  })
+
   it('tolerates CRLF line endings and extra whitespace around the tag', () => {
     const text = `head\r\n<active-project>\r\nThe project with name 'x' at C:\\ws\\proj is activated.  \r\n</active-project>\r\ntail`
     expect(parseActiveProjectPath(text)).toBe('C:\\ws\\proj')
@@ -139,5 +148,26 @@ describe('captureToolFingerprints / fingerprintToolEntry (§5.3)', () => {
   it('skips malformed entries without crashing', () => {
     const fp = captureToolFingerprints('srv', [null, { description: 'no name' }, tool('ok', 'm')])
     expect([...fp.keys()]).toEqual(['ok'])
+  })
+})
+
+describe('schemaForRegistration (serena-class anyOf schemas)', () => {
+  it('keeps supported schemas verbatim and demotes only out-of-subset ones under vitest', async () => {
+    const { schemaForRegistration } = await import('../src/tools.ts')
+    const supported = { type: 'object', properties: { a: { type: 'string' } } }
+    expect(schemaForRegistration(supported)).toBe(supported)
+    // serena 2.1.0 find_declaration.containing_symbol_name_path: anyOf [object, null]
+    const serenaLike = {
+      type: 'object',
+      properties: {
+        containing_symbol_name_path: { anyOf: [{ type: 'object' }, { type: 'null' }], default: null },
+      },
+      required: ['regex'],
+    }
+    // vitest gate: out-of-subset demoted to the permissive fallback (production keeps it verbatim)
+    const demoted = schemaForRegistration(serenaLike)
+    expect(demoted).toEqual({ type: 'object' })
+    expect(schemaForRegistration(undefined)).toBeUndefined()
+    expect(schemaForRegistration(null)).toBeUndefined()
   })
 })
