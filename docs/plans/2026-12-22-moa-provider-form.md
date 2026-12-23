@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 16** — three seats in flight (critic native
+Status: **Draft for review, round 17** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -146,7 +146,14 @@ admission capture is untouched, r9-codex #5) — with
 `disposition ∈ 'open' | 'consumed-published' | 'consumed-silent' |
 'suppressed'`. `records` is a `Map<turnNumber, TurnRecord>`; `postedTurns` is
 the per-session set of turns that already wrote their route row (the
-publish-once guard).
+publish-once guard). RETIREMENT (codex-r16): a turn's record retires when
+a LATER turn opens (records hold the live turn plus at most the previous
+turn's concluded entry for its conclusion-tail readers; `postedTurns`
+itself is bounded to the window of still-living sessions' recent turns,
+capped by the same sliding rule — stale-claim rejection (`turn <
+lastSeenTurn`) and publish-once are both preserved across retirement
+since no retired turn can still be awaiting a serve or a publish;
+long-lived multi-thousand-turn sessions cannot accumulate state.)
 
 Claim handling:
 
@@ -199,9 +206,12 @@ Claim handling:
      record with a `consumed-silent` passthrough, a decision match
      replaces it with the silent ledger resume — and ONLY on `clean` does
      the provenance class below produce a fresh `floor`/`refusal`
-     record. The carve never produces a publishable outcome against a
-     non-clean verdict, including when the transition passthrough already
-     forwarded.
+     record — and only when NOTHING was frozen yet for that turn (with
+     a frozen silent outcome present, the carve instead raises the
+     frozen route to `max(frozen, floor)` per §4.4 LATE-FLOOR BINDING,
+     with no new record and no republish). The carve never produces a
+     publishable outcome against a non-clean verdict, including when the
+     transition passthrough already forwarded.
    - `source.kind === 'moa-escalation'` → run the session-scoped **restore
      pass first** (§4.6), then create
      `{kind:'floor', disposition:'open', decision:{tier: floor},
@@ -353,8 +363,9 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    evidence: the session's ledger `route` rows restricted to
    `via: 'provider'` (admission/legacy rows never count, r12 normative
    filter), AND the session's durable `kind:'moa'` status rows restricted
-   to rows whose source payload carries the additive `{via:'provider'}`
-   marker — also named at §4.9 — that this design's own queuer sets
+   to rows whose source payload carries BOTH the additive `{via:'provider'}`
+   marker AND a well-formed numeric `originTurnId` — the full conjunct
+   named identically at §4.9's contract bullet — that this design's own queuer sets
    (admission-mode notices of the same `kind:'moa'` family lack it and
    never count — the status authority CANNOT alias an admission notice to
    a provider publication, r12-codex marker fold). Both readers distinguish
@@ -385,8 +396,8 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    stated next to the decision window instead of hidden by the
    two-authority framing.
    (c) **Dispositions under the ONE composite (r12)**: consumed under the
-   same order as (b) — `refusal > error > decision match > restored-floor
-   serve > clean`:
+   SAME literal order as (b) — `refusal-shaped match > ANY authority error >
+   decision match > restored-floor serve (provenance-bound only) > clean`:
    - A refusal-shaped authority row for `T` ALWAYS replays the terminal
      (zero forwards, zero new rows whatever the in-memory state) — it
      outranks any floor mark from (a).
@@ -404,13 +415,21 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
      provenance-matched turns only), create the `floor`/`refusal` record
      and serve it — publishing per the (b)-guarded transition (a `T`
      already posted suppresses its row per §4.3-7). LATE-FLOOR BINDING
-     (r15-codex): when the escalation claim lands AFTER a silent outcome
-     was already frozen for the turn (observer-first leg, or the verdict
-     served before the followup's re-claim), the restored floor RAISES
-     the remaining steps' serves of that same outcome to
-     `max(frozen route, floor)` — verdict and publication counts
-     UNCHANGED (zero new rows of any kind); a frozen outcome is never
-     lowered and never republished.
+     (r15-r16 folds): when the escalation claim lands AFTER a silent
+     outcome is already frozen for the turn — of ANY disposition the
+     turn already served (classify-frozen, error, decision-resume, or
+     plain passthrough; observer-first leg or authority-first leg) —
+     the restored floor RAISES the remaining steps' serves of that
+     frozen outcome to `max(frozen route, floor)` — verdict, record,
+     and publication counts UNCHANGED: ZERO new route/status rows
+     (per-forward `serve` rows continue as the per-request telemetry,
+     codex-r16 split) — and a frozen outcome is never lowered and never
+     republished. THE CARVE'S OWN SHAPE: on `clean` with NOTHING frozen
+     yet for the turn, a fresh `floor`/`refusal` record is created and
+     published normally; on `clean` with a frozen outcome already
+     present, the carve adopts LATE-FLOOR BINDING instead of a new
+     publishable record (raise-and-keep, never replace-and-publish —
+     codex-r16 partition).
    Owned boundary: a silent resume never re-binds
    `tierFor(sessionId, turn)`, so the judge's provider-mark eligibility
    stays false for a turn spanning a restart — fail-safe, acceptable in
@@ -583,8 +602,9 @@ Additive fields on `routing.jsonl`:
   `via:'provider'` AND a well-formed numeric `originTurnId` are REQUIRED
   for any row that may stand in as a provider-form publication authority
   (an unmarked row, or a marked row whose `originTurnId` is missing or
-  malformed, NEVER enters the authority match — it degrades to
-  decision-authority only via its route row when present); admission-mode
+  malformed, NEVER enters the authority match — the turn's evidence then
+  stands ONLY on its ledger route row(s), losing the status authority);
+  admission-mode
   notices never carry the marker, so `kind:'moa'` alone never qualifies
   (the reader contract both sides of queue/reader share, closing the
   marker site).
@@ -774,6 +794,9 @@ refusal replay as the ONLY error-surviving local action). Oracle columns:
 expected forwards / NEW route rows appended / DURABLE status rows
 CREATED this turn (queued rows expiring unserved do not count):
 {refusal+error+floor ⇒ 0/0/0 at ANY entry path (terminal replay only);
+clean+provenance-matched escalation with UNRESTORABLE floor ⇒ refusal
+birth per §4.3-3/§4.3-7 (0 forwards / 1 type:'route' row
+{cache:'floor', bindOk:false, failure} / 0 status rows);
 decision+error ⇒ silent fallback 1/0/0; decision+floor ⇒ silent resume
 max(ledger,floor) 1/0/0 (a resume publishes NOTHING, status rows
 included); status-row-only match ⇒ silent resume max(fallback,floor)
@@ -1062,7 +1085,20 @@ switch.
   LATE-FLOOR BINDING raises frozen silent outcomes to
   `max(frozen, floor)` with zero republish; nits swept (stray 'S,
   hyphen wrap, §6:693 dangling asymmetry, fold tag).
-- **R16** (this revision): all three seats verify the r15 folds +
+- **R16** (`8aceafb3`): codex NO-GO (carve-after-frozen still publishable,
+  error/decision late-binding scope, `serve`-row telemetry wording, no
+  retirement rule). critic **GO** (all folds resolved, one cosmetic nit:
+  the (c) composite's contracted literal). substitute GO-WITH-CHANGES
+  (missing refuse-birth-on-clean 0/1/0 cell, two-conjunct not echoed at
+  normative site, antecedent nit). v4.14 folds all: the carve partitions
+  cleanly by freeze-state (fresh-publish only when nothing frozen; else
+  raise-and-keep); LATE-FLOOR covers every frozen disposition with
+  route/status rows zero and per-forward `serve` rows continuing;
+  retirement rule bounds records/postedTurns to a sliding turn window;
+  refusal-birth cell added to §8 with its 0/1/0 counts; the marker
+  conjunct is echoed identically at §4.9 and §4.4-2(b); the (c)
+  composite literal is byte-identical to (b)'s.
+- **R17** (this revision): all three seats verify the r16 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
