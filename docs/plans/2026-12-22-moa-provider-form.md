@@ -109,8 +109,9 @@ Claim handling:
 1. Record `lastClaim = {turn, text, kind, at}` always.
 2. **Turn-open latching**: the claim is treated as turn-opening iff
    `turn > lastSeenTurn` (turns increment per turn); then `lastSeenTurn = turn`
-   and the slot is parked per class below. A same-turn claim while `live` has
-   NOT yet been consumed is an **opening-batch sibling**: it REPLACES the live
+   and the slot is parked per class below. A same-turn claim while
+   `live.disposition === 'open'` is an **opening-batch sibling**: it
+   REPLACES the live
    slot (the batch's last message is the opening — existing capture doctrine),
    aborting the previous pending classification. A same-turn claim AFTER
    consume is mid-turn and NEVER alters provider-form state (matching admission
@@ -142,35 +143,37 @@ Claim handling:
    executes the OUTER provider's prepared policy at step recovery; the moa
    adapter declares none, so transient tier failures surface once, visibly
    (deliberate v1 simplicity; composition deferred to §11).
-7. **Consume-close transition (atomic, F3 fold; P2-2-scoped)**: applies ONLY to
-   `classify` and `floor` serves — including a deadline crossing that freezes
-   the fallback outcome as the classification's decision. A `passthrough`
-   serve (fallback or finalized reuse) and a `refusal` consume perform NONE of
-   (a)-(f): they never finalize, never write `tierFor`, never queue a row, and
-   never append a route row (their serve is still ledgered by the §4.9
-   `serve` row, which carries `reason` additively for unbound/fallback
-   serves). For a decision serve, the FIRST consume performs, exactly once and
-   in one synchronous section: (a) freeze the served outcome `{claimText,
-   turn, tier, servedRoute, cacheSource}`; (b) write `tierFor(sessionId,
-   turn)`; (c) replace `finalized` with the frozen outcome; (d) queue the
-   status row; (e) append the one `route` ledger row for the turn (whose
-   `cache` is `claim` even on a deadline-crossing fallback serve, with
-   `fallbackReason` carrying the reason; `floor` serves write `cache: 'floor'`);
-   (f) CLOSE the live slot (`live.closed = true`, disposition recorded).
-   Subsequently, §4.4 rule 2's continuation path reads `finalized`, never the
-   classifier. Abort, replacement, and `session/disposed` close the slot with
-   disposition `suppressed` and publish nothing.
-8. **Survivorship (publication authority)**: a classification settles its result
-   into the slot only while `live.token === token && live.closed === false`;
-   any other settle is dropped entirely — no slot write, no finalized write, no
-   row, no notice — and its controller is aborted. This holds whether the close
-   came from consume, deadline, abort, replacement, or disposal, so a late or
-   aborted classifier can never mutate a turn's served outcome.
+7. **Consume transition (lifecycle vs publication split; r4-NEW-1 fold)**: a
+   consume of the LIVE slot (matching-order rules 1-2 hit it, or a refusal)
+   ALWAYS flips its lifecycle — `live.disposition` leaves `open` — regardless
+   of slot kind, so a later same-turn claim is never re-read as an
+   opening-batch sibling and continuation behavior is deterministic. The
+   publish effects run ONLY for `classify`/`floor` serves, exactly once and in
+   one synchronous section: (a) freeze the served outcome `{claimText, turn,
+   tier, servedRoute, cacheSource}`; (b) write `tierFor(sessionId, turn)`;
+   (c) replace `finalized` with the frozen outcome; (d) queue the status row;
+   (e) append the one `route` ledger row for the turn; (f) set the disposition
+   (`consumed-published`). A `passthrough` serve and a `refusal` consume run
+   NONE of (a)-(e) — they never finalize, never write `tierFor`, never queue a
+   row, never append a route row — and their disposition becomes
+   `consumed-silent` (their serve is still ledgered by the §4.9 `serve` row
+   with `reason`). A deadline crossing on a `classify` slot runs the same
+   (a)-(f) with the fallback outcome frozen (`cache: 'claim'`,
+   `fallbackReason: 'classify-timeout'`). Abort, replacement, and
+   `session/disposed` set `suppressed` and publish nothing.
+8. **Survivorship (publication authority)**: a classification settles its
+   result into the slot only while `live.token === token &&
+   live.disposition === 'open'`; any other settle is dropped entirely — no
+   slot write, no finalized write, no row, no notice — and its controller is
+   aborted. The claim-time sibling-replacement window (§4.3-2) expires when
+   the disposition leaves `open`, so a late or aborted classifier can never
+   mutate a turn's served outcome.
 
 ### 4.4 Matching order inside `stream()` (P0-2/P1-5 fold)
 
-`live = {token, turn, claimText, kind, promise?, result?, closed?}` with
-`claimText` the
+`live = {token, turn, claimText, kind, promise?, result?, disposition}` with
+`disposition ∈ 'open' | 'consumed-published' | 'consumed-silent' |
+'suppressed'` and `claimText` the
 canonicalized text of THAT CLAIM's own message (whatever its kind); `finalized =
 {claimText, turn, decision}` replaced only when a later turn binds. Frozen
 matching order:
@@ -181,16 +184,25 @@ matching order:
    main loop may append exactly one trailing runtime-context message after the
    claimed batch (the loop builds `messages: [...claimed, context]` when the
    projected context changed), so the fresh claim can sit at `length - 2`; a
-   deeper position would mean the claim already trailed other turns, handled
-   by rule 2 or not this turn at all.
-2. `live.closed === true` AND `finalized` exists AND its `claimText` still
-   appears anywhere in `options.messages` (compaction guard) → use `finalized`
+   deeper position is not this turn's claim to match.
+2. `live.disposition !== 'open'` AND `finalized` exists AND its `claimText`
+   still appears anywhere in `options.messages` (compaction guard) → use
+   `finalized`
    (continuation steps: tool results or runtime context now trail, the opening
-   no longer ends the list).
-3. Otherwise → **lazy classification** against the current history,
-   `cache: 'lazy'`, bound to `lastClaim.turn` when one exists (`bindOk: true`),
-   else `turnId: -1` with `bindOk: false` (the defined missing-evidence
-   outcome; the serve remains legal because consent is the selection).
+   no longer ends the list). (`live` may be absent entirely after a lazy bind;
+   the check reads `live?.disposition !== 'open'`.)
+3. Otherwise → **lazy classification** (r4-NEW-2 contract): the classify call
+   runs INLINE inside this `stream()` await (own budget, no detached token),
+   then performs the SAME atomic publish transition as a `classify` serve,
+   with the row written `cache: 'lazy'` (never `'claim'`), `finalized`
+   written, and the synthetic live record concluded
+   (`disposition: 'consumed-published'`) so every later step of this turn
+   takes rule 2. Turn binding: `turnId = lastClaim.turn` when a `lastClaim`
+   exists for this session (`bindOk: true`), else `turnId: -1` with
+   `bindOk: false` (the defined missing-evidence outcome; the serve remains
+   legal because consent is the selection). A failed lazy classification
+   serves the fallback (`reason` from the taxonomy, `cache: 'lazy'` on the
+   serve row) and writes NO route row, no `tierFor`, no `finalized`.
    Sessions WITHOUT `options.sessionId` never reach here: they fail the
    matching at rule 1 immediately and take the fallback with reason `no-claim`
    (r2-P2-12 fold — no cross-session global slot exists).
@@ -533,8 +545,15 @@ switch.
   ambiguity — scoped to classify/floor serves), plus a batch of pre-existing
   ±line pins (driver-queue :71, commands :351, retry-policy :63-81,
   inbox :201-206, off-switch :234-244, observe.ts :455-474, resolveModel/
-  prepareCall :255,272) — all folded into this revision. Codex seat verifies
-  the F1-F6 folds on this revision in its own window.
+  prepareCall :255,272) — all folded in v4.1 (`de291196`). Codex r4 on
+  `de291196`: **NO-GO** — F1-F6 RESOLVED; NEW-1 (P1: passthrough consumes
+  never closed the slot — fixed by the lifecycle/publication split:
+  `disposition ∈ open | consumed-published | consumed-silent | suppressed`)
+  and NEW-2 (P2: lazy transition contract ambiguous — lazy is inline, runs the
+  same atomic publish with `cache:'lazy'`, concludes a synthetic live record;
+  failed lazy = fallback serve only) — both folded into this revision (v4.2).
+- **R5** (this revision): both seats verify the NEW-1/NEW-2 folds +
+  new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
 
