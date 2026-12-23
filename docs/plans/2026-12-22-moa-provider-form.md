@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 11** — three seats in flight (critic native
+Status: **Draft for review, round 12** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -109,10 +109,12 @@ doctrine applies ONLY to a LIVE, in-process-OBSERVED selection change into
 the moa route — the plugin's live selection observer records
 `selectionChangeToMoaTurn` at observe time for the session (LAST-wins on
 repeated changes; it reads the agent's own turn counter, since no
-provider-form state precedes the switch). AT THE CHANGE EVENT ITSELF the
-observer creates the transition `passthrough` record (its `origin` is
-`'transition'`), so a stream arriving BEFORE the next claim already finds
-it. When the live selection LEAVES the moa route, the session's
+provider-form state precedes the switch). AT THE CHANGE EVENT ITSELF — and only when a turn is ACTIVE at that
+moment (an IDLE selection creates the marker but NO record) — the observer
+creates the transition `passthrough` record (its `origin` is
+`'transition'`) AND seeds `lastSeenTurn` from the agent's own turn counter,
+so a stream arriving BEFORE the next claim already finds the record by
+turn, exactly like a claim-created one. When the live selection LEAVES the moa route, the session's
 provider-form state is DROPPED entirely (a later switch-back re-initiates
 from scratch — no stale records are ever reused across legs). The durable
 `user-select` sidecar rows and anything rehydrated from them are NEVER a
@@ -136,7 +138,7 @@ a STREAM with no claim yet, the unknown-`T` rule of §4.4-2(d) applies
 
 A **turn record** is the per-turn carrier of everything the turn serves its
 decisions: `{kind, disposition, token?, claimText?, promise?, decision?,
-failure?}` — `claimText` is judge-input-BEARING (the provider-form judge
+failure?, origin?, originSeq?}` — `claimText` is judge-input-BEARING (the provider-form judge
 reads the WINNING claim from the record, never the last-wins capture slot:
 a losing image/notice sibling can never starve or poison the judge;
 admission capture is untouched, r9-codex #5) — with
@@ -151,14 +153,18 @@ Claim handling:
 1. Record `lastClaim = {turn, text, kind, at}` always.
 2. **Turn-open latching with recovery disposition (r6-r10 folds)**: `turn >
    lastSeenTurn` turns the claim turn-opening: set `lastSeenTurn = turn`.
-   When state was JUST created (state-loss resume), the §4.4 (a)+(b) recovery
-   outcome DECIDES the branch BEFORE any record is created (`recoveryDone`):
-   - A match for the claim's turn in EITHER authority ⇒ the turn resumes
-     SILENTLY per §4.4-2(c) (silent record carrying the ledger-recorded
-     decision or the terminal replay — NEVER a fresh classify, NEVER a
-     publish; status-row-only ⇒ `passthrough` with the §4.5 fallback).
-   - ANY reader error ⇒ a `passthrough` record serving the fallback
-     silently (fail-closed; zero publish, zero classification).
+   Whenever the state's recovery outcome memoizes a verdict for THE CLAIM'S
+   OWN TURN (not only on the creation edge — `recoveryDone` is the rebuild
+   flag; the outcome is consulted at every turn-opening claim, r11 fold):
+   - Order of precedence at THIS branch: `refusal-shaped match > ANY reader
+     error > decision match > clean (r11 three-seat composite)`. A
+     refusal-shaped match for the claim's turn ⇒ replay
+     `MOA_FLOOR_UNRESTORABLE` (terminal, zero forwards, zero rows — the
+     ONLY action allowed even under authority error); ANY reader error ⇒ a
+     `passthrough` born DIRECTLY at `consumed-silent` (serving the fallback;
+     a silent record is never born `open`, so no opening-batch sibling can
+     undo it); a decision match ⇒ the silent record per §4.4-2(c)
+     (status-row-only ⇒ `passthrough` with the §4.5 fallback).
    - Otherwise the normal latch below (clean authorities / plain path).
    Within one turn's claims, provenance classes carry precedence
    `escalation (floor/refusal) > classify > passthrough`. A same-turn claim
@@ -168,19 +174,28 @@ Claim handling:
    disposition is `open`; any pending classification of a replaced record is
    aborted. A record whose disposition has left `open` (consumed, suppressed)
    is never reopened or replaced by any same-turn claim; records whose
-   `origin === 'transition'` are additionally IMMUNE to replacement (the
-   transition doctrine outranks precedence; below, r10 fold). A same-turn
+   `origin === 'transition'` are additionally IMMUNE to replacement — EXCEPT
+   that rule 3's escalation carve OUTRANKS the immunity: an escalation-class
+   claim on a transition turn REPLACES the transition record with its
+   `floor`/`refusal` record (a passthrough never classifies, so the
+   replacement loses nothing), tieing off the transition-vs-carve
+   contradiction (three-seat r11 fold). A same-turn
    claim of LOWER precedence, or a claim with `turn < lastSeenTurn` (stale),
    never alters provider-form state (matching admission mode, where mid-turn
    messages never re-classify).
 3. **Provenance classes** (for the created record):
    - `source.kind === 'moa-escalation'` → run the session-scoped **restore
      pass first** (§4.6), then create
-     `{kind:'floor', disposition:'open', decision:{tier: floor}}`; empty floor
-     creates `{kind:'refusal', disposition:'open', failure:'MOA_FLOOR_UNRESTORABLE'}`.
-     Never classify. `claimText`/provenance of an escalation record comes
-     from the restored origin followup (`originSeq` and the original user
-     text), so the judge reads the ORIGINAL request, not the dispatch.
+     `{kind:'floor', disposition:'open', decision:{tier: floor},
+     originSeq}`; empty floor creates `{kind:'refusal', disposition:'open',
+     failure:'MOA_FLOOR_UNRESTORABLE'}`. Never classify. `claimText`/
+     provenance of an escalation record comes from the restored origin
+     followup (`originSeq` and the original user text), so the judge reads
+     the ORIGINAL request, not the dispatch. FLOOR BINDING (r11-codex
+     floor-binding fold): a floor serves ONLY for a turn whose own CLAIM
+     carried escalation provenance (the record holds that provenance); a
+     floor from the session-wide restore is never served to an unmatched
+     turn (pre-claim streams take the unknown-`T` rule instead).
    - `source.kind === 'moa-escalation'`'s first-class claims are NEVER
      shadowed by the transition doctrine (critic r10 NEW-2 fold): an
      escalation-class claim always takes this class even on a transition
@@ -215,8 +230,11 @@ Claim handling:
    `passthrough` serves its stored silent decision (computed once at first
    consume, §4.5 fallback with reason `no-claim` initially) with no
    publication anywhere; a `floor` record serves tier = floor; a `classify`
-   record serves its settled tier. Floor and classify serves are subject to
-   the §4.5 floor rule.
+   record serves its settled tier. The §4.5 floor rule applies to the
+   CLAIM classes uniformly (classify, floor, passthrough — one sentence, no
+   second floor rule survives anywhere; only the auxiliary purpose-gated
+   path is exempt).
+
 5. Forward: `ctx.llm.stream({...options, provider: tier.provider,
    model: tier.model, purpose: 'moa-forward', reasoningEffort: clampedOrOmitted})`,
    yielding every chunk except inner `replayState` (§4.7).
@@ -228,10 +246,15 @@ Claim handling:
    moa adapter declares none (deliberate v1; composition deferred to §11).
 7. **Publish transition (once per turn, atomic)**: revalidation FIRST — after
    ANY await in the consume path, before any serve/publish/forward, the
-   adapter re-reads `records.get(T)` and requires it to be the SAME record
-   object it parked, still `disposition === 'open'` (identity revalidated
-   after the await; a replaced/disposed record's serve is DROPPED and
-   re-resolved from the current map — never served stale, r10-codex fold).
+   adapter re-checks (i) the bookkeeping STATE OBJECT for this session is
+   still the very one captured at consume entry (each purge-on-switch-away
+   bumps the generation, so a held-by-reference stale map fails here,
+   never serving a record from a removed state), and (ii) `records.get(T)`
+   returns the SAME record object it parked with `disposition === 'open'`
+   (identity revalidated after the await; a replaced/disposed record's
+   serve is DROPPED and re-resolved from the current map — never served
+   stale, r10/r11 folds; the still-open clause scopes the PRE-publication
+   consume, later-step serves of a consumed record are legal by design).
    Then, on the FIRST serve of a
    `classify` or `floor` record — including a deadline crossing that freezes
    the fallback outcome as the classification's decision — perform exactly
@@ -277,11 +300,15 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    context, tool results, and canonicalization quirks can never route the
    continuation elsewhere, because no text property participates).
 2. No record for `T` → **recovery BEFORE anything else, normatively
-   (r6-r9 folds; strict ordering)**. (a)+(b) run exactly ONCE per
-   session-state creation, at EITHER entry point — a claim-created state
-   runs them BEFORE any record is created, a stream-first state runs them
-   here — and their flag (`recoveryDone`) sticks for the state's life, so
-   neither entry point can consume a rebuilt record unchecked:
+   (r6-r11 folds; strict ordering)**. (a)+(b) run exactly ONCE per
+   session-state creation, at ANY of the THREE creation paths — a
+   claim-created state runs them BEFORE any record is created, a
+   stream-first state runs them here, and an observer-created state
+   (transition) runs them on its FIRST claim (its own creation only makes
+   a passthrough record, which publishes nothing, so the discipline defers
+   safely to that claim; enumerated explicitly per r11) — with
+   `recoveryDone` sticking for the state's life, so
+   no entry point can consume a rebuilt record unchecked:
    (a) **Provenance restore (collect only)**: run the session-scoped restore
    pass (`restoreEscalationFloor` over this session's durable
    `moa-escalation` records) and hold the outcome; NOTHING is served or
@@ -292,9 +319,13 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    the session's ledger `route` rows and the session's durable `kind:'moa'`
    status rows. Both readers distinguish `ok | empty | error` (an error is
    NEVER an empty read; a strict sidecar-reader variant is an S4 work
-   item). Policy by case: ANY authority reader erroring ⇒ recover SILENT —
-   fail-closed on publication (fallback serves, warn-once, zero publish,
-   zero classification); a match for `T` in EITHER authority ⇒ `T` is
+   item). Policy by case (r11 composite, identical shape to §4.3-2's claim
+   branch): `refusal-shaped match > ANY reader error > decision match >
+   clean`. A refusal-shaped match replays the terminal
+   (`MOA_FLOOR_UNRESTORABLE`; zero forwards, zero rows — the ONLY action
+   allowed even under authority error); ANY authority reader erroring ⇒
+   recover SILENT — fail-closed on publication (fallback serves, warn-once,
+   zero publish, zero classification); a decision match for `T` ⇒ `T` is
    already published; BOTH readable and BOTH empty for `T` ⇒ the lazy
    path of (e) may proceed. The accepted-residual window stands owned: a
    publication whose ledger append died AND whose status row expired
@@ -304,7 +335,12 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    evidence CAN repeat across lifetimes, each warned anew — no durable cap
    is claimed, per the r10 honesty pass); its observable trigger is "lazy
    publishing after a state-loss recovery for this session" and it warns
-   once, explicitly.
+   once, explicitly. Adjacent residual, owned: a REFUSAL row is a
+   single-authority publication (a refusal queues NO status row), so its
+   replay marker survives EXACTLY as well as its one best-effort ledger
+   append — the both-lost window for a refusal is "the append died",
+   stated next to the decision window instead of hidden by the
+   two-authority framing.
    (c) **Restored escalation or already-published `T`**: if (a) marked the
    turn escalation, create the `floor`/`refusal` record from the restored
    floor and serve it — publishing per the (b)-guarded transition (a `T`
@@ -388,7 +424,12 @@ Terminal failures (each a named finish-chunk failure, never a silent serve):
   RESOLVED ladder (its own generation), never `validation.ladder`. Judge
   INPUT for provider-marked turns comes from the turn RECORD (`claimText`,
   plus escalation provenance when chained) — the record selection IS the
-  precedence-winning claim, which the shared capture slot cannot express. So:
+  precedence-winning claim, which the shared capture slot cannot express.
+  Retry-origin identity is NOT text-last-wins: the escalation's `originSeq`
+  is derived as the seq of the LAST durable `source.kind === 'user'`
+  message whose text equals the record's `claimText` (a same-text notice
+  can never become the retry origin, r11-codex fold); NO match ⇒ the turn
+  is escalation-ineligible with a log-once (never a fabricated origin). So:
   `eligible = acceptance.enabled && commonGates && (admissionOracle ||
   providerMarked)` — a marked tool turn or a budget-exhausted origin fails the
   common gates regardless of marking.
@@ -852,7 +893,24 @@ switch.
   (lazy/floor/refusal via provenance); after-await identity+disposition
   revalidation; §6/§8 matrices completed; residual cap honestly bounded
   per state lifetime.
-- **R11** (this revision): all three seats verify the r10 folds +
+- **R11** (`211e5772`): codex NO-GO (7 items with fine-line residuals +
+  3 new P1 + 1 P2 — sibling-after-error reopen, floor-to-claim binding,
+  winning-claim durable identity, refusal single-authority residual).
+  critic GO-WITH-CHANGES (immunity-vs-carve contradiction, observer as
+  third un-enumerated entry, still-open revalidation scope, normative
+  mode filter + commas/nits). substitute GO-WITH-CHANGES (composite
+  precedence conflict between §4.3/§4.4/§8, immunity-vs-carve,
+  observer in-flight qualifier, origin field, third-path discipline).
+  v4.9 folds all: immunity explicitly yields to the escalation carve;
+  ONE composite precedence `refusal-match > error > decision-match >
+  clean` at BOTH normative sites; claim branch consults per-claim-turn
+  outcomes (not just on creation edge); observer seeds lastSeenTurn at
+  the in-flight change event only; purge bumps the state generation and
+  after-await revalidation checks it; silent records born consumed-silent
+  (sibling-proof); floor serves ONLY provenance-matched turns;
+  retry originSeq bound to kind:'user' durable identity; refusal
+  single-authority residual owned; third creation path enumerated.
+- **R12** (this revision): all three seats verify the r11 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
