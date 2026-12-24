@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 37** — three seats in flight (critic native
+Status: **Draft for review, round 38** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -821,7 +821,7 @@ Additive fields on `routing.jsonl`:
   consumes (which carry `failure` and no `served*`); they never exist for
   `passthrough`/suppressed/silent serves.
 - `type: 'serve'` per forwarded request: `{type:'serve', sessionId, turnId,
-  tier, provider, model, effort?, bindOk, reason?, cache?, originSeq?,
+  tier, provider, model, effectiveEffort?, bindOk, reason?, cache?, originSeq?,
   scope?: 'child'}` (originSeq present on every retry-chain turn's
   decision serves — marked retries, raised silent resumes, and raised
   status-only resumes alike, per §4.4-2(c) SERVE-ROW ORIGIN IDENTITY,
@@ -1159,8 +1159,12 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   routing.jsonl writer, codex-r36 slice dependency); "durable" means
   a persisted read: await a `session/flush` checkpoint or read the
   persisted JSONL artifact, never the in-memory event API whose
-  appends ride a write-behind window, 代席-r36) before SIGTERMing),
-  SIGTERM the server,
+  appends ride a write-behind window, 代席-r36) before terminating),
+  terminate via a DISPOSAL-BYPASSING path (SIGKILL-class — SIGTERM
+  runs graceful disposal and would clear the inbox, codex-r37;
+  wherever this barrier's reconciled-chain leg drives a second
+  pre-termination dispatch, the same PROBE-OWNED CLAIM HOLD and
+  persisted-inbox-insertion witness apply, critic-r37),
   restart it with the same profile,
   resume the SAME session id, then drive the retry turn. Assert the
   floor is served and the retry count preserved — proving rebuild from
@@ -1220,19 +1224,23 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   the marked retry forward and climb, then drive the SECOND
   ESCALATION DISPATCH from that still-eligible MARKED turn (probe
   profile pins `max-escalations >= 2`), with a PROBE-OWNED CLAIM
-  HOLD on the second followup (codex-r36 race hold: the probe
-  injects a harness barrier holding the second followup's inbox
-  claim pending, so its retry turn cannot race to completion before
-  the SIGTERM — released after restart), THEN SIGTERM after the
-  second followup is DURABLE in the SESSION LOG (a DURABLE READ:
-  await a `session/flush` checkpoint or read the persisted JSONL
-  artifact — never the in-memory event API riding the write-behind
-  window, critic-r36/代席-r36 — for the typed `moa-escalation`
-  event, the restore's actual input,
-  not the routing.jsonl telemetry — codex-r35 flush correction),
-  restart, resume the same session id, and drive the second
-  followup's retry turn (a NEW turn: protocol-legal; the probe
-  asserts it carries the second dispatch's provenance). Assert the
+  HOLD on the second followup (codex-r36/r37 lifecycle-corrected:
+  the hold gates the followup's INBOX CLAIM, and the durability
+  witness is the PERSISTED `agent/inbox/inserted` event for that
+  exact message ID — NOT the `user/message` the restore reads
+  (that event is appended only AFTER claim, which the hold
+  deliberately delays — a pre-claim hold can never witness it,
+  codex-r37); the probe awaits the persisted inbox insertion, then
+  hard-kills), TERMINATION BYPASSING DISPOSAL (codex-r37: the
+  pinned CLI's SIGTERM runs graceful disposal, which CLEARS the
+  inbox and drains storage — a held followup would be durably
+  DISCARDED; the probe terminates via a disposal-bypassing path
+  (SIGKILL-class), and after restart wakes the restored queue with
+  a separate message (the pinned harness resume test's precedent)),
+  then resume the same session id, release the hold, and drive the
+  second followup's retry turn (a NEW turn: protocol-legal; the
+  probe asserts the reopened queue delivers that exact message ID
+  and the turn carries the second dispatch's provenance). Assert the
   chain restores under the monotonic read and the retry count is
   preserved — the live probe does NOT and CANNOT assert the
   serve-row fold (a second dispatch's toTier exceeds the climbed
@@ -1818,7 +1826,28 @@ switch.
   followup (its retry cannot race the SIGTERM; released after
   restart, provenance asserted on the new turn); §4.4's family
   summary names the monotonic leg.
-- **R37** (this revision): all three seats verify the r36 folds +
+- **R37** (`2a987d83`): critic GO-WITH-CHANGES (P2: the S3
+  second-dispatch leg lacks the claim hold the v4.35 fix added to
+  S4). substitute **GO** (all folds RESOLVED, one nit — the
+  claim-authority fixture's "written" unpinned to durable — the
+  seat's first clean round). codex NO-GO (2 P1, harness-lifecycle:
+  a pre-claim hold can never witness the `user/message` the restore
+  reads — it is appended only after claim; the pinned CLI's SIGTERM
+  runs graceful disposal, which CLEARS the inbox and durably
+  discards the held followup; P2: the serve row's effort field has
+  two names — schema `effort?` vs forward-contract
+  `effectiveEffort`). v4.36 folds all: the hold/witness lifecycle
+  corrected (the witness is the PERSISTED `agent/inbox/inserted`
+  event for the exact message ID — the restore's `user/message`
+  exists only post-claim, which the hold delays); termination via a
+  DISPOSAL-BYPASSING path (SIGKILL-class; SIGTERM's graceful
+  disposal would clear the inbox) with the restored queue woken by
+  a separate message (the harness resume test's precedent), the
+  reopened queue asserted to deliver that exact message ID; the same
+  hold and witness extended to the S3 barrier's second-dispatch
+  leg; the serve row's effort field unified to `effectiveEffort?`
+  (matching the route row and the forward contract).
+- **R38** (this revision): all three seats verify the r37 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
