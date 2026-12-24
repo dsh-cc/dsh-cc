@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 22** — three seats in flight (critic native
+Status: **Draft for review, round 23** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -452,13 +452,17 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
      (three-seat r20/r21 unnest): LATE-FLOOR BINDING
      (r15-r17 folds; the FINAL frozen/unclean semantics) — given the
      SAME composite's outcome and regardless of entry path:
-     - When NOTHING was served or frozen yet for the turn and the
-       escalation's floor is UNRESTORABLE ⇒ refusal birth per §4.3-7
-       (0 forwards / exactly one `type:'route'` row {cache:'floor',
-       bindOk:false, failure} / 0 status rows).
-     - When NOTHING was served or frozen yet for the turn and a floor
-       IS restored ⇒ serve the floor per the ordinary floor path
-       (provisionally published per §4.3-7).
+     - When NOTHING was served or frozen yet for the turn AND the
+       verdict is `clean` AND the escalation's floor is UNRESTORABLE ⇒
+       refusal birth per §4.3-7 (0 forwards / exactly one `type:'route'`
+       row {cache:'floor', bindOk:false, failure} / 0 status rows);
+       bullets 1-2 inherit the FRESH PUBLICATION gate verbatim (an
+       authority-error or refusal-match turn with nothing frozen NEVER
+       produces a fresh record — critic-r22 conjunct).
+     - When NOTHING was served or frozen yet for the turn AND the
+       verdict is `clean` AND a floor IS restored ⇒ serve the floor per
+       the ordinary floor path (provisionally published per §4.3-7;
+       same gate).
      - When ANY frozen outcome already exists for the turn (classify-
        frozen published, silent-error, decision-resume, or plain
        passthrough, of any entry leg) AND a floor IS restored ⇒ the
@@ -798,6 +802,7 @@ absent-preserving readers yield defaults.
 | recovery: `T` already published (dual-authority match) | serve `max(ledger-recorded tier, floor)` silently (zero re-classification, floor-rule consistent); status-row-only authority ⇒ serve `max(fallback, floor)` silently, warn-once |
 | recovery: `T` matched by a REFUSAL-shaped ledger row | nothing frozen: replay `MOA_FLOOR_UNRESTORABLE` (zero forwards, zero new rows); frozen: frozen-continue (§4.4-2(c)) |
 | recovery: a turn serving after silent resume can never be judge-marked | `tierFor` stays unbound for it (fail-safe; the escalation floor itself stays restored) |
+| escalation claim on a turn already frozen + restorable floor | bind `{originSeq, floorTier}` into the record's decision; raise to `max(frozen, floor)`, zero new rows, serve telemetry continues (kind stays `classify`, winning claim preserved) |
 | fresh state + binding claim older than the retention window | ordinary latch on both-empty evidence — a warn-less sibling of both-lost, identically bounded (one duplicated row per state lifetime) |
 | recovery: both authorities readable but BOTH EMPTY for `T` | ordinary latch by the claim's provenance class (never-posted turn; a route row per §4.3-7 possible) |
 | accepted residual: ledger append lost + status row expired (both-lost) | the turn is freshly classified at its next claim and its publish can duplicate — capped at one duplicated row PER STATE LIFETIME; cross-lifetime repeats possible under identical evidence, each warned (§4.4-2(b) honesty note) |
@@ -895,7 +900,10 @@ positive fixture asserts matching durable authority TAKES EFFECT — the
 authority read (or a refresh) happens AT BINDING, never a stale
 creation-time cache, codex-r20 binding-read); judge-eligibility
 fixtures: a PUBLISHED raise's judge reads the promoted effective tier,
-and a raised SILENT-RESUME turn stays unmarked (§4.6 boundary); observer first-consume
+and a raised SILENT-RESUME turn stays unmarked (§4.6 boundary); the
+binding write is asserted at record level (`{originSeq, floorTier}` in
+the decision; kind stays `classify`; the winning claim preserved
+verbatim); observer first-consume
 (rebuild fires there identically).
 `via:'provider'`-only ledger rows AND status rows carrying BOTH the
 `{via:'provider'}` marker AND a well-formed numeric `originTurnId`
@@ -922,8 +930,9 @@ Live probes (isolated profiles, `scripts/web-cc-layer-probe.mjs` pattern; the
 System One stub mirrors the `@dsh-cc/systemone` client contract — POST
 `{model, state, questions}` → `{baseURL}/v1/systemone` with the strict
 validation shape; the canned LLM tier fixture is a NEW ~100-line
-OpenAI-compatible chat/completions SSE server built in S4 — no existing
-fixture covers it — pinned against pi-ai's `openai-completions` wire
+OpenAI-compatible chat/completions SSE server built in S3 (with the
+System One stub, one commit before their consumers — the §9 schedule
+is normative) — no existing fixture covers it — pinned against pi-ai's `openai-completions` wire
 expectations; every gate prints PASS/FAIL plus the assertion payload):
 
 - **G-catalog**: `moa` visible in `listProviders()`/`listModels('moa')` on web
@@ -1266,10 +1275,20 @@ switch.
   the observer-leg clause freeze-scoped; FRESH PUBLICATION re-nested
   under unfrozen-clean (errors and refusals never produce fresh
   records); LATE-ESCALATION PROVENANCE BINDING writes {originSeq,
-  floorTier} into an ordinary frozen record's decision; the scan is
-  DEFERRED to binding entirely (one read per state lifetime);
+  floorTier} into an ordinary frozen record's decision; the stream-first scan is
+  DEFERRED to binding (one read per state lifetime; the observer path
+  keeps its earlier-of-first-claim-or-first-consume timing);
   G-retry + its fixtures rescheduled into S3.
-- **R22** (this revision): all three seats verify the r21 folds +
+- **R22** (`2e326f82`): substitute GO-WITH-CHANGES pending (report in
+  flight at press time; its r21 GO carried one cosmetic nit folded
+  here). critic GO-WITH-CHANGES (clean conjunct absent from LATE-FLOOR
+  bullets 1-2 — P1; §8/§9 fixture-slice contradiction; §6 raise row
+  absent; 2 nits). codex verdict pending at press time. v4.20 folds
+  the critic set: bullets 1-2 inherit the FRESH PUBLICATION gate
+  verbatim (clean + nothing-frozen); §8's fixture-build site pinned to
+  S3; §6 gains the restorable-raise row; the changelog "entirely"
+  softened; the record-level binding assertion added.
+- **R23** (this revision): all three seats verify the r22 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
