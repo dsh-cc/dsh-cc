@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 34** — three seats in flight (critic native
+Status: **Draft for review, round 35** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -506,7 +506,11 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        sole filter (codex-r33 simplification: a reason- or
        cache-based exclusion layer is REDUNDANT and harmful —
        fallback-reasoned serves of a retry-chain turn carry originSeq
-       and their LOWER tiers cannot lift a max; the r30-r32 cache and
+       and the fold MIRRORS the in-memory recordFloor of every
+       decision forward (FORWARD-FLOOR invariant) — fallback-reasoned
+       or not — so counting them is truthful by construction
+       (a fallback serve is floor-subject: never below the live
+       floor; critic-r34 phrasing); the r30-r32 cache and
        reason exclusions are retired; a no-cache resume serve and a
        reasoned fallback serve alike count, max-immune); §8 tests two
        origins in one session (a higher-tier serve of origin B —
@@ -816,8 +820,9 @@ Additive fields on `routing.jsonl`:
 - `type: 'serve'` per forwarded request: `{type:'serve', sessionId, turnId,
   tier, provider, model, effort?, bindOk, reason?, cache?, originSeq?,
   scope?: 'child'}` (originSeq present on every retry-chain turn's
-  decision serves — marked retries and raised silent resumes alike,
-  per §4.4-2(c) SERVE-ROW ORIGIN IDENTITY, codex-r32)
+  decision serves — marked retries, raised silent resumes, and raised
+  status-only resumes alike, per §4.4-2(c) SERVE-ROW ORIGIN IDENTITY,
+  codex-r32/r33)
   where `cache ∈ 'claim' | 'floor'` (plus reader-tolerant `'lazy'` on
   historical rows) records the acquisition of the
   serve's decision and `reason` is present on unbound and fallback serves
@@ -1062,12 +1067,13 @@ row gets its own POSITIVE status-authority assertion, while {marked
 missing-ID, marked malformed-ID, unmarked} each yield NO status authority
 (ledger-route authority alone);
 TWO-ORIGINS fixture: two escalation origins in ONE session, BIDIRECTIONAL
-(codex-r33) — origin B's higher-tier serve is an UNMARKED, NO-CACHE
-raised resume (the strictest flavor: the fixture fails if the reader
-drops every no-cache serve row); assert BOTH that B restores to its
-own higher rung AND that origin A stays at its own floor (the restore
-max is originSeq-scoped; asserted per §4.4-2(c) SERVE-ROW ORIGIN
-IDENTITY); UNINTERRUPTED-RETRY fixture (the
+(codex-r33/r34) — origin B's ONLY higher evidence is a
+FALLBACK-REASONED, NO-CACHE, status-only resume serve (the strictest
+flavor on BOTH retired-filter axes: the fixture fails if the reader
+drops no-cache rows OR reason-bearing rows — either retired filter's
+residue is caught); assert BOTH that B restores to its own higher rung
+AND that origin A stays at its own floor (the restore max is
+originSeq-scoped; asserted per §4.4-2(c) SERVE-ROW ORIGIN IDENTITY); UNINTERRUPTED-RETRY fixture (the
 live chain: provider state already initialized, dispatch and claim in
 the SAME process — claim-time restore establishes the (a)-mark, fresh
 floor publication succeeds, exactly one new route row; alongside the
@@ -1136,6 +1142,9 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
 - **G-acp**: the ACP lane composition (same preset tree) lists the route.
 - **G-fallback**: question server 500/timeout ⇒ fallback tier + reasons.
 - **G-retry (barrier scope, S3)**: acceptance enabled, non-shadow;
+  the probe profile pins `max-escalations >= 2` wherever a second
+  same-origin dispatch is driven (the common gates admit it only
+  under budget, §4.6; substitute-r34);
   scripted reject ⇒ escalation followup + floor-tier retry. Crash
   barrier — restart the DSH SERVER process (the bookkeeping owner: its
   in-memory EscalationBookkeeping dies with it), in the explicit
@@ -1194,25 +1203,26 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   ID), and the live probe's scope is RESTART FLOOR RECOVERY — the
   recovered claim serves at the restored floor with the retry count
   preserved (a same-turn re-claim through the live harness is
-  out-of-protocol, never probed) — including the CRASH-WINDOW case:
-  SIGTERM between a climb-above-max forward and the next dispatch —
-  SAME-ORIGIN RE-CLAIM DELIVERY (codex-r33): the tested retry already
-  claimed its turn and a fresh ordinary prompt cannot bind the
-  origin's floor, so the post-restart leg drives a SECOND ESCALATION
-  DISPATCH (scripted reject of the recovered turn; the judge
-  dispatches a new escalation followup of the SAME origin — the only
-  protocol-legal delivery of a new claim bound to that origin; the
-  new retry turn's restore then exercises the serve-row fold, the
-  chain and retry count advancing normally); DETERMINISTIC FLUSH
-  (critic-r31): the probe polls the routing.jsonl for the higher
-  serve row and SIGTERMs only after it appears (flush is otherwise
-  unobservable — a bare sleep would flake into the unflushed
-  residual); ISOLATION (codex-r31): the
-  FIRST forward freezes a LOWER rung in its published route row, the
-  climb happens on a LATER forward of the same turn, so the restored
-  floor assertion fails if the restore ignores the serve rows;
-  asserting the restored floor equals the climb-above served rung AND
-  the retry count is preserved (codex-r30) — pinned on a
+  out-of-protocol, never probed) — the CRASH-WINDOW case is split
+  (codex-r34 final shape):
+  (a) the LIVE probe keeps the SIGTERM window between a
+  climb-above-max forward and the next dispatch (DETERMINISTIC FLUSH:
+  the probe polls the routing.jsonl for the higher serve row and
+  SIGTERMs only after it appears) and asserts ONLY the barrier facts
+  — the chain and retry count are preserved across restart, and a
+  SECOND ESCALATION DISPATCH of the same origin restores under the
+  monotonic read (the probe profile pins `max-escalations >= 2`; a
+  silent-resume recovered turn is judge-INELIGIBLE, so the second
+  dispatch is driven from an eligible MARKED turn — the live probe
+  does NOT and CANNOT assert the serve-row fold: a second dispatch's
+  toTier exceeds the climbed rung, so its restore floor would mask
+  the fold, codex-r34);
+  (b) the SERVE-ROW FOLD is asserted in the CONTROLLED unit fixture
+  — the chain held at its FIRST dispatch (lower toTier), the higher
+  serve row flushed into a fixture routing.jsonl, the restore entry
+  driven directly (no dispatch, no claim): assert the restored floor
+  equals the climb-above served rung and nothing else (the fold's
+  only unmasked home, codex-r34) — pinned on a
   POSITIVE evidence case: the restart happens AFTER the retry turn's
   route row and status row have both been written, and the re-claim is
   driven as a SAME-TURN replay (the replay turn ID is established
@@ -1735,7 +1745,26 @@ switch.
   on the strictest flavor (an unmarked no-cache resume — fails if the
   reader drops every no-cache row; B restores high AND A stays); the
   degrade fixture's forwarded tier pinned to the chain-max rung.
-- **R34** (this revision): all three seats verify the r33 folds +
+- **R34** (`0c0bee18`): critic **GO** (all four folds resolved; one
+  sub-nit observation on fallback-tier phrasing). substitute
+  GO-WITH-CHANGES (P2s: the §4.9 schema site still carries the
+  two-flavor originSeq enumeration; the second-dispatch leg lacks a
+  max-escalations >= 2 pin). codex NO-GO (P1: a second dispatch's
+  toTier exceeds the climbed rung — its restore MASKS the serve-row
+  fold, so the equality assertion would fail on a correct restore;
+  carryover: a silent-resume recovered turn is judge-ineligible, the
+  scripted reject unreachable; P2: TWO-ORIGINS can pass with a reason
+  filter — B's evidence should be fallback-reasoned). v4.33 folds
+  all: the crash-window case SPLIT — the live probe asserts only the
+  barrier facts (chain + retry count + monotonic second-dispatch
+  recovery from an ELIGIBLE marked turn, profile pinned
+  max-escalations >= 2) and never the serve-row fold; the fold's
+  ONLY home is the CONTROLLED unit fixture (chain at first dispatch,
+  flushed serve row, restore driven directly — unmasked); §4.9's
+  schema enumeration updated to the three flavors; TWO-ORIGINS's B
+  evidence is fallback-reasoned no-cache (catching either retired
+  filter's residue).
+- **R35** (this revision): all three seats verify the r34 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
