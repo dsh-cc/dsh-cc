@@ -41,6 +41,8 @@ export interface PulledDiagnostics {
  * Pull diagnostics for one file from `serverName` through the registry.
  * Throws on absent server, disconnected connection, MCP error, timeout, or
  * schema drift — the caller (wiring) treats every throw as a drop.
+ * `agent` is the calling agent from the post-execute payload (workspace
+ * isolation caller context, design §2); when absent the option is omitted.
  */
 export async function pullDiagnostics(
   registry: McpConnectionsService,
@@ -49,6 +51,7 @@ export async function pullDiagnostics(
   sessionCwd: string,
   settings: LspOnWriteSettings,
   signal: AbortSignal,
+  agent?: unknown,
 ): Promise<PulledDiagnostics> {
   const absolute = isAbsolute(filePath) ? filePath : join(sessionCwd, filePath)
   const relativePath = relative(sessionCwd, absolute)
@@ -58,7 +61,7 @@ export async function pullDiagnostics(
     serverName,
     DIAGNOSTICS_TOOL,
     { relative_path: relativePath, start_line: 0, end_line: -1, min_severity: minSeverity },
-    { timeoutMs: settings.timeoutMs, signal },
+    { timeoutMs: settings.timeoutMs, signal, ...(agent === undefined ? {} : { agent }) },
   )
   return { relativePath, diagnostics: parseDiagnostics(result) }
 }

@@ -17,15 +17,25 @@ import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from './connection.ts'
-import type { ConnectionHandle, ConnectionOutcome, ReconnectConfig } from './connection.ts'
+import type { ConnectionHandle, ConnectionOutcome, ReconnectConfig, ResolvedReconnectPolicy } from './connection.ts'
 import type { OAuthConfig } from './auth.ts'
 import { McpConnectionsService, type McpConnectionControl } from './registry.ts'
+import { IsolationPool } from './isolation-pool.ts'
+import {
+  assertWorkspaceSentinelConfined,
+  bindIsolationArgv,
+  resolveIsolationConfig,
+  warnUnresolvedConfigSource,
+} from './isolation-config.ts'
+import type { IsolationOutcome, McpIsolationConfig, ResolvedIsolationConfig } from './isolation-config.ts'
+import { claimIsolationAccounting, rearmInheritedQuarantine, releaseIsolationAccounting } from './isolation-accounting.ts'
 // Side-effect type import: declaration-merges `ctx.tools` onto Context.
 import type {} from '@dsh-cc/tools'
 
 export type { McpResult } from './tools.ts'
 export type { ReconnectConfig, ResolvedReconnectPolicy, ConnectionHandle } from './connection.ts'
 export type { OAuthConfig } from './auth.ts'
+export type { McpIsolationConfig, ResolvedIsolationConfig } from './isolation-config.ts'
 export { McpConnectionsService } from './registry.ts'
 export type { McpConnectionState, McpConnectionEntry, McpConnectionControl } from './registry.ts'
 
@@ -80,6 +90,13 @@ export interface StdioConfig {
    * when `failOnStartupError` is true.
    */
   deferStartupConnect?: boolean
+  /**
+   * Workspace-isolation stanza (opt-in; design
+   * 2026-12-22-web-cc-serena-workspace-isolation §1): a workspace-keyed pool
+   * of pinned single-key children behind one static tool surface. Absent ⇒
+   * today's process-wide behavior, bit for bit.
+   */
+  isolation?: McpIsolationConfig
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
 }
@@ -162,6 +179,22 @@ const OAuth: z<OAuthConfig> = z.object({
   credentialPrefix: z.string().required(false),
 })
 
+/** Workspace-isolation stanza (stdio only; every rule is re-judged at apply by resolveIsolationConfig). */
+const Isolation: z<McpIsolationConfig> = z.object({
+  mode: z.const('workspace'),
+  homeEnv: z.string().required(),
+  expectTools: z.array(String).required(),
+  maxChildren: z.number().default(8),
+  idleTtlMs: z.number().default(1_800_000),
+  acquireTimeoutMs: z.number().default(120_000),
+  drainTimeoutMs: z.number().default(30_000),
+  pinArgs: z.array(String).default([]),
+  configSource: z.string().required(false),
+  configName: z.string().required(false),
+  denyTools: z.array(String).default([]),
+  homeLinks: z.dict(String).default({}),
+})
+
 export const Config = z.union([
   z.object({
     transport: z.const('stdio'),
@@ -173,6 +206,10 @@ export const Config = z.union([
     toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
     failOnStartupError: z.boolean().default(false),
     deferStartupConnect: z.boolean().default(false),
+    // z.union([…, undefined]) keeps absence ABSENT — a bare object schema
+    // would validate the missing key against its inner requireds; and
+    // resolveIsolationConfig re-judges every rule at apply anyway.
+    isolation: z.union([Isolation, z.const(undefined)]),
     reconnect: Reconnect,
   }),
   z.object({
@@ -226,6 +263,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // effect registers.
   const reconnect = resolveReconnectPolicy(config.reconnect, `mcp-client(${config.serverName}): reconnect`)
 
+  // Same contract for the opt-in isolation stanza (Design §1): re-judged at
+  // load; absent ⇒ today's process-wide behavior, bit for bit (Design §7.3).
+  const isolation = resolveIsolationConfig(config, `mcp-client(${config.serverName}): config`)
+
   // Reserve the namespace next: a duplicate `serverName` fails THIS instance
   // at load with an actionable error and leaves the earlier instance intact.
   ctx.effect(() => {
@@ -249,6 +290,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   let registry = ctx.get('mcpConnections') as McpConnectionsService | undefined
   if (registry === undefined) {
     registry = new McpConnectionsService(ctx)
+  }
+
+  // Workspace-isolated servers follow the three-layer path (Layers A–C,
+  // app-scoped accounting) in ./isolation-pool.ts; everything below this
+  // return is the non-isolated (today's, bit-for-bit) process-wide path.
+  if (isolation !== undefined && config.transport === 'stdio') {
+    return await applyWorkspaceIsolation(ctx, config, isolation, reconnect, registry)
   }
   const authRequired = config.transport !== 'stdio' && config.oauth !== undefined
 
@@ -343,6 +391,99 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return
   }
   const outcome = await connect()
+  if (outcome.error !== undefined && config.failOnStartupError) {
+    throw new Error(`mcp-client(${config.serverName}): initial connection or tool synchronization failed`, { cause: outcome.error })
+  }
+}
+
+/**
+ * The workspace-isolated mount path (design
+ * 2026-12-22-web-cc-serena-workspace-isolation §2–§3a): claim the app-scoped
+ * accounting owner (re-arming inherited quarantine on a same-name remount),
+ * run the Layer A bootstrap (deferStartupConnect semantics honored), and wire
+ * the registry control's isolated disconnect/reconnect/callTool semantics.
+ * The instance's fiber disposal tears the pool down; quarantine, tombstones,
+ * and counters survive on the owner until every child exits.
+ */
+async function applyWorkspaceIsolation(
+  ctx: Context,
+  config: StdioConfig,
+  isolation: ResolvedIsolationConfig,
+  reconnect: ResolvedReconnectPolicy,
+  registry: McpConnectionsService,
+): Promise<void> {
+  const label = `mcp-client(${config.serverName})`
+  const configPath = `${label}: config`
+  const args = bindIsolationArgv(config, configPath)
+  assertWorkspaceSentinelConfined(config, isolation, configPath)
+  const root = ctx[Context.root]
+  const record = claimIsolationAccounting(root, config.serverName)
+  record.logger = ctx.logger
+  // §3a owner rule: a same-name remount re-arms exit watches/kill ladders for
+  // every inherited quarantine entry at mount (one synchronous step after claim).
+  rearmInheritedQuarantine(record)
+  const pool = new IsolationPool({ ctx, config, iso: isolation, record, root, reconnect, args })
+  record.admissionOpen = true
+  warnUnresolvedConfigSource(ctx, isolation, label)
+
+  const reportOutcome = (outcome: IsolationOutcome): void => {
+    if (outcome.error !== undefined) {
+      registry.report(config.serverName, 'error', { error: String(outcome.error) })
+    } else {
+      registry.report(config.serverName, 'ready')
+      registry.setToolCount(config.serverName, pool.surfaceSize)
+      registry.setToolBreakdown(config.serverName, pool.toolBreakdown())
+    }
+  }
+
+  const control: McpConnectionControl = {
+    async disconnect() {
+      await pool.teardown()
+      registry.report(config.serverName, 'disconnected')
+    },
+    async reconnect() {
+      // Design §2: disconnect semantics first (drain + force-retire), old
+      // Layer A generation disposed, then re-bootstrap. A failed re-bootstrap
+      // surfaces like a failed startup (registry 'error' + throw).
+      const outcome = await pool.reconnectCycle()
+      reportOutcome(outcome)
+      if (outcome.error !== undefined) throw outcome.error
+    },
+    async callTool(rawName, argsOfCall, options) {
+      return await pool.registryCallTool(rawName, argsOfCall, options ?? {})
+    },
+  }
+  registry.register(config.serverName, control, false)
+
+  ctx.effect(() => {
+    return async () => {
+      try {
+        await pool.teardownDisposed()
+      } finally {
+        // Unregister even when disposal fails (mirrors the process-wide
+        // path's round-10 contract), then drop the instance's claim; the
+        // owner survives while any quarantine/tombstone is unresolved.
+        registry.unregister(config.serverName)
+        releaseIsolationAccounting(root, record)
+      }
+    }
+  }, 'mcp-client.isolation')
+
+  const boot = async (): Promise<IsolationOutcome> => {
+    const outcome = await pool.bootstrap()
+    reportOutcome(outcome)
+    return outcome
+  }
+
+  // deferStartupConnect semantics: activation returns after the namespace
+  // reservation + registry register; the bootstrap runs in the background.
+  if (config.deferStartupConnect === true && !config.failOnStartupError) {
+    void boot().catch((error: unknown) => {
+      ctx.logger.warn(`${label}: deferred Layer A bootstrap failed: ${String(error)}`)
+    })
+    return
+  }
+  const outcome = await boot()
   if (outcome.error !== undefined && config.failOnStartupError) {
     throw new Error(`mcp-client(${config.serverName}): initial connection or tool synchronization failed`, { cause: outcome.error })
   }

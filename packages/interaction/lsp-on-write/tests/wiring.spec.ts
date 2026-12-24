@@ -6,7 +6,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { McpConnectionsService } from '@dsh-cc/mcp-client'
 import type { PostToolDecision, ToolExecution, ToolExecutionResult } from '@dsh-cc/tools'
 import { DEFAULT_TOOL_NAMES, matchTool } from '../src/match.ts'
-import { parseDiagnostics, renderDiagnosticsBlock, BLOCK_CAP_BYTES } from '../src/diagnostics.ts'
+import { BLOCK_CAP_BYTES, parseDiagnostics, pullDiagnostics, renderDiagnosticsBlock } from '../src/diagnostics.ts'
 import { composeLspBlock } from '../src/compose.ts'
 import { apply } from '../src/index.ts'
 
@@ -30,7 +30,7 @@ function tempHome(): string {
 
 interface Rig {
   listener: (exec: ToolExecution, result: Readonly<ToolExecutionResult>, next: () => Promise<PostToolDecision>) => Promise<PostToolDecision>
-  calls: { name: string; rawName: string; args: Record<string, unknown>; options?: { timeoutMs?: number; signal?: AbortSignal } }[]
+  calls: { name: string; rawName: string; args: Record<string, unknown>; options?: { timeoutMs?: number; signal?: AbortSignal; agent?: unknown } }[]
   respond?: (name: string, rawName: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>
   logger: { debug: ReturnType<typeof vi.fn>; warn: ReturnType<typeof vi.fn> }
 }
@@ -229,6 +229,38 @@ describe('pull + render', () => {
     expect(renderDiagnosticsBlock({ relativePath: 'a.ts', diagnostics: [] }, {
       enabled: true, serverName: 'serena', timeoutMs: 1500, maxDiagnostics: 8, minSeverity: 'warning', toolNames: undefined,
     })).toBeUndefined()
+  })
+})
+
+describe('registry caller context (workspace isolation)', () => {
+  it('forwards the post-execute agent to mcpConnections.callTool', async () => {
+    const { listener, calls } = rig({ respond: async () => textResult(cannedMap()) })
+    const exec = editExec()
+    await listener(exec, result(), nextAccept())
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.options!.agent).toBe(exec.agent)
+  })
+
+  it('omits the agent option when no agent exists (no undefined-shaped key)', async () => {
+    const seen: Record<string, unknown>[] = []
+    const registry = {
+      entries: () => [{ name: 'serena' }],
+      callTool: async (_name: string, _rawName: string, _args: Record<string, unknown>, opts?: Record<string, unknown>) => {
+        seen.push(opts ?? {})
+        return textResult(cannedMap())
+      },
+    } as unknown as McpConnectionsService
+    await pullDiagnostics(
+      registry,
+      'serena',
+      'src/foo.ts',
+      '/proj',
+      { enabled: true, serverName: 'serena', timeoutMs: 1500, maxDiagnostics: 8, minSeverity: 'warning', toolNames: undefined },
+      new AbortController().signal,
+    )
+    expect(seen).toHaveLength(1)
+    expect(Object.hasOwn(seen[0]!, 'agent')).toBe(false)
+    expect(seen[0]!.timeoutMs).toBe(1500)
   })
 })
 
