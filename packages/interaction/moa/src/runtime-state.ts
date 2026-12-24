@@ -141,6 +141,16 @@ export interface QueuedMoaRow {
 
 const pendingRows = new Map<string, QueuedMoaRow[]>()
 
+/**
+ * Provider-form markings by session (§4.11 statusline activation oracle,
+ * §4.9 marker site): a session for which a provider-form status row carrying
+ * the `{via:'provider', originTurnId}` conjunct was queued. Admission-mode
+ * rows (`queueMoaRow`) never mark — `kind:'moa'` alone is not a provider
+ * marking. Process-global like the other statusline state; cleared with the
+ * runtime core.
+ */
+const providerMarkedSessions = new Set<string>()
+
 /** Queue one status row for a session (called from the assemble waterfall). */
 export function queueMoaRow(sessionId: string, text: string, tier?: number, model?: string): void {
   let rows = pendingRows.get(sessionId)
@@ -161,6 +171,9 @@ export function queueProviderStatusRow(
   sessionId: string,
   row: { text: string; tier?: number; model?: string; originTurnId: number },
 ): void {
+  // The provider marking (§4.11): this session's statusline channel renders
+  // from now on, regardless of the admission-mode overlay state.
+  providerMarkedSessions.add(sessionId)
   let rows = pendingRows.get(sessionId)
   if (rows === undefined) {
     rows = []
@@ -218,6 +231,7 @@ export function resetRuntimeCore(): void {
   lastClaimedTurn.clear()
   turnTier.clear()
   pendingRows.clear()
+  providerMarkedSessions.clear()
   admissionEntry = undefined
   tripwireViolations.length = 0
 }
@@ -232,9 +246,22 @@ export function moaBootDefault(): RequestPair | undefined {
   return arming?.getBootDefaultModel()
 }
 
-/** `validation.ok && arming.isArmed()`; false (never throws) when not applied. */
-export function moaOverlayActive(): boolean {
-  return validation?.ok === true && (arming?.isArmed() ?? false)
+/**
+ * The statusline activation oracle (§4.11): the moa statusline channel
+ * renders whenever admission-mode overlays are active OR provider-marking
+ * exists for the session.
+ * - admission branch: `validation.ok && arming.isArmed(sessionId)` — the
+ *   session-keyed arming bucket (the process default when the session has
+ *   none);
+ * - provider branch (additive, §4.11): the session queued a provider-form
+ *   status row (`{via:'provider', originTurnId}` — `queueProviderStatusRow`).
+ *   `moa.enabled` gates admission mode only, so this branch does not consult
+ *   the arming validation.
+ * False (never throws) when the plugin is not applied.
+ */
+export function moaOverlayActive(sessionId?: string): boolean {
+  if (validation?.ok === true && (arming?.isArmed(sessionId) ?? false)) return true
+  return sessionId !== undefined && providerMarkedSessions.has(sessionId)
 }
 
 /**

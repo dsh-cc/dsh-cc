@@ -47,6 +47,7 @@ export {
   CAPTURE_CAPACITY,
   captureClaimed,
   getCapturedOpening,
+  moaOverlayActive,
   moaTripwireViolations,
   moaUnarmedReason,
   noteMoaSelection,

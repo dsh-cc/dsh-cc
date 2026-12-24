@@ -72,3 +72,52 @@
   `moa:unarmed — <原因>`，自定义命令负载携带 `moa: {unarmed}` ——
   配置问题因此可见，而非只藏在警告行里。武装成功（或收到已路由通知）即清空。
   `moa disabled`（默认关闭人群）不渲染任何内容。
+
+## Provider 形态（`moa` 路由）
+
+moa 也可以作为 LLM provider 被选择。第二个预设行（`@dsh-cc/moa/provider`）
+注册 `moa` provider id，并只声明一个模型（`moa (tiered routing)`），因此每条
+lane 的模型选择器都能选中该路由 `{provider: 'moa', model: 'moa'}` —— 包括从不
+调用准入接缝的 lane。选中该路由后，会话切换为 provider 形态：适配器在认领
+（claim）时对主会话轮次分类，把请求转发到解析出的档位路由，照常执行
+judge/升级配置，并在外层盖上路由标记（`{provider: 'moa', model: 'moa'}`），
+而物理请求携带档位自己的 provider 与 model。选中该路由会解除准入模式的
+路由；准入路由也不会分类 provider 形态的会话：`moa.enabled` 只管准入模式，
+`moa.acceptance.*` 在两种模式下都管 judge。继承了 moa 路由的子代理会话
+仍会被分类并服务，但 judge 与升级对它永不生效。
+进程级所有权槽守护 `moa` id：最先挂载的预设树注册并占有它；属主卸载后，
+存活树重新选举自己的适配器；若该 id 已被外来副本占用，挂载会大声失败。
+
+| 键 | 默认 | 含义 |
+|---|---|---|
+| `provider.fallback-tier` | `blueprint` | 没有可用分类时服务的档位，也是拒绝时的兜底（`sketch` / `draft` / `blueprint` / `masterplan`，越界值告警一次后钳制） |
+
+provider 形态的分类复用 `classify-budget-tokens` 与 `call-budget-ms`（同一套
+预算族、同一套钳制约定）。携带的 reasoning effort 若不在解析出的档位声明
+范围内，会在转发边界被移除；实际生效的 effort 记录在每条 serve 行里。
+内层 `replayState` 在外层 finish 块之前被剥掉，因此 moa 路由的历史不携带
+回放状态。
+
+**purpose 键。** 每次内层转发都带 `purpose: 'moa-forward'`。按物理流计数的
+消费方跳过该 purpose，因此一次物理请求只在最外层请求上计一次。
+
+**台账（`routing.jsonl`）。** provider 形态的行相对于准入行是增量的：
+
+- `type: 'route'`：`sessionId`（字符串；无会话调用为 `null`）、
+  `via: 'provider'`（旧行/准入行不带）、`servedTier`、`servedProvider`、
+  `servedModel`、`effectiveEffort`、`cache`（`claim` | `floor`）、
+  `originTurnId`、`bindOk`，以及可选的 `fallbackReason`（`classify-failed` |
+  `classify-timeout` | `unarmed` | `tier-unresolvable` | `no-claim`）、
+  `failure`（拒绝行，例如 `MOA_FLOOR_UNRESTORABLE`）与 `scope: 'child'`。
+  拒绝行不服务任何请求，也不带 `served*` 字段。
+- `type: 'serve'`：每次转发一条 —— `sessionId`、`turnId`、`tier`、
+  `provider`、`model`、可选的 `effectiveEffort`、`bindOk`、`reason`
+  （未绑定、回落或 `auxiliary`）、`cache`、`originSeq`、`scope`。
+- 状态行（排队的 `kind:'moa'` 通知）携带发布标记
+  `{via: 'provider', tier?, model?, originTurnId}`：只有标记与格式正确的
+  数值 `originTurnId` 同时存在，该行才能充当发布权威；准入模式的通知永不
+  携带该标记；读取用户选择的读者会跳过 `via:'provider'` 行。
+
+带 provider 标记的会话即使没有准入覆盖，也会激活状态栏通道。状态行在下一个
+pre-step 拼接点落地，或随该轮过期 —— 若该轮在下一个 pre-step 之前就结束，
+则不显示状态行。

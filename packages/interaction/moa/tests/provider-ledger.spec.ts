@@ -23,11 +23,14 @@ import type {
 import { moaNoticeSource } from '../src/provenance.ts'
 import {
   clearMoaRows,
+  moaOverlayActive,
   queueMoaRow,
   queueProviderStatusRow,
   resetRuntimeCore,
+  setRuntimeCore,
   spliceMoaRows,
 } from '../src/runtime-state.ts'
+import { ArmingMachine } from '../src/arming.ts'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -163,6 +166,44 @@ describe('route/serve row writers (§4.9 schema + write boundary)', () => {
     expect(moaNoticeSource(admission[0]!.text, admission[0]!.tier, admission[0]!.model)).toMatchObject({ kind: 'moa', form: 'notice' })
     clearMoaRows()
     expect(spliceMoaRows('sess-1')).toEqual([])
+  })
+
+  it('statusline activation oracle (§4.11) renders for a provider-marked session OR an admission overlay', () => {
+    // No plugin core, no marking: nothing renders.
+    expect(moaOverlayActive()).toBe(false)
+    expect(moaOverlayActive('sess-marked')).toBe(false)
+
+    // Provider branch (additive): the session's queued provider status row
+    // marks it — no admission overlay required (`moa.enabled` gates admission
+    // mode only).
+    queueProviderStatusRow('sess-marked', { text: STATUS.text, tier: 1, model: 'tier-draft', originTurnId: 3 })
+    expect(moaOverlayActive('sess-marked')).toBe(true)
+    expect(moaOverlayActive('sess-other')).toBe(false)
+    expect(moaOverlayActive()).toBe(false)
+
+    // An admission-mode row is NOT a provider marking.
+    queueMoaRow('sess-admission', 'moa: routed → draft', 1, 'tier-draft')
+    expect(moaOverlayActive('sess-admission')).toBe(false)
+
+    // Admission branch: an armed, validated overlay renders for every session.
+    const arming = new ArmingMachine(() => true)
+    arming.arm()
+    setRuntimeCore({ arming, validation: { ok: true } })
+    expect(moaOverlayActive()).toBe(true)
+    expect(moaOverlayActive('sess-other')).toBe(true)
+
+    // Provider marking survives an unarmed admission validation (the two
+    // branches are independent ORs).
+    resetRuntimeCore()
+    setRuntimeCore({ arming: new ArmingMachine(() => true), validation: { ok: false, reason: 'moa unarmed' } })
+    expect(moaOverlayActive('sess-marked')).toBe(false)
+    queueProviderStatusRow('sess-marked', { text: STATUS.text, tier: 1, model: 'tier-draft', originTurnId: 3 })
+    expect(moaOverlayActive('sess-marked')).toBe(true)
+    expect(moaOverlayActive('sess-other')).toBe(false)
+
+    // Reset drops every marking (test seam / hot reload).
+    resetRuntimeCore()
+    expect(moaOverlayActive('sess-marked')).toBe(false)
   })
 })
 
