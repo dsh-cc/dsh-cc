@@ -203,7 +203,7 @@ alpha bump cannot drag the stable release line with it.
 
 | Line | Branch | Harness pin today | npm dist-tag |
 | --- | --- | --- | --- |
-| latest | `main` | `3c8592f541` (0.3.0-rc.2) | `latest` |
+| latest | `main` | `22a53e17f6` (0.3.0-rc.4) | `latest` |
 | next | `next` | `22a53e17f6` (0.3.0-rc.4) | `next` |
 | alpha | `alpha` | `741a7ae1a5` (0.3.0-alpha.1) | `alpha` |
 
