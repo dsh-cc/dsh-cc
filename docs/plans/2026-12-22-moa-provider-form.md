@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 41** — three seats in flight (critic native
+Status: **Draft for review, round 42** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -314,15 +314,21 @@ Claim handling:
    image blocks with the harness's stable placeholders
    (`projectImagesForTextModel` at the inner route — never at the
    moa entry). §4.10's intersection line is correspondingly UNION for
-   this dimension. §8's G-route carries a DEFERRED-TOOL wire fixture
-   (its own named case, not folded into the single-request smoke:
-   the DeepSeek Messages adapter, request sequence and wire
-   assertions pinned to the harness's own deferred-tools fixture —
-   `defer_loading` flags on the first request, `tool_addition`
-   carrying the later activation, codex-r40) and a MIXED-MODALITY
-   wire fixture (an image-capable canned tier receives the image
-   block intact; a text-only canned tier receives the placeholder):
-   routing through moa changes NOTHING that reaches the wire.
+   this dimension. OWNED RESIDUAL, wire-shape (codex-r41
+   descope-final): the outer `addition-only` projection REBASES tool
+   history on removals and on first additions to an empty set — a
+   tool-update sequence crossing a tool REPLACEMENT can lose update
+   messages before the moa adapter runs, and NO `toolUpdate` value
+   preserves them (verified against the harness's own
+   deferred-tools sequence). Deferred-tool transparency is
+   therefore FUNCTIONAL, never wire-identical: initially-deferred
+   declarations (the all-deferred-tools shape) stay deferred through
+   moa (`defer_loading` intact, `tool_addition` carrying the
+   activation), while a replacement-crossing sequence degrades to
+   IMMEDIATE declarations — every tool remains available on the
+   wire, only the declaration shape differs. §8's G-route carries
+   the two named wire cases asserting exactly this functional
+   equivalence (below).
 6. **Outer retry policy**: `providerRetryPolicy('moa')` returns a fully
    resolved zero-retry policy whose exact `ResolvedRetryPolicy` shape is
    pinned against `dsh-llm/src/retry-policy.ts:63-81` at implementation
@@ -934,7 +940,15 @@ Additive fields on `routing.jsonl`:
 - Forward boundary: a carried effort absent from the tier's OWN advertised
   efforts is REMOVED from the inner options (per-tier re-clamp against that
   tier's `resolveModelInfo`).
-- Invalidation: catalog answers recompute on `settings/updated` for the `moa`
+- Invalidation (codex-r41 widened): catalog answers recompute on
+  `settings/updated` for the `moa` namespaces AND on
+  `llm/models-updated` from any tier's provider (a tier catalog
+  refresh can change ITS modality — the union must follow); OWNED
+  RESIDUAL, generation drift: the outer preparation freezes the moa
+  entry's model metadata, so a ladder update landing in the
+  preparation-to-dispatch window can serve an image-capable tier the
+  PLACEHOLDER from a then-text-only union (bounded, self-heals on
+  the next request; never asserted impossible)
   and `model-aliases` namespaces (generation counter), AND each recompute
   emits `llm/models-updated` (the harness's own event for this,
   `dsh-llm/src/types.ts:26-31`) so pickers re-render.
@@ -1191,6 +1205,16 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
 - **G-route**: web boot, `{moa, moa}` selected, one genuine message ⇒ exactly
   one `route` row (`via:'provider'`, pinned tier, canned served pair), canned
   server saw exactly one physical request, response in transcript.
+  DEFERRED-TOOL named case (codex-r40/r41, functional equivalence —
+  never wire identity): the DeepSeek Messages adapter against the
+  all-deferred-tools shape — initially-deferred declarations stay
+  deferred through moa (`defer_loading` intact on the first wire
+  request, `tool_addition` carrying the later activation); a
+  replacement-crossing sequence's tools remain AVAILABLE as
+  immediate declarations (shape differs, availability asserted).
+  MIXED-MODALITY named case: an image-capable canned tier receives
+  the image block intact; a text-only canned tier receives the
+  harness placeholder (inner-route projection).
 - **G-parity**: same on the TUI boot.
 - **G-acp**: the ACP lane composition (same preset tree) lists the route.
 - **G-fallback**: question server 500/timeout ⇒ fallback tier + reasons.
@@ -1249,7 +1273,10 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
 ## 9. Implementation slices
 
 - **S1**: `provider/pending.ts` (§4.3-4.4 state machine) + `provider/adapter.ts`
-  (consume/forward/replay/terminals), classifier extraction; state-machine specs.
+  (consume/forward/replay/terminals), classifier extraction; the
+  `'moa-forward'` `LlmRequestPurposeMap` augmentation (with the
+  forward's first use — S1 must type-check standalone, codex-r40/r41);
+  state-machine specs.
 - **S2**: catalog + registration + preset row + composition pins; catalog /
   re-election / posture specs; G-catalog (+ G-acp) probe.
 - **S3**: judge/escalation integration + session-keyed migration (arming,
@@ -1265,7 +1292,9 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   chain (climb-above-max serve between the two escalations) and asserts
   the retry count is preserved and the chain restores under the
   monotonic read — codex-r28).
-- **S4**: purpose augmentation + consumer skips + pins; ledger
+- **S4**: consumer skips + pins (the purpose augmentation lives in
+  S1; G-route's DEFERRED-TOOL and MIXED-MODALITY named wire cases
+  run here); ledger
   writer/readers; G-route/G-parity/G-fallback/G-account/**G-aux** probes
   (G-aux owned here: the caller enumeration gate from §4.3-4);
   **G-retry-full** (the G-retry crash sequence re-driven against the
@@ -1969,7 +1998,7 @@ switch.
   underspecified — a named case with adapter, request sequence and
   wire assertions pinned to the harness's own fixtures; the S3
   second-dispatch leg's queued-at-kill assertion implicit).
-  v4.41 folds all: the moa catalog entry DECLARES the preservation
+  v4.39 folds all: the moa catalog entry DECLARES the preservation
   semantics — `toolUpdate: 'addition-only'` (developer messages and
   deferLoading survive the outer projection; projection runs once
   at the inner tier) and `inputModalities` = ladder-wide UNION
@@ -1981,7 +2010,28 @@ switch.
   Messages adapter, wire assertions per the harness's
   deferred-tools fixture) plus a MIXED-MODALITY wire fixture; the
   S3 second-dispatch leg's queued-at-kill assertion explicit.
-- **R41** (this revision): all three seats verify the r40 folds +
+- **R41** (`89e9aee0`): critic GO-WITH-CHANGES + substitute
+  GO-WITH-CHANGES (the same two P1s: the purpose augmentation not
+  in S1's §9 slice while S4 still lists it; the two wire fixtures
+  named only in §4.3, absent from §8's gate list and §9's slices).
+  codex NO-GO (P1: the `addition-only` declaration itself FAILS the
+  harness's own deferred-tools sequence — the outer rebase drops
+  update messages on a tool replacement and no `toolUpdate` value
+  preserves them; P1: catalog and forwarding can use different
+  ladder GENERATIONS — the prepared call freezes the outer
+  modality snapshot, a ladder update in the prep-to-dispatch window
+  serves an image-capable tier placeholders; P2: the wire fixtures
+  unscheduled + the fixture-shape corrections; nit: the ledger's
+  v4.41 label). v4.40 folds all: deferred-tool transparency
+  DESCOPED to functional equivalence with an OWNED RESIDUAL
+  (initially-deferred stays deferred; replacement-crossing degrades
+  to immediate declarations — availability asserted, never wire
+  identity); §4.10's invalidation widened to `llm/models-updated`
+  with the generation-drift residual owned and self-healing pinned;
+  the purpose augmentation moved into S1's slice (struck from S4);
+  the DEFERRED-TOOL and MIXED-MODALITY named cases seated in §8's
+  G-route bullet and scheduled in S4; the version label corrected.
+- **R42** (this revision): all three seats verify the r41 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
