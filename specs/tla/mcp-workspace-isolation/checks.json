@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "modelId": "mcp-workspace-isolation",
+  "module": "Model",
+  "cases": [
+    {
+      "id": "convention",
+      "coverage": "core",
+      "specification": "Spec",
+      "constants": {
+        "Keys": "{k1, k2}",
+        "MaxChildren": "2",
+        "SecondSpawnAllowed": "FALSE",
+        "TimeoutFreesNoExit": "FALSE",
+        "StaleAllowed": "FALSE"
+      },
+      "invariants": [
+        "TypeOK",
+        "CapacityBound",
+        "NoDualProc",
+        "LiveNeedsEntry",
+        "QuarNeedsTomb",
+        "TombImpliesQuar",
+        "NoStaleEntries",
+        "BuildSingleFlight"
+      ],
+      "properties": [],
+      "limits": {
+        "timeoutMs": 300000,
+        "heapMiB": 1024
+      }
+    },
+    {
+      "id": "strict-second-spawn",
+      "coverage": "expansion",
+      "specification": "Spec",
+      "constants": {
+        "Keys": "{k1, k2}",
+        "MaxChildren": "2",
+        "SecondSpawnAllowed": "TRUE",
+        "TimeoutFreesNoExit": "FALSE",
+        "StaleAllowed": "FALSE"
+      },
+      "invariants": [
+        "TypeOK",
+        "CapacityBound",
+        "TombImpliesQuar",
+        "LiveNeedsEntry",
+        "NoStaleEntries",
+        "BuildSingleFlight"
+      ],
+      "properties": [],
+      "limits": {
+        "timeoutMs": 300000,
+        "heapMiB": 1024
+      }
+    },
+    {
+      "id": "strict-timeout-frees",
+      "coverage": "expansion",
+      "specification": "Spec",
+      "constants": {
+        "Keys": "{k1, k2}",
+        "MaxChildren": "2",
+        "SecondSpawnAllowed": "FALSE",
+        "TimeoutFreesNoExit": "TRUE",
+        "StaleAllowed": "FALSE"
+      },
+      "invariants": [
+        "TypeOK",
+        "CapacityBound",
+        "LiveNeedsEntry",
+        "TombImpliesQuar",
+        "NoStaleEntries",
+        "BuildSingleFlight"
+      ],
+      "properties": [],
+      "limits": {
+        "timeoutMs": 300000,
+        "heapMiB": 1024
+      }
+    },
+    {
+      "id": "strict-stale-commit",
+      "coverage": "expansion",
+      "specification": "Spec",
+      "constants": {
+        "Keys": "{k1, k2}",
+        "MaxChildren": "2",
+        "SecondSpawnAllowed": "FALSE",
+        "TimeoutFreesNoExit": "FALSE",
+        "StaleAllowed": "TRUE"
+      },
+      "invariants": [
+        "TypeOK",
+        "CapacityBound",
+        "NoDualProc",
+        "LiveNeedsEntry",
+        "QuarNeedsTomb",
+        "TombImpliesQuar",
+        "BuildSingleFlight"
+      ],
+      "properties": [],
+      "limits": {
+        "timeoutMs": 300000,
+        "heapMiB": 1024
+      }
+    }
+  ]
+}
