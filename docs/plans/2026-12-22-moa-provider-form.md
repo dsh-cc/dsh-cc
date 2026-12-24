@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 24** — three seats in flight (critic native
+Status: **Draft for review, round 25** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -202,12 +202,15 @@ Claim handling:
    never alters provider-form state (matching admission mode, where mid-turn
    messages never re-classify).
 3. **Provenance classes** (for the created record):
-   - THE CARVE CONSULTS FIRST, IN FREEZE-STATE ORDER (r14-r23): on
-     ANY turn — transition-origin or ordinary — an escalation-class
-     claim FIRST asks whether ANY outcome is already frozen for that
-     turn; on ANY frozen record (either origin) the claim performs the
-     LATE-ESCALATION PROVENANCE BINDING write of §4.4-2(c) (the sole
-     post-consume mutation; §6 names the exception). Frozen ⇒ §4.4-2(c)'s
+   - THE CARVE CONSULTS FIRST, IN FREEZE-STATE ORDER, RESTORE-CHECKED
+     (r14-r24): on ANY turn — transition-origin or ordinary — an
+     escalation-class claim FIRST asks whether ANY outcome is already
+     frozen for that turn; on ANY frozen record (either origin) the
+     claim NEXT runs the restore check — a SUCCESSFUL restore performs
+     the LATE-ESCALATION PROVENANCE BINDING write of §4.4-2(c) plus its
+     tierFor companion (the §6-named exception pair, the sole
+     post-consume mutations); a FAILED restore performs NOTHING
+     (frozen-continue; codex-r24 ordering). Frozen ⇒ §4.4-2(c)'s
      raise-and-keep (restorable) or frozen-continue (unrestorable) —
      the verdict NEVER re-derives a publishable outcome against a
      frozen turn. Nothing frozen ⇒ the per-turn composite verdict
@@ -446,15 +449,18 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
      the resume to the floor (codex-r13 cell route); a status-row-only match
      (served-route triple not durable) ⇒ §4.5 fallback silently, warn-once.
    - FRESH PUBLICATION sits under the unfrozen publish-capable outcomes
-     ONLY (codex-r22 gate fix): fresh floor/refusal records are created
+     ONLY (codex-r22/r24 gate fix): fresh floor/refusal records are created
      and published when nothing is frozen AND the composite outcome is
      `clean` OR `restored-floor serve (provenance-bound only)` — the
      restored-floor outcome IS the composite's publish path for a fresh
      floor record (the composite's own fourth term names it; requiring
      literal `clean` there would make fresh floor publication
-     unreachable, the exact defect codex-r22 found) — AND (a) marked
-     the turn's provenance escalation AND the turn's own RECORD carries
-     that provenance (floor binding, provenance-matched turns only) —
+     unreachable, the exact defect codex-r22 found) — AND, for the
+     fresh FLOOR branch only, (a) marked the turn's provenance
+     escalation AND the turn's own RECORD carries that provenance
+     (floor binding, provenance-matched turns only; the fresh REFUSAL
+     birth needs no (a)-mark — its provenance is the claim's escalation
+     class plus the failed restore, codex-r24 split) —
      publishing per the (b)-guarded transition (a `T` already posted
      suppresses its row per §4.3-7). An authority error or a refusal
      match with nothing frozen NEVER produces a fresh record. FROZEN
@@ -493,8 +499,12 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        the existing record — no new record, no new route/status rows
        (per-forward `serve` telemetry continues), the published ledger
        and verdict untouched; the raise also promotes `tierFor` for this
-       turn to the floor — the binding write's sole companion update,
-       both being the §6-named exception pair (IN-MEMORY ONLY — the
+       turn to the EFFECTIVE SERVED TIER `max(frozen, floor)` — never
+       the raw floor alone (a lower restored floor than the frozen
+       serve must not lower the judge's fromTier below what the turn
+       actually served, codex-r24 alignment) — the binding write's sole
+       companion update, both being the §6-named exception pair
+       (IN-MEMORY ONLY — the
        durable route row of an
        earlier publish is not rewritten) so the judge's fromTier reads
        the effective tier and escalation bookkeeping never targets
@@ -567,9 +577,15 @@ Terminal failures (each a named finish-chunk failure, never a silent serve):
   loud once per process).
 - `MOA_NO_SERVABLE_RUNG` — the decision tier and every lower eligible rung
   failed to resolve, WHERE "eligible" means floor-permitting at every step
-  (the floor rule binds the walk itself); a usable fallback rung ABOVE OR AT
-  the floor — even the lowest floor-permitting one — MUST be served, so this
-  marks only the exhaustion of resolvable, floor-permitting rungs.
+  (the floor rule binds the walk itself); WALK ORDER (codex-r24): the
+  search descends from the decision tier to the floor inclusive; if NO
+  resolvable rung exists in that descending span, it then checks the
+  floor itself and ABOVE the floor upward (to the masterplan ceiling)
+  for the lowest resolvable floor-permitting rung — a usable rung ABOVE
+  the floor (e.g. an unresolvable `blueprint` floor with a usable
+  `masterplan`) MUST be served, so this failure marks only the
+  exhaustion of resolvable floor-permitting rungs on BOTH sides of the
+  floor; the floor-walk fixture pins the above-floor case.
 
 ### 4.6 Judge, escalation, restore (P1-4/P1-6/P1-7 fold; F4/F5 fold)
 
@@ -822,7 +838,7 @@ absent-preserving readers yield defaults.
 | recovery: `T` already published (dual-authority match) | serve `max(ledger-recorded tier, floor)` silently (zero re-classification, floor-rule consistent); status-row-only authority ⇒ serve `max(fallback, floor)` silently, warn-once |
 | recovery: `T` matched by a REFUSAL-shaped ledger row | nothing frozen: replay `MOA_FLOOR_UNRESTORABLE` (zero forwards, zero new rows); frozen: frozen-continue (§4.4-2(c)) |
 | recovery: a turn serving after silent resume can never be judge-marked | `tierFor` stays unbound for it (fail-safe; the escalation floor itself stays restored) |
-| escalation claim on a turn already frozen + restorable floor | bind `{originSeq, floorTier}` into the record's decision; raise to `max(frozen, floor)`, zero new rows, serve telemetry continues (kind stays `classify`, winning claim preserved) |
+| escalation claim on a turn already frozen + restorable floor | bind `{originSeq, floorTier}` into the record's decision; raise to `max(frozen, floor)`, zero new rows, serve telemetry continues (kind preserved per origin: ordinary `classify`, transition-origin `passthrough`; winning claim preserved) |
 | fresh state + out-of-protocol old-turn claim (bypassing the claim serializer) | the only reachable shape of the eviction sibling — the serialized model drops old-turn claims via the stale guard; if a protocol violation reaches it, an ordinary latch with a possible duplicate (bounded per state lifetime) |
 | recovery: both authorities readable but BOTH EMPTY for `T` | ordinary latch by the claim's provenance class (never-posted turn; a route row per §4.3-7 possible) |
 | accepted residual: ledger append lost + status row expired (both-lost) | the turn is freshly classified at its next claim and its publish can duplicate — capped at one duplicated row PER STATE LIFETIME; cross-lifetime repeats possible under identical evidence, each warned (§4.4-2(b) honesty note) |
@@ -830,13 +846,15 @@ absent-preserving readers yield defaults.
 | ladder degenerate at decision time | fallback tier; row `unarmed`; warn-once |
 | tier unresolvable at forward | walk lower eligible rungs ≥ floor; else `MOA_NO_SERVABLE_RUNG` |
 | tier names provider `moa` | `MOA_SELF_ROUTE` (once per process) |
-| floor unrestorable at escalation claim | publish-capable outcome + nothing frozen ⇒ `MOA_FLOOR_UNRESTORABLE` + exactly one `route` row (`cache:'floor'`, `bindOk:false`, `failure`) — never a serve row; any frozen outcome ⇒ frozen-continue (no terminal, no new row); refusal/error verdict ⇒ silent fallback (never a fresh record) |
+| floor unrestorable at escalation claim | publish-capable + nothing frozen ⇒ `MOA_FLOOR_UNRESTORABLE` + exactly one `route` row (`cache:'floor'`, `bindOk:false`, `failure`) — never a serve row; any frozen outcome ⇒ frozen-continue (no terminal, no new row) |
+| durable refusal row present, nothing frozen (regardless of an authority reader error too) | terminal replay of `MOA_FLOOR_UNRESTORABLE` — zero forwards, zero new rows (refusal outranks reader error in the composite, codex-r24 split) |
+| authority reader error only, no refusal row, nothing frozen | silent fallback serve (never a fresh record) |
 | tier route rejected by an outside stream guard (e.g. System One alias) | the inner call's own failure propagates per the inner-throw rule; ladder hygiene: such tiers' arming-time resolution SHOULD exclude System One routes (config hygiene, logged) |
 | suppressed turn (aborted/superseded claim work) consumes | fallback served silently; zero classification, zero publish |
 | image-only (empty-text) opening | `passthrough` — fallback serve with serve-row reason `no-claim` |
 | token-replaced / disposed / aborted classification | suppressed publication everywhere (§4.3-7) |
 | aborted adapter call (`options.signal`) | no serve, no publication |
-| mid-turn claim after consume | no provider-form state change (§4.3-2) — EXCEPT a late escalation-class claim on a frozen turn, which performs the LATE-ESCALATION PROVENANCE BINDING write of §4.4-2(c) (binding `{originSeq, floorTier}` into the existing record's decision; the sole post-consume mutation the design allows, codex-r22) |
+| mid-turn claim after consume | no provider-form state change (§4.3-2) — EXCEPT a late escalation-class claim on a frozen turn with a successful restore, which performs the LATE-ESCALATION PROVENANCE BINDING write of §4.4-2(c) (`{originSeq, floorTier}` into the existing record's decision) plus its tierFor companion — the §6-named exception PAIR, the sole post-consume mutations (codex-r22/r24) |
 | `passthrough` opening | its stored silent decision when computed, else fallback `no-claim` (silent; zero publish, §4.3-7) |
 | no `sessionId` in options | fallback `no-claim` (no global slot) |
 | carried effort evicted by a re-arm shrinking the resolvable union | harness `UNSUPPORTED_REASONING_EFFORT` at step preparation (documented residual in §4.10); healed by re-selecting the route or changing effort |
@@ -923,8 +941,9 @@ creation-time cache, codex-r20 binding-read); judge-eligibility
 fixtures: a PUBLISHED raise's judge reads the promoted effective tier,
 and a raised SILENT-RESUME turn stays unmarked (§4.6 boundary); the
 binding write is asserted at record level (`{originSeq, floorTier}` in
-the decision; kind stays `classify`; the winning claim preserved
-verbatim); observer first-consume
+the decision; kind preserved per origin — ordinary `classify`,
+transition-origin `passthrough` — asserted for BOTH origins; the
+winning claim preserved verbatim); observer first-consume
 (rebuild fires there identically).
 `via:'provider'`-only ledger rows AND status rows carrying BOTH the
 `{via:'provider'}` marker AND a well-formed numeric `originTurnId`
@@ -1340,7 +1359,23 @@ switch.
   protocol-violation-only; the refusal birth's provenance source fixed
   (claim class + failed restore; no (a)-mark needed); the §6 refusal
   row gate-conjoined; the unmatched paren removed.
-- **R24** (this revision): all three seats verify the r23 folds +
+- **R24** (`877108b0`): critic **GO** (all five r23 items RESOLVED,
+  no new P0/P1 — seat line satisfies the stop condition). substitute
+  GO-WITH-CHANGES (kind-stays-classify echoes at §6/§8; §6 named a
+  single mutation while §4.4 claimed a pair — both P2/nit). codex
+  NO-GO (binding write preceded the restore check; the (a)-mark gated
+  refusal birth too; the tierFor promotion could LOWER the judge's
+  fromTier on a lower floor; §6 merged refusal replay into the
+  error-fallback cell; the fallback walk could terminate with a usable
+  above-floor rung). v4.23 folds all: restore-check BEFORE the binding
+  pair (failed restore does nothing); the (a)-mark scoped to the fresh
+  floor branch only; tierFor promoted to the EFFECTIVE SERVED TIER
+  max(frozen, floor) (never the raw floor); §6 refusal row split from
+  reader-error fallback; the walk order pinned (descend to floor, then
+  above-floor upward to the ceiling; fixture pins the above-floor
+  case); the kind echoes per-origin at §6/§8; §6 names the exception
+  PAIR.
+- **R25** (this revision): all three seats verify the r24 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
