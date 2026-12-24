@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 38** — three seats in flight (critic native
+Status: **Draft for review, round 39** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -1152,19 +1152,23 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   barrier — restart the DSH SERVER process (the bookkeeping owner: its
   in-memory EscalationBookkeeping dies with it), in the explicit
   sequence: boot the isolated harness, force the reject and let the
-  dispatch land (DETERMINISTIC DURABLE WITNESS, critic-r32/r36 +
-  codex-r36: the probe awaits the dispatch's typed `moa-escalation`
-  event as a DURABLE READ — the session log is the restore's actual
-  input AND a harness-owned artifact (never the S4-scheduled
-  routing.jsonl writer, codex-r36 slice dependency); "durable" means
-  a persisted read: await a `session/flush` checkpoint or read the
-  persisted JSONL artifact, never the in-memory event API whose
-  appends ride a write-behind window, 代席-r36) before terminating),
+  dispatch land, with the SAME pre-claim hold and persisted-splice
+  witness on the FIRST dispatch's followup as on the second
+  (codex-r38 first-dispatch extension: the retry's `user/message`
+  is written only after its claim settles, so killing at that
+  witness leaves NO queued retry for the resumed driver to deliver —
+  the probe holds the FIRST followup's inbox claim too and
+  witnesses the PERSISTED `agent/inbox/spliced` record (target
+  next-turn, the followup's exact ID in `inserted`) as its durable
+  stop signal — a harness-owned artifact, never the S4-scheduled
+  routing.jsonl writer, codex-r36 slice dependency; "durable" means
+  a persisted JSONL read — never the in-memory event API whose
+  appends ride a write-behind window, 代席-r36), then
   terminate via a DISPOSAL-BYPASSING path (SIGKILL-class — SIGTERM
   runs graceful disposal and would clear the inbox, codex-r37;
   wherever this barrier's reconciled-chain leg drives a second
-  pre-termination dispatch, the same PROBE-OWNED CLAIM HOLD and
-  persisted-inbox-insertion witness apply, critic-r37),
+  pre-termination dispatch, the same hold and spliced-record
+  witness apply, critic-r37),
   restart it with the same profile,
   resume the SAME session id, then drive the retry turn. Assert the
   floor is served and the retry count preserved — proving rebuild from
@@ -1219,19 +1223,23 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   out-of-protocol, never probed) — and the crash-window family is
   three separate fixtures (codex-r34/r35 final shape):
   (a) the LIVE probe asserts ONLY the barrier facts, with the second
-  dispatch driven BEFORE the SIGTERM (codex-r35 ordering): boot,
+  dispatch driven BEFORE the SIGTERM (codex-r35 ordering; termination per the disposal-bypassing path below): boot,
   force the first reject (first dispatch, marked retry turn), let
   the marked retry forward and climb, then drive the SECOND
   ESCALATION DISPATCH from that still-eligible MARKED turn (probe
   profile pins `max-escalations >= 2`), with a PROBE-OWNED CLAIM
-  HOLD on the second followup (codex-r36/r37 lifecycle-corrected:
+  HOLD on the second followup (codex-r36/r37/r38 lifecycle-final:
   the hold gates the followup's INBOX CLAIM, and the durability
-  witness is the PERSISTED `agent/inbox/inserted` event for that
-  exact message ID — NOT the `user/message` the restore reads
-  (that event is appended only AFTER claim, which the hold
-  deliberately delays — a pre-claim hold can never witness it,
-  codex-r37); the probe awaits the persisted inbox insertion, then
-  hard-kills), TERMINATION BYPASSING DISPOSAL (codex-r37: the
+  witness is the PERSISTED `agent/inbox/spliced` event — the
+  harness's durable JSONL record — with `data.target ===
+  'next-turn'` and the exact followup ID inside `data.inserted`
+  (codex-r38 event-name correction: `agent/inbox/inserted` is the
+  in-memory LIVE EMISSION of that splice, never a persisted row; and
+  the `user/message` the restore reads is appended only AFTER
+  claim, which the hold deliberately delays — a pre-claim hold can
+  witness neither; the probe polls the persisted JSONL for the
+  spliced record, then hard-kills), TERMINATION BYPASSING DISPOSAL
+  (codex-r37: the
   pinned CLI's SIGTERM runs graceful disposal, which CLEARS the
   inbox and drains storage — a held followup would be durably
   DISCARDED; the probe terminates via a disposal-bypassing path
@@ -1847,7 +1855,24 @@ switch.
   hold and witness extended to the S3 barrier's second-dispatch
   leg; the serve row's effort field unified to `effectiveEffort?`
   (matching the route row and the forward contract).
-- **R38** (this revision): all three seats verify the r37 folds +
+- **R38** (`3f2918ba`): critic **GO** (the S3 hold extension
+  RESOLVED; two non-blocking nits). substitute **GO** (all four
+  folds RESOLVED with source verification; one nit — the persisted
+  record is `agent/inbox/spliced`, `inserted` is the live emission).
+  codex NO-GO (2 P1: both second-dispatch probes wait for the wrong
+  persisted event — the harness appends `agent/inbox/spliced` and
+  emits `inserted` live, so a disk poll for the latter cannot pass;
+  the S3 first-dispatch barrier still kills past retry admission —
+  its `user/message` witness is written after the claim settles,
+  leaving no queued retry; nit: stale "BEFORE the SIGTERM"
+  wording). v4.37 folds all: the witness corrected to the PERSISTED
+  `agent/inbox/spliced` record (data.target === 'next-turn', the
+  followup's exact ID in data.inserted) at every hold site; the
+  pre-claim hold and spliced witness extended to the S3
+  FIRST-dispatch crash leg (its stop signal is the first followup's
+  persisted splice — never the post-claim user/message); the stale
+  SIGTERM wording fixed.
+- **R39** (this revision): all three seats verify the r38 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
