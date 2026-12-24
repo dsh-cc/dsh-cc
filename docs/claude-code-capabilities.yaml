@@ -851,7 +851,9 @@ capabilities:
         with effect-free retry at +1 tier on rejection; ships dark
         (moa.enabled: false), gated by moa.* settings, with a moa-private
         System One budget/breaker and side-car JSONL ledgers under
-        <dshHome>/moa/.
+        <dshHome>/moa/. Also selectable as an LLM provider route
+        ({provider:'moa', model:'moa'}) registered by the moa-provider preset
+        row, so lanes without an admission hook (web) serve the cascade too.
       refs: []
     dimensions:
       recognized: true
@@ -863,12 +865,21 @@ capabilities:
       - { type: source, path: packages/interaction/moa/src/router.ts }
       - { type: source, path: packages/interaction/moa/src/judge.ts }
       - { type: source, path: packages/interaction/moa/src/agent-scope.ts }
+      - { type: source, path: packages/interaction/moa/src/provider/adapter.ts }
+      - { type: source, path: packages/interaction/moa/src/provider/registration.ts }
+      - { type: source, path: packages/interaction/moa/src/provider/ledger.ts }
       - { type: test, path: packages/interaction/moa/tests/router-probe.spec.ts }
       - { type: test, path: packages/interaction/moa/tests/judge-loop.spec.ts }
       - { type: test, path: packages/interaction/moa/tests/subagent-scope.spec.ts }
       - { type: test, path: packages/interaction/moa/tests/sanitizer.spec.ts }
       - { type: test, path: packages/interaction/moa/tests/sanitizer-order.spec.ts }
       - { type: test, path: packages/interaction/moa/tests/arming.spec.ts }
+      - { type: test, path: packages/interaction/moa/tests/provider-route-probe.spec.ts }
+      - { type: test, path: packages/interaction/moa/tests/provider-stamp-probe.spec.ts }
+      - { type: test, path: packages/interaction/moa/tests/provider-dual-mount-probe.spec.ts }
+      - { type: test, path: packages/interaction/moa/tests/provider-acp-probe.spec.ts }
+      - { type: test, path: packages/interaction/moa/tests/provider-registration.spec.ts }
+      - { type: test, path: packages/interaction/moa/tests/provider-ledger.spec.ts }
     deviation:
       kind: divergent
       summary: >-
@@ -889,10 +900,16 @@ capabilities:
         through byte-identical: notices are truthful by construction under
         pre-admission routing (the phantom-drop rule is retired), and a
         mid-session `/model` disarms moa (explicit user precedence) until
-        the selection returns to the boot pair.
+        the selection returns to the boot pair. Provider form adds a second
+        registration surface: the `moa-provider` preset row registers the
+        `moa` LLM provider route in every lane's model picker (same preset
+        tree in TUI, web and ACP), one process-level slot owns the id, inner
+        forwards are purpose-tagged and replay-stripped, and the routing
+        ledger gains `via:'provider'` route/serve/status rows.
         〔src:ws:packages/interaction/moa/README.md#L45-L54〕
         〔src:ws:packages/interaction/moa/README.md#L61-L67〕
         〔src:ws:packages/interaction/moa/README.md#L69-L74〕
+        〔src:ws:packages/interaction/moa/README.md#L94-L151〕
 
   engine.notebook-edit:
     title: NotebookEdit

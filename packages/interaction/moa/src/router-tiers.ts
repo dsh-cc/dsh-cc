@@ -72,11 +72,11 @@ export function tierRouteVariables(
 export function createEffortSelector(deps: {
   tierRoutePair: (tier: number) => { provider: string; model: string } | undefined
   resolveEfforts?: (provider: string, model: string, signal: AbortSignal) => Promise<readonly string[] | undefined> | undefined
-  queueMoaRow: (row: string, ...rest: never[]) => void
-}): (tier: number, carriedEffort: string | undefined, signal: AbortSignal) => Promise<{ provider: string; model: string; reasoningEffort?: ReasoningEffortId } | undefined> {
+  queueMoaRow: (sessionId: string, row: string) => void
+}): (tier: number, carriedEffort: string | undefined, signal: AbortSignal, sessionId: string) => Promise<{ provider: string; model: string; reasoningEffort?: ReasoningEffortId } | undefined> {
   const effortCache = new Map<string, readonly string[] | undefined>()
   const effortWarned = new Set<string>()
-  return async (tier, carriedEffort, signal) => {
+  return async (tier, carriedEffort, signal, sessionId) => {
     const pair = deps.tierRoutePair(tier)
     if (pair === undefined) return undefined
     if (typeof carriedEffort !== 'string' || carriedEffort.length === 0) {
@@ -94,7 +94,7 @@ export function createEffortSelector(deps: {
     const warnKey = `${pair.provider}\u0000${pair.model}\u0000${carriedEffort}`
     if (!effortWarned.has(warnKey)) {
       effortWarned.add(warnKey)
-      deps.queueMoaRow(`Effort "${carriedEffort}" not supported by ${pair.model}; reset to default.`)
+      deps.queueMoaRow(sessionId, `Effort "${carriedEffort}" not supported by ${pair.model}; reset to default.`)
     }
     return pair
   }

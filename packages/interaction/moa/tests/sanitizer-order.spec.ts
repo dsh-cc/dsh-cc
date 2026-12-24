@@ -33,7 +33,7 @@ import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-
 import { installModelSelectionSanitizer } from '../src/sanitizer.ts'
 import { observeLiveSelection, readPublishedSelection, resetRuntimeCore, setRuntimeCore } from '../src/runtime-state.ts'
 import { createRequestRouter, type RouterDeps } from '../src/router.ts'
-import { ArmingMachine, DEFAULT_MOA_SETTINGS, EscalationBookkeeping, type MoaCore } from '../src/index.ts'
+import { ArmingMachine, DEFAULT_MOA_SETTINGS, SessionEscalationBookkeeping, type MoaCore } from '../src/index.ts'
 import { argmaxLabel, GAUGE_ROUTE, routes as tierRoutes } from './rig.ts'
 
 const roots: string[] = []
@@ -76,7 +76,7 @@ async function setup(options: { script?: Script; sanitizer?: boolean } = {}) {
 
   const core: MoaCore = {
     arming: new ArmingMachine(() => true),
-    bookkeeping: new EscalationBookkeeping(),
+    bookkeeping: new SessionEscalationBookkeeping(),
     warnedReasons: new Set<string>(),
   }
   core.arming.arm()
