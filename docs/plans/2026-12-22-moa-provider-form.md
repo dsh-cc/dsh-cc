@@ -1,7 +1,7 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 45** — three seats in flight (critic native
-+ substitute + codex bridge), roster history in §12.
+Status: **Converged (round 45, three-seat clean pair r44+r45) — ready for
+implementation** — 45 rounds of three-seat review; roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
 (branch `feature/moa-provider-form`). Review briefs pin `origin/next` at
@@ -300,7 +300,7 @@ Claim handling:
    tier's own projection (against its own `resolveModelInfo`)
    reproduces the DIRECT-tier wire. The moa adapter never
    re-projects, never strips, never clears. Same rule for
-   MODALITY (codex-r40): the moa entry declares `inputModalities`
+   MODALITY (codex-r40/r45): the moa entry declares `inputModalities`
    as the UNION of the ladder's individually resolvable routes' input
    modalities (an image-capable tier keeps images on the wire; the
    outer modality intersection must not strip them before the walk
@@ -308,7 +308,11 @@ Claim handling:
    the INNER projection against that tier's own model info replaces
    image blocks with the harness's stable placeholders
    (`projectImagesForTextModel` at the inner route — never at the
-   moa entry). §4.10's intersection line is correspondingly UNION for
+   moa entry FOR REQUESTS WHOSE OUTER UNION ADVERTISES IMAGE
+   SUPPORT, codex-r45 scoping: an all-text ladder's outer union is
+   text-only, and there the OUTER pass legitimately produces the
+   placeholder — the inner-route claim covers exactly the
+   image-capable-union case the direct-parity standard needs). §4.10's intersection line is correspondingly UNION for
    this dimension. The DEFERRED-TOOL named case in §8 pins the
    harness's own deferred-tools request-3 sequence and asserts the
    activation reaches the wire (tool_addition or an immediate
@@ -945,8 +949,8 @@ Additive fields on `routing.jsonl`:
   `moa/<any>` is rejected LOUD at arming time, and the SELF-ROUTE
   CHECK runs BEFORE any catalog metadata lookup so `resolveModel`
   never recurses through `moa/moa`, codex-r42).
-- The `settings/updated` trigger namespaces above INCLUDE
-  `model-aliases` (generation counter — an alias-only edit can
+- The `settings/updated` trigger namespaces above ADDITIONALLY
+  INCLUDE `model-aliases` (generation counter — an alias-only edit can
   retarget a rung without any tier-provider refresh, so it is a
   first-class trigger, codex-r43), AND each recompute emits
   `llm/models-updated` (the harness's own event for this,
@@ -1117,7 +1121,7 @@ raise (restorable ⇒ the walk-resolved rung from the LIVE FLOOR
 max(frozen, bound, bookkeeping)
 — which may climb above that max when lower rungs are unresolvable;
 unrestorable ⇒ the prior frozen route verbatim) — a no-op handler
-fails the cell;} 
+fails the cell;}
 decision+error ⇒ silent fallback 1/0/0; decision+floor ⇒ silent resume
 max(ledger,floor) 1/0/0 (a resume publishes NOTHING, status rows
 included); status-row-only match ⇒ silent resume max(fallback,floor)
@@ -1320,7 +1324,7 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   monotonic read — codex-r28).
 - **S4**: consumer skips + pins (the purpose augmentation lives in
   S1; G-route's DEFERRED-TOOL and MIXED-MODALITY named wire cases
-  run here); ledger
+  run here, the CAPABILITY-EDIT leg included); ledger
   writer/readers; G-route/G-parity/G-fallback/G-account/**G-aux** probes
   (G-aux owned here: the caller enumeration gate from §4.3-4);
   **G-retry-full** (the G-retry crash sequence re-driven against the
@@ -2110,9 +2114,20 @@ switch.
   ledger). v4.43 folds both: the leg's ladder pinned text-only with
   the placeholder→image wire change asserted; the whitespace
   stripped.
-- **R45** (this revision): the confirmation round — all three
-  seats verify the v4.43 folds; with r44's clean P0/P1 axis this
-  completes two consecutive clean rounds on every seat line.
+- **R45** (`f82a751c`, CONVERGENCE): critic **GO** (both folds
+  RESOLVED; one pre-existing whitespace nit). substitute **GO**
+  (both folds RESOLVED; explicitly recommends converging under the
+  two-consecutive-clean-rounds rule). codex GO-WITH-CHANGES (both
+  folds RESOLVED; "R44 and R45 satisfy the stop rule for this
+  seat"; one P2 wording scope + one pre-existing whitespace nit).
+  Every seat line holds two consecutive clean rounds on the P0/P1
+  axis — the stop condition is satisfied. The convergence commit
+  folds the last P2 (the inner-only placeholder wording scoped to
+  requests whose outer union advertises image support — an
+  all-text ladder's outer pass legitimately produces the
+  placeholder), both whitespace nits, and the two critic wording
+  nits. **The design is converged; S1-S5 implementation may
+  proceed.**
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
 
