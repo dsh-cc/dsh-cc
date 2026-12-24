@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 39** — three seats in flight (critic native
+Status: **Draft for review, round 40** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -283,6 +283,21 @@ Claim handling:
 5. Forward: `ctx.llm.stream({...options, provider: tier.provider,
    model: tier.model, purpose: 'moa-forward', reasoningEffort: clampedOrOmitted})`,
    yielding every chunk except inner `replayState` (§4.7).
+   TOOL PROJECTION CONTRACT (codex-r39): the spread carries the outer
+   request's `toolHistory` and `tools` declarations THROUGH UNCHANGED
+   — including every `deferLoading` flag and the declaration order —
+   so the projection runs ONCE, at the INNER tier's dispatch (the
+   moa adapter never re-projects, never strips developer/tool-update
+   messages, never clears `deferLoading` on its own; the outer
+   dispatch's projection against the `moa` catalog entry —
+   `toolUpdate` undefined — is a NO-OP pass-through by this
+   contract, and the inner tier's own `resolveModelInfo` governs
+   `toolUpdate` semantics, e.g. `addition-only` tiers keep their
+   deferred declarations on the wire). §8's G-route carries a
+   DEFERRED-TOOL wire fixture: the canned tier server asserts the
+   wire shows the deferred tool's `defer_loading` flag intact and a
+   later tool activation lands as the tier's own tool-update shape —
+   routing through moa changes NOTHING that reaches the wire.
 6. **Outer retry policy**: `providerRetryPolicy('moa')` returns a fully
    resolved zero-retry policy whose exact `ResolvedRetryPolicy` shape is
    pinned against `dsh-llm/src/retry-policy.ts:63-81` at implementation
@@ -1137,7 +1152,10 @@ is normative) — no existing fixture covers it — pinned against pi-ai's `open
 expectations; every gate prints PASS/FAIL plus the assertion payload):
 
 - **G-catalog**: `moa` visible in `listProviders()`/`listModels('moa')` on web
-  and TUI boots; absent when the ladder is degenerate.
+  and TUI boots; degenerate-mode assertions SPLIT (codex-r39): the
+  provider entry REMAINS in `listProviders()` (it stays registered)
+  while `listModels('moa')` is EMPTY — the absence check applies
+  only to the model list, never the provider entry.
 - **G-route**: web boot, `{moa, moa}` selected, one genuine message ⇒ exactly
   one `route` row (`via:'provider'`, pinned tier, canned served pair), canned
   server saw exactly one physical request, response in transcript.
@@ -1163,7 +1181,12 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   stop signal — a harness-owned artifact, never the S4-scheduled
   routing.jsonl writer, codex-r36 slice dependency; "durable" means
   a persisted JSONL read — never the in-memory event API whose
-  appends ride a write-behind window, 代席-r36), then
+  appends ride a write-behind window, 代席-r36; and the probe
+  asserts the ID REMAINS QUEUED at the kill checkpoint — an
+  acknowledged hold confirms the claim never happened before the
+  kill, so the fixture proves the PRE-CLAIM boundary itself, not
+  merely that a claimed message could be restored, codex-r39),
+  then
   terminate via a DISPOSAL-BYPASSING path (SIGKILL-class — SIGTERM
   runs graceful disposal and would clear the inbox, codex-r37;
   wherever this barrier's reconciled-chain leg drives a second
@@ -1223,7 +1246,7 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   out-of-protocol, never probed) — and the crash-window family is
   three separate fixtures (codex-r34/r35 final shape):
   (a) the LIVE probe asserts ONLY the barrier facts, with the second
-  dispatch driven BEFORE the SIGTERM (codex-r35 ordering; termination per the disposal-bypassing path below): boot,
+  dispatch driven BEFORE the hard kill (codex-r35 ordering): boot,
   force the first reject (first dispatch, marked retry turn), let
   the marked retry forward and climb, then drive the SECOND
   ESCALATION DISPATCH from that still-eligible MARKED turn (probe
@@ -1238,7 +1261,11 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   the `user/message` the restore reads is appended only AFTER
   claim, which the hold deliberately delays — a pre-claim hold can
   witness neither; the probe polls the persisted JSONL for the
-  spliced record, then hard-kills), TERMINATION BYPASSING DISPOSAL
+  spliced record and asserts the ID REMAINS QUEUED at the kill
+  checkpoint (an acknowledged hold — the claim never happened, so
+  the fixture proves the PRE-CLAIM boundary itself, not merely that
+  a claimed message could be restored, codex-r39), then hard-kills),
+  TERMINATION BYPASSING DISPOSAL
   (codex-r37: the
   pinned CLI's SIGTERM runs graceful disposal, which CLEARS the
   inbox and drains storage — a held followup would be durably
@@ -1872,7 +1899,31 @@ switch.
   FIRST-dispatch crash leg (its stop signal is the first followup's
   persisted splice — never the post-claim user/message); the stale
   SIGTERM wording fixed.
-- **R39** (this revision): all three seats verify the r38 folds +
+- **R39** (`06fe7619`): critic **GO** (all three folds RESOLVED
+  with source verification; zero new findings — the seat's second
+  consecutive clean round). substitute **GO** (one nit: the stale
+  "BEFORE the SIGTERM" phrase itself). codex NO-GO (1 new P1 in a
+  FRESH domain — TOOL PROJECTION: the outer moa dispatch strips
+  developer messages and clears `deferLoading` before the inner
+  adapter runs, so an `addition-only` tier's deferred tools reach
+  the wire differently; 2 P2s: the crash probes can pass without
+  proving the pre-claim boundary (a claimed message can be restored
+  if the crash precedes step/start); G-catalog's degenerate absence
+  check is ambiguous (the provider stays registered — only the
+  model list is empty); nit: the stale SIGTERM phrase). v4.38 folds
+  all: the TOOL PROJECTION CONTRACT (the spread carries toolHistory
+  and tools through unchanged — projection runs ONCE at the inner
+  tier's dispatch; the outer dispatch's projection against the moa
+  catalog entry is a no-op pass-through; addition-only tiers keep
+  their deferred declarations) plus a DEFERRED-TOOL wire fixture in
+  G-route (the wire shows defer_loading intact and later
+  activations in the tier's own update shape — routing through moa
+  changes nothing that reaches the wire); the queued-at-kill
+  checkpoint assertion (an acknowledged hold proves the claim never
+  happened — the PRE-CLAIM boundary itself) at all three hold legs;
+  G-catalog's degenerate assertions split (provider entry visible,
+  model list empty); the stale phrase fixed.
+- **R40** (this revision): all three seats verify the r39 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
