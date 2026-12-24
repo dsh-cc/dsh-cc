@@ -12,7 +12,9 @@
         "MaxChildren": "2",
         "SecondSpawnAllowed": "FALSE",
         "TimeoutFreesNoExit": "FALSE",
-        "StaleAllowed": "FALSE"
+        "StaleAllowed": "FALSE",
+        "AcquireDuringClosedAllowed": "FALSE",
+        "NoProcLaysTomb": "FALSE"
       },
       "invariants": [
         "TypeOK",
@@ -22,7 +24,8 @@
         "QuarNeedsTomb",
         "TombImpliesQuar",
         "NoStaleEntries",
-        "BuildSingleFlight"
+        "BuildSingleFlight",
+        "ClosedMapEmpty"
       ],
       "properties": [],
       "limits": {
@@ -39,15 +42,18 @@
         "MaxChildren": "2",
         "SecondSpawnAllowed": "TRUE",
         "TimeoutFreesNoExit": "FALSE",
-        "StaleAllowed": "FALSE"
+        "StaleAllowed": "FALSE",
+        "AcquireDuringClosedAllowed": "FALSE",
+        "NoProcLaysTomb": "FALSE"
       },
       "invariants": [
         "TypeOK",
         "CapacityBound",
-        "TombImpliesQuar",
         "LiveNeedsEntry",
+        "TombImpliesQuar",
         "NoStaleEntries",
-        "BuildSingleFlight"
+        "BuildSingleFlight",
+        "ClosedMapEmpty"
       ],
       "properties": [],
       "limits": {
@@ -64,7 +70,9 @@
         "MaxChildren": "2",
         "SecondSpawnAllowed": "FALSE",
         "TimeoutFreesNoExit": "TRUE",
-        "StaleAllowed": "FALSE"
+        "StaleAllowed": "FALSE",
+        "AcquireDuringClosedAllowed": "FALSE",
+        "NoProcLaysTomb": "FALSE"
       },
       "invariants": [
         "TypeOK",
@@ -72,7 +80,8 @@
         "LiveNeedsEntry",
         "TombImpliesQuar",
         "NoStaleEntries",
-        "BuildSingleFlight"
+        "BuildSingleFlight",
+        "ClosedMapEmpty"
       ],
       "properties": [],
       "limits": {
@@ -89,7 +98,62 @@
         "MaxChildren": "2",
         "SecondSpawnAllowed": "FALSE",
         "TimeoutFreesNoExit": "FALSE",
-        "StaleAllowed": "TRUE"
+        "StaleAllowed": "TRUE",
+        "AcquireDuringClosedAllowed": "FALSE",
+        "NoProcLaysTomb": "FALSE"
+      },
+      "invariants": [
+        "TypeOK",
+        "CapacityBound",
+        "QuarNeedsTomb",
+        "TombImpliesQuar",
+        "BuildSingleFlight"
+      ],
+      "properties": [],
+      "limits": {
+        "timeoutMs": 300000,
+        "heapMiB": 1024
+      }
+    },
+    {
+      "id": "strict-acquire-during-closed",
+      "coverage": "expansion",
+      "specification": "Spec",
+      "constants": {
+        "Keys": "{k1, k2}",
+        "MaxChildren": "2",
+        "SecondSpawnAllowed": "FALSE",
+        "TimeoutFreesNoExit": "FALSE",
+        "StaleAllowed": "FALSE",
+        "AcquireDuringClosedAllowed": "TRUE",
+        "NoProcLaysTomb": "FALSE"
+      },
+      "invariants": [
+        "TypeOK",
+        "CapacityBound",
+        "QuarNeedsTomb",
+        "TombImpliesQuar",
+        "NoStaleEntries",
+        "BuildSingleFlight"
+      ],
+      "properties": [],
+      "limits": {
+        "timeoutMs": 300000,
+        "heapMiB": 1024
+      }
+    },
+    {
+      "id": "strict-no-proc-tomb",
+      "coverage": "expansion",
+      "specification": "Spec",
+      "constants": {
+        "Keys": "{k1, k2}",
+        "MaxChildren": "2",
+        "SecondSpawnAllowed": "FALSE",
+        "TimeoutFreesNoExit": "FALSE",
+        "StaleAllowed": "FALSE",
+        "AcquireDuringClosedAllowed": "FALSE",
+        "NoProcLaysTomb": "TRUE"
       },
       "invariants": [
         "TypeOK",
@@ -97,8 +161,9 @@
         "NoDualProc",
         "LiveNeedsEntry",
         "QuarNeedsTomb",
-        "TombImpliesQuar",
-        "BuildSingleFlight"
+        "NoStaleEntries",
+        "BuildSingleFlight",
+        "ClosedMapEmpty"
       ],
       "properties": [],
       "limits": {
