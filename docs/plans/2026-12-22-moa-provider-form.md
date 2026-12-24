@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 28** — three seats in flight (critic native
+Status: **Draft for review, round 29** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -518,18 +518,30 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        when the walk runs, codex-r26 single-resolution; across MULTIPLE
        post-raise forwards of the same turn, tierFor follows the LATEST
        forwarded rung — each forward re-settles it, never pinning to
-       the first, critic-r27 re-settlement) — and the
-       served rung is RECONCILED into escalation bookkeeping: after the
-       forward settles on a rung ABOVE the bound floor (climb-above-max),
-       the adapter records that rung via `recordFloor(originSeq,
-       servedRung)` (monotonic, never lowers; the same keyed
-       `(sessionId, originSeq)` entry `recordRetryUsed` validates
-       against), so the judge's next `recordRetryUsed(fromTier =
-       servedRung, …)` passes the live-floor invariant instead of being
-       rejected against the stale bound floor (codex-r27
-       bookkeeping reconciliation); the durable restore path is
-       unchanged — `restoreFromEscalations` already rebuilds the floor
-       from the escalation rows' `toTier` values —
+       the first, critic-r27 re-settlement) — and the FORWARD-FLOOR
+       INVARIANT (codex-r28 mechanism change, replacing the r27
+       late-binding-scoped reconciliation): EVERY DECISION forward —
+       fresh floor record and late-binding raise alike — ends by
+       recording the rung it actually served into escalation
+       bookkeeping: `recordFloor(sessionId+originSeq, servedRung)`
+       (monotonic, never lowers, preserves retriesUsed). Consequently:
+       (i) the judge's next `recordRetryUsed(fromTier = servedRung)`
+       always matches the live floor (dispatch-time fromTier IS
+       tierFor, which IS the last served rung — no desync possible on
+       ANY path); (ii) the DURABLE ESCALATION CHAIN is read MONOTONIC,
+       not strictly chained: each row's `fromTier` may equal OR EXCEED
+       the previous row's `toTier` (a climb-above-max serve makes the
+       next escalation's fromTier strictly greater), so
+       `restoreFromEscalations` relaxes its strict-chain check to
+       non-decreasing and still rebuilds the floor as
+       max over `toTier` — a reconciled chain remains restorable
+       (codex-r28 durable-chain monotonicity; restart-after-second-
+       dispatch fixture added to G-retry); (iii) every subsequent walk
+       of the raised turn starts from the LIVE FLOOR
+       max(frozen route, bound floor, bookkeeping floor) — the live
+       floor constrains the walk, so a later forward can never select
+       a rung below the recorded floor and `recordFloor` can never hit
+       its decrease guard (codex-r28 walk-start constraint) —
        the binding write's sole companion update, both being the
        §6-named exception pair (IN-MEMORY ONLY — the durable route row
        of an
@@ -990,7 +1002,10 @@ tierFor-vs-forwarded pairing is asserted in ONE fixture (the resolved
 rung the walk actually forwarded and the tierFor the companion write
 recorded are the SAME value — including the lower-floor case, where
 fromTier stays at the frozen serve, and the climb-above-max case,
-where fromTier follows the walked rung); the
+where fromTier follows the walked rung); the fixture drives a SECOND
+forward of the same raised turn (possibly after a mid-turn ladder
+change) and asserts the pairing AGAIN on the latest rung — never
+pinned to the first, critic-r27/代席-r28 re-settlement); the
 binding write is asserted at record level (`{originSeq, floorTier}` in
 the decision; kind AND origin preserved verbatim, whatever the
 existing kind — asserted for both a `classify` and a `passthrough`
@@ -1071,12 +1086,21 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   no-diff gate; reader enumeration pin; the canned System One + OpenAI-SSE
   fixtures build HERE (one commit earlier than their consumers); G-retry
   barrier probe (rescheduled from S4, codex-r21 ordering; full
-  publication-authority rerun stays in S4 — codex-r27 split).
+  publication-authority rerun stays in S4 — codex-r27 split; the
+  barrier ALSO drives a restart AFTER A SECOND DISPATCH on a reconciled
+  chain (climb-above-max serve between the two escalations) and asserts
+  the retry count is preserved and the chain restores under the
+  monotonic read — codex-r28).
 - **S4**: purpose augmentation + consumer skips + pins; ledger
   writer/readers; G-route/G-parity/G-fallback/G-account/**G-aux** probes
   (G-aux owned here: the caller enumeration gate from §4.3-4);
   **G-retry-full** (the G-retry crash sequence re-driven against the
-  strict publication-authority readers, codex-r27).
+  strict publication-authority readers, codex-r27) — pinned on a
+  POSITIVE evidence case: the restart happens AFTER the retry turn's
+  route row and status row have both been written, so the recovered
+  claim hits non-empty authorities and must serve SILENTLY with ZERO
+  new route/status rows (an empty-authority pass proves nothing,
+  codex-r28).
 - **S5**: G-stamp/G-dual-mount; manifest + parity; package README sections.
 
 ## 10. Risks
@@ -1477,7 +1501,26 @@ switch.
   G-retry split into the S3 crash barrier and S4's G-retry-full
   publication-authority rerun; tierFor re-settles on the LATEST
   forward of the raised turn (critic P2).
-- **R28** (this revision): all three seats verify the r27 folds +
+- **R28** (`225a6d1c`): critic **GO** (fifth consecutive; P2s:
+  descending-forward tierFor/floor divergence, climb-above crash-resume
+  unproven). substitute **GO** (P2: no dedicated multi-forward
+  assertion; the carried count nit). codex NO-GO (3 new P1 on the r27
+  reconciliation mechanism — the durable chain unrestorable after a
+  reconciled retry; the ordinary retry bypasses the reconciliation;
+  a later walk can attempt to lower the reconciled floor — the
+  mechanism-recurrence trigger of the convergence ladder). v4.27
+  REPLACES the mechanism (no more local patches): the FORWARD-FLOOR
+  INVARIANT — every DECISION forward records its served rung via
+  recordFloor (fresh floor and late-binding alike); the durable
+  escalation chain is read MONOTONIC (fromTier ≥ previous toTier;
+  restore still max over toTier — reconciled chains restorable); every
+  subsequent walk starts from the LIVE FLOOR max(frozen, bound,
+  bookkeeping) so a descending forward is unreachable by
+  construction; G-retry gains the restart-after-second-dispatch
+  fixture; G-retry-full pinned on a positive evidence case (non-empty
+  authorities ⇒ silent serve, zero new rows); the single-resolution
+  fixture drives a second forward and re-asserts.
+- **R29** (this revision): all three seats verify the r28 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
