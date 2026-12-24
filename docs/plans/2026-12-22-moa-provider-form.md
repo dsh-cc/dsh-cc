@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 42** — three seats in flight (critic native
+Status: **Draft for review, round 43** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -314,21 +314,25 @@ Claim handling:
    image blocks with the harness's stable placeholders
    (`projectImagesForTextModel` at the inner route — never at the
    moa entry). §4.10's intersection line is correspondingly UNION for
-   this dimension. OWNED RESIDUAL, wire-shape (codex-r41
-   descope-final): the outer `addition-only` projection REBASES tool
-   history on removals and on first additions to an empty set — a
-   tool-update sequence crossing a tool REPLACEMENT can lose update
-   messages before the moa adapter runs, and NO `toolUpdate` value
-   preserves them (verified against the harness's own
-   deferred-tools sequence). Deferred-tool transparency is
-   therefore FUNCTIONAL, never wire-identical: initially-deferred
-   declarations (the all-deferred-tools shape) stay deferred through
-   moa (`defer_loading` intact, `tool_addition` carrying the
-   activation), while a replacement-crossing sequence degrades to
-   IMMEDIATE declarations — every tool remains available on the
-   wire, only the declaration shape differs. §8's G-route carries
-   the two named wire cases asserting exactly this functional
-   equivalence (below).
+   this dimension. TOOL-HISTORY MODE (codex-r42, run-verified): the
+   moa entry declares `toolUpdate: 'in-history'` — the
+   maximally-preserving mode. The outer `addition-only` projection
+   REBASES tool history on removals and first additions to an empty
+   set, dropping update messages an `addition-only` inner tier then
+   strands (a tool can go missing entirely — codex-r42 ran both
+   passes on the harness's own deferred-tools request-3 sequence);
+   the outer `in-history` pass PRESERVES the update messages and
+   message IDs, so the inner tier's own projection reproduces the
+   DIRECT-tier wire exactly (same request, same sequence, no moa in
+   between — the preservation standard, replacing r41's
+   functional-equivalence descope). §8's DEFERRED-TOOL named case
+   pins the harness's own request-3 sequence and asserts the
+   activation reaches the wire (tool_addition or an immediate
+   declaration, whichever the DIRECT tier itself would send); the
+   MIXED-MODALITY case is unchanged. Residual, owned: a tier whose
+   own `toolUpdate` is undefined still strips its developer
+   messages — identical to that tier's direct behavior (never a
+   moa-caused difference).
 6. **Outer retry policy**: `providerRetryPolicy('moa')` returns a fully
    resolved zero-retry policy whose exact `ResolvedRetryPolicy` shape is
    pinned against `dsh-llm/src/retry-policy.ts:63-81` at implementation
@@ -925,10 +929,12 @@ Additive fields on `routing.jsonl`:
     images before the walk selects an image-capable tier — the INNER
     tier's own projection handles text-only selection); uncomputable
     dimensions omitted.
-  - `toolUpdate` = `'addition-only'` (codex-r40: the preservation
-    declaration that keeps developer messages and `deferLoading`
-    flags through the outer projection — see the TOOL PROJECTION
-    CONTRACT in §4.3's forward step). The frozen carried effort is validated against exactly this union
+  - `toolUpdate` = `'in-history'` (codex-r42, run-verified: the
+    maximally-preserving mode — the outer pass keeps developer
+    messages and update message IDs so the inner tier's projection
+    reproduces the direct wire; `'addition-only'` strands tools on
+    replacement sequences — see the TOOL PROJECTION CONTRACT in
+    §4.3's forward step). The frozen carried effort is validated against exactly this union
     at call preparation (`dsh-llm/src/index.ts:905-937` rejects before the
     adapter sees the call), so union-wide-but-not-intersection effort always
     passes preparation and is then clamped per tier at the FORWARD boundary
@@ -940,15 +946,27 @@ Additive fields on `routing.jsonl`:
 - Forward boundary: a carried effort absent from the tier's OWN advertised
   efforts is REMOVED from the inner options (per-tier re-clamp against that
   tier's `resolveModelInfo`).
-- Invalidation (codex-r41 widened): catalog answers recompute on
-  `settings/updated` for the `moa` namespaces AND on
-  `llm/models-updated` from any tier's provider (a tier catalog
-  refresh can change ITS modality — the union must follow); OWNED
-  RESIDUAL, generation drift: the outer preparation freezes the moa
+- Invalidation (codex-r41/r42 widened): catalog answers recompute on
+  `settings/updated` for the `moa` namespaces AND for every TIER
+  provider's own settings namespaces (a capability-only edit — e.g.
+  a pi-ai `modelOverrides` input change — does NOT re-register or
+  emit anything, so the tier namespaces are the only signal the
+  union gets, codex-r42; a fixture asserts a newly prepared request
+  carries the image after the edit) AND on `llm/models-updated` from
+  any tier's provider EXCLUDING `provider === 'moa'` itself
+  (critic-r42: the listener must never hear moa's own recompute
+  emit — a self-referential ladder would livelock recompute/emit
+  before the forward-time `MOA_SELF_ROUTE` guard is ever reached;
+  the same exclusion applies at LADDER ARMING — a rung resolving to
+  `moa/<any>` is rejected LOUD at arming time, and the SELF-ROUTE
+  CHECK runs BEFORE any catalog metadata lookup so `resolveModel`
+  never recurses through `moa/moa`, codex-r42).
+- OWNED RESIDUAL, generation drift (moved to its own bullet,
+  代席-r42 editorial): the outer preparation freezes the moa
   entry's model metadata, so a ladder update landing in the
-  preparation-to-dispatch window can serve an image-capable tier the
-  PLACEHOLDER from a then-text-only union (bounded, self-heals on
-  the next request; never asserted impossible)
+  preparation-to-dispatch window can serve an image-capable tier
+  the PLACEHOLDER from a then-text-only union (bounded, self-heals
+  on the next request; never asserted impossible)
   and `model-aliases` namespaces (generation counter), AND each recompute
   emits `llm/models-updated` (the harness's own event for this,
   `dsh-llm/src/types.ts:26-31`) so pickers re-render.
@@ -1130,6 +1148,10 @@ plus MARKER fixtures for the status authority — the marked well-formed
 row gets its own POSITIVE status-authority assertion, while {marked
 missing-ID, marked malformed-ID, unmarked} each yield NO status authority
 (ledger-route authority alone);
+SELF-ROUTE ladder fixture (codex-r42): a ladder with one rung
+resolving to `moa/<any>` and otherwise valid routes FAILS LOUD at
+ladder arming (never at catalog build, never at forward); the
+listener's moa-exclusion keeps recompute/emit from livelocking;
 TWO-ORIGINS fixture: two escalation origins in ONE session, BIDIRECTIONAL
 (codex-r33/r34) — origin B's ONLY higher evidence is a
 FALLBACK-REASONED, NO-CACHE, status-only resume serve (the strictest
@@ -1205,13 +1227,17 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
 - **G-route**: web boot, `{moa, moa}` selected, one genuine message ⇒ exactly
   one `route` row (`via:'provider'`, pinned tier, canned served pair), canned
   server saw exactly one physical request, response in transcript.
-  DEFERRED-TOOL named case (codex-r40/r41, functional equivalence —
-  never wire identity): the DeepSeek Messages adapter against the
-  all-deferred-tools shape — initially-deferred declarations stay
-  deferred through moa (`defer_loading` intact on the first wire
-  request, `tool_addition` carrying the later activation); a
-  replacement-crossing sequence's tools remain AVAILABLE as
-  immediate declarations (shape differs, availability asserted).
+  DEFERRED-TOOL named case (codex-r40/r41/r42, DIRECT-PARITY
+  standard): the DeepSeek Messages adapter against a
+  Messages-protocol fixture server (NOT the chat/completions SSE
+  server — the DeepSeek adapter posts to `/messages`,
+  codex-r42): the harness's own deferred-tools request-3 sequence —
+  the wire shows whatever the DIRECT tier itself would send for the
+  same sequence (the outer `in-history` pass preserves the update
+  IDs; the activation reaches the wire as `tool_addition` or an
+  immediate declaration per the tier's own projection), and the
+  all-deferred-tools shape stays deferred (`defer_loading` intact,
+  `tool_addition` carrying the activation).
   MIXED-MODALITY named case: an image-capable canned tier receives
   the image block intact; a text-only canned tier receives the
   harness placeholder (inner-route projection).
@@ -2031,7 +2057,30 @@ switch.
   the purpose augmentation moved into S1's slice (struck from S4);
   the DEFERRED-TOOL and MIXED-MODALITY named cases seated in §8's
   G-route bullet and scheduled in S4; the version label corrected.
-- **R42** (this revision): all three seats verify the r41 folds +
+- **R42** (`5fcf1bfd`): critic GO-WITH-CHANGES (P1: the widened
+  listener can hear `moa` itself — a self-referential ladder
+  livelocks recompute/emit before `MOA_SELF_ROUTE`). substitute
+  GO-WITH-CHANGES (no new P0/P1 — the line's first clean round on
+  the axis; a P2 editorial splice + a nit). codex NO-GO (3 P1,
+  run-verified: the outer `addition-only` pass STRANDS an active
+  tool on the replacement sequence — while an outer `in-history`
+  pass preserves the update IDs and reproduces the direct-tier
+  projection, disproving the no-mode-preserves descope claim; a
+  pi-ai capability-only edit changes `input` without re-registering
+  or emitting, leaving the union stale; a self-routed tier recurses
+  in catalog preparation before the forward-time guard; P2: the
+  DEFERRED-TOOL fixture needs a Messages-protocol server). v4.41
+  folds all: the moa entry declares `toolUpdate: 'in-history'` (the
+  maximally-preserving mode) and the preservation standard is
+  DIRECT-PARITY (the wire equals what the direct tier would send);
+  the invalidation widened to the tier providers' own settings
+  namespaces with a post-edit image fixture; the listener excludes
+  `provider === 'moa'` and ladder arming rejects self-referential
+  rungs LOUD (the self-route check before any metadata lookup, with
+  a SELF-ROUTE ladder fixture); the DEFERRED-TOOL case pinned to a
+  Messages-protocol fixture server; the generation-drift residual
+  moved to its own bullet.
+- **R43** (this revision): all three seats verify the r42 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
