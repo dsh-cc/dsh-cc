@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 29** — three seats in flight (critic native
+Status: **Draft for review, round 30** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -387,10 +387,16 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    the SLIDING WINDOW relevant to the live turn window per §4.3's
    retirement rule (recent turns of THIS session, same window that
    retirement evicts beyond); older entries outside the window are simply
-   SKIPPED from the match though still READ (the sidecar ledger is a flat
-   per-session JSONL: the runtime must scan it once; the window bounds the
-   EVIDENCE/RETENTION, not the read io — one full scan per state creation
-   is the documented per-lifetime bound, codex-r18 io honesty). The two authorities are EACH filtered to this session's provider-form
+   SKIPPED from the match though still READ (the sidecar ledger is a
+   flat PROFILE-LEVEL JSONL shared across a profile's sessions — the
+   baseline path is preserved, so every state rebuild scans the
+   profile's full routing history once, retaining evidence for ITS
+   session only via `sessionId` strict-equality; a malformed row
+   belonging to ANOTHER session is skipped per-row, never aborting the
+   scan); the window bounds the
+   EVIDENCE/RETENTION, not the read io — one full profile scan per
+   state creation
+   is the documented per-lifetime bound, codex-r18/r29 io honesty). The two authorities are EACH filtered to this session's provider-form
    evidence: the session's ledger `route` rows restricted to
    `via: 'provider'` (admission/legacy rows never count, r12 normative
    filter), AND the session's durable `kind:'moa'` status rows restricted
@@ -507,7 +513,9 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        turn to the RESOLVED RUNG ACTUALLY FORWARDED — ONE RESOLUTION
        shared with the forward (codex-r24/r25/r26 alignment): the
        tierFor companion and the forward BOTH derive from §4.5's walk
-       AT FORWARD TIME, from `max(frozen, floor)` as its starting tier
+       AT FORWARD TIME, from the LIVE FLOOR
+       `max(frozen route, bound floor, bookkeeping floor)` as its starting
+       tier
        (never the raw floor, never the pre-walk max; when the walk must
        climb above the max because lower rungs are unresolvable, the
        SERVED tier is what the walk forwarded and the judge's fromTier
@@ -523,8 +531,12 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        late-binding-scoped reconciliation): EVERY DECISION forward —
        fresh floor record and late-binding raise alike — ends by
        recording the rung it actually served into escalation
-       bookkeeping: `recordFloor(sessionId+originSeq, servedRung)`
-       (monotonic, never lowers, preserves retriesUsed). Consequently:
+       bookkeeping AND re-settling tierFor to that same rung (a single
+       per-forward update for BOTH values on every marked retry,
+       ordinary and late alike — codex-r29 unification):
+       `recordFloor(sessionId+originSeq, servedRung)` +
+       `tierFor := servedRung` (monotonic, never lowers, preserves
+       retriesUsed). Consequently:
        (i) the judge's next `recordRetryUsed(fromTier = servedRung)`
        always matches the live floor (dispatch-time fromTier IS
        tierFor, which IS the last served rung — no desync possible on
@@ -536,12 +548,23 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        non-decreasing and still rebuilds the floor as
        max over `toTier` — a reconciled chain remains restorable
        (codex-r28 durable-chain monotonicity; restart-after-second-
-       dispatch fixture added to G-retry); (iii) every subsequent walk
+       dispatch fixture added to G-retry); the relaxation is SCOPED TO
+       PROVIDER MODE ONLY — the admission-mode caller keeps the strict
+       adjacency check verbatim (§7 single-session parity; the helper
+       takes a mode flag or a provider-scoped wrapper, codex-r29); (iii) every subsequent walk
        of the raised turn starts from the LIVE FLOOR
        max(frozen route, bound floor, bookkeeping floor) — the live
        floor constrains the walk, so a later forward can never select
        a rung below the recorded floor and `recordFloor` can never hit
-       its decrease guard (codex-r28 walk-start constraint) —
+       its decrease guard (codex-r28 walk-start constraint); (iv)
+       RESTART FLOOR PRESERVATION (codex-r29): the in-memory
+       recordFloor rung of a climb-above-max serve writes no durable
+       escalation row, so the claim-time restore ALSO folds in this
+       session's ledger `serve` rows — the recovered floor is
+       max(escalation-chain toTier, the session's max serve-row tier)
+       for the origin — a crash between the higher forward and the next
+       dispatch cannot serve below the last recorded live floor (G-retry
+       adds a crash fixture in exactly that window) —
        the binding write's sole companion update, both being the
        §6-named exception pair (IN-MEMORY ONLY — the durable route row
        of an
@@ -616,8 +639,13 @@ Terminal failures (each a named finish-chunk failure, never a silent serve):
   loud once per process).
 - `MOA_NO_SERVABLE_RUNG` — the decision tier and every lower eligible rung
   failed to resolve, WHERE "eligible" means floor-permitting at every step
-  (the floor rule binds the walk itself); WALK ORDER (codex-r24): the
-  search descends from the decision tier to the floor inclusive; if NO
+  (the floor rule binds the walk itself); WALK ORDER (codex-r24/r29):
+  "the floor" in this walk is ALWAYS the LIVE FLOOR
+  `max(frozen route, bound floor, bookkeeping floor)` — the bookkeeping
+  floor is a hard lower bound on every path, ordinary floor records
+  and late raises alike (a descending forward is unreachable by
+  construction); the search descends from the decision tier to that
+  floor inclusive; if NO
   resolvable rung exists in that descending span, it then checks the
   floor itself and ABOVE the floor upward (to the masterplan ceiling)
   for the lowest resolvable floor-permitting rung — a usable rung ABOVE
@@ -885,7 +913,7 @@ absent-preserving readers yield defaults.
 | recovery: `T` already published (dual-authority match) | serve `max(ledger-recorded tier, floor)` silently (zero re-classification, floor-rule consistent); status-row-only authority ⇒ serve `max(fallback, floor)` silently, warn-once |
 | recovery: `T` matched by a REFUSAL-shaped ledger row | nothing frozen: replay `MOA_FLOOR_UNRESTORABLE` (zero forwards, zero new rows); frozen: frozen-continue (§4.4-2(c)) |
 | recovery: a turn serving after silent resume can never be judge-marked | `tierFor` stays unbound for it (fail-safe; the escalation floor itself stays restored) |
-| escalation claim on a turn already frozen + restorable floor | bind `{originSeq, floorTier}` into the record's decision; raise to the walk-resolved rung from `max(frozen, floor)` (§4.5's walk may climb above it), zero new rows, serve telemetry continues (kind AND origin preserved verbatim, whatever the record's existing kind; winning claim preserved) |
+| escalation claim on a turn already frozen + restorable floor | bind `{originSeq, floorTier}` into the record's decision; raise to the walk-resolved rung from the LIVE FLOOR `max(frozen, bound, bookkeeping)` (§4.5's walk may climb above it), zero new rows, serve telemetry continues (kind AND origin preserved verbatim, whatever the record's existing kind; winning claim preserved) |
 | fresh state + out-of-protocol old-turn claim (bypassing the claim serializer) | the only reachable shape of the eviction sibling — the serialized model drops old-turn claims via the stale guard; if a protocol violation reaches it, an ordinary latch with a possible duplicate (bounded per state lifetime) |
 | recovery: both authorities readable but BOTH EMPTY for `T` | ordinary latch by the claim's provenance class (never-posted turn; a route row per §4.3-7 possible) |
 | accepted residual: ledger append lost + status row expired (both-lost) | the turn is freshly classified at its next claim and its publish can duplicate — capped at one duplicated row PER STATE LIFETIME; cross-lifetime repeats possible under identical evidence, each warned (§4.4-2(b) honesty note) |
@@ -965,7 +993,8 @@ route: restorable floor ⇒ raise-and-keep; unrestorable ⇒ continue)
 (the frozen turn's earlier own forwards/route/status entries stay
 intact verbatim; per-forward `serve` telemetry continues); the oracle
 ALSO asserts the NEXT forwarded request's tier and route after the
-raise (restorable ⇒ the walk-resolved rung from max(frozen, floor)
+raise (restorable ⇒ the walk-resolved rung from the LIVE FLOOR
+max(frozen, bound, bookkeeping)
 — which may climb above that max when lower rungs are unresolvable;
 unrestorable ⇒ the prior frozen route verbatim) — a no-op handler
 fails the cell;} 
@@ -1083,7 +1112,10 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   re-election / posture specs; G-catalog (+ G-acp) probe.
 - **S3**: judge/escalation integration + session-keyed migration (arming,
   bookkeeping, turnTier, lastClaimedTurn, capture, pending, rows) with the
-  no-diff gate; reader enumeration pin; the canned System One + OpenAI-SSE
+  no-diff gate (incl. the provider-scoped monotonic restore read +
+  the strict-adjacency preservation for admission, both as explicit
+  code changes against `state.ts`/`escalation-restore.ts`); reader
+  enumeration pin; the canned System One + OpenAI-SSE
   fixtures build HERE (one commit earlier than their consumers); G-retry
   barrier probe (rescheduled from S4, codex-r21 ordering; full
   publication-authority rerun stays in S4 — codex-r27 split; the
@@ -1097,10 +1129,14 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   **G-retry-full** (the G-retry crash sequence re-driven against the
   strict publication-authority readers, codex-r27) — pinned on a
   POSITIVE evidence case: the restart happens AFTER the retry turn's
-  route row and status row have both been written, so the recovered
-  claim hits non-empty authorities and must serve SILENTLY with ZERO
-  new route/status rows (an empty-authority pass proves nothing,
-  codex-r28).
+  route row and status row have both been written, and the re-claim is
+  driven as a SAME-TURN replay (the turn id is re-derived from the
+  recovered record's `originTurnId` match — the probe asserts the
+  recovered claim's turn ID equals the pre-restart turn, since driving
+  a NEW turn would never exercise the authority match), so the
+  recovered claim hits non-empty authorities and must serve SILENTLY
+  with ZERO new route/status rows (an empty-authority pass proves
+  nothing, codex-r28/r29).
 - **S5**: G-stamp/G-dual-mount; manifest + parity; package README sections.
 
 ## 10. Risks
@@ -1520,7 +1556,28 @@ switch.
   fixture; G-retry-full pinned on a positive evidence case (non-empty
   authorities ⇒ silent serve, zero new rows); the single-resolution
   fixture drives a second forward and re-asserts.
-- **R29** (this revision): all three seats verify the r28 folds +
+- **R29** (`623fbcfd`): critic GO-WITH-CHANGES (walk-start arity
+  contradiction — the (iii) 3-term live floor vs three 2-term echo
+  sites; §4.5 floor undefined; S3 change naming). substitute
+  GO-WITH-CHANGES (the same three echo sites at :510/:888/:968; nits;
+  mechanism judged SOUND incl. baseline spec compatibility of the
+  monotonic read). codex NO-GO (partials: per-forward tierFor not on
+  ordinary retries; the shared walk lacks the live-floor input; G-retry-
+  full needs a same-turn replay trigger; new P1: a restart between a
+  climb-above serve and the next dispatch loses the in-memory floor;
+  the unqualified monotonic relaxation leaks into admission mode; P2:
+  the ledger is profile-level, not per-session). v4.28 folds all: the
+  LIVE FLOOR 3-term start propagated to every echo and pinned as §4.5's
+  floor definition (bookkeeping is a hard lower bound on every path);
+  ONE per-forward update pair (recordFloor + tierFor) on every marked
+  retry; the claim-time restore folds in the session's serve rows
+  (recovered floor = max(chain toTier, max serve tier); G-retry crash
+  fixture in that window); the monotonic read SCOPED to provider mode
+  (admission keeps strict adjacency, named as an explicit S3 code
+  change); G-retry-full drives a SAME-TURN replay with turn-ID
+  assertion; the ledger scan restated profile-level with per-row
+  malformed handling.
+- **R30** (this revision): all three seats verify the r29 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
