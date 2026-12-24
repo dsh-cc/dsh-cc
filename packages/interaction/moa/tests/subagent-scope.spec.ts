@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { readJsonl } from '@dsh-cc/sidecar-io'
 import { isSubagentAgent } from '../src/agent-scope.ts'
 import { createAcceptanceJudge, type JudgeDeps } from '../src/judge.ts'
-import { ArmingMachine, DEFAULT_MOA_SETTINGS, EscalationBookkeeping, type MoaCore, type MoaSettings } from '../src/index.ts'
+import { ArmingMachine, DEFAULT_MOA_SETTINGS, SessionEscalationBookkeeping, type MoaCore, type MoaSettings } from '../src/index.ts'
 import { textOf } from '../src/router.ts'
 import { getCapturedOpening, resetRuntimeCore } from '../src/runtime-state.ts'
 import { BOOT_PAIR, makeRig, userOpening, routes as tierRoutes, GAUGE_ROUTE, type FakeAgent } from './rig.ts'
@@ -91,9 +91,9 @@ describe('moa subagent scope (admission)', () => {
     const rig = makeRig()
     const sub = subagentOf(rig)
     rig.router.noteClaimed(sub as never, userOpening('child prompt'), 1)
-    expect(getCapturedOpening(1)).toBeUndefined()
+    expect(getCapturedOpening('rig-agent', 1)).toBeUndefined()
     await rig.claim(1, [userOpening('root prompt')])
-    expect(textOf(getCapturedOpening(1) as never)).toBe('root prompt')
+    expect(textOf(getCapturedOpening('rig-agent', 1) as never)).toBe('root prompt')
   })
 
   it('root regression: an agent whose session header carries no origin still routes at admission', async () => {
@@ -151,13 +151,13 @@ describe('moa subagent scope (judge)', () => {
     }
     const arming = new ArmingMachine(() => settings.enabled)
     arming.arm()
-    const core: MoaCore = { arming, bookkeeping: new EscalationBookkeeping(), warnedReasons: new Set<string>() }
+    const core: MoaCore = { arming, bookkeeping: new SessionEscalationBookkeeping(), warnedReasons: new Set<string>() }
     resetRuntimeCore()
     const session: FakeSession = { events: [], id: 'session-1', seq: 0 }
     const acceptStates: string[] = []
     const deps: JudgeDeps = {
       readSettings: () => settings,
-      getCapturedOpening: (turnId) => getCapturedOpening(turnId),
+      getCapturedOpening: (sessionId, turnId) => getCapturedOpening(sessionId, turnId),
       tierFor: () => 1,
       routes: () => tierRoutes() as never,
       resolveBackend: () => ({ baseURL: 'http://127.0.0.1:9' }),
@@ -197,7 +197,7 @@ describe('moa subagent scope (judge)', () => {
     // Control: the identical turn under a root agent IS judged.
     const rootSession: FakeSession = { events: session.events.slice(), id: 'session-2', seq: session.seq }
     const root = judgeAgent(rootSession)
-    captureClaimed(undefined, userOpening('root prompt'), 2)
+    captureClaimed({ session: { id: 'session-2' } }, userOpening('root prompt'), 2)
     rootSession.events.push(
       { seq: 2, type: 'user/message', data: { content: [{ type: 'text', text: 'root prompt' }], source: { kind: 'user' } } },
       { seq: 3, type: 'assistant/message', data: { turn: 2, message: { content: [{ type: 'text', text: 'root answer' }] } } },

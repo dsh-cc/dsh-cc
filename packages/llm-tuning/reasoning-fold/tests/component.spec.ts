@@ -129,8 +129,20 @@ describe('@dsh-cc/reasoning-fold component', () => {
     expect(JSON.parse(rows[rows.length - 1]!)).toMatchObject({ purpose: 'session-title' })
   })
 
-  it('probe=false registers nothing: no ledger file, chunks still pass', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'fold-off-'))
+  it('skips the moa provider-form inner forward at the record site (purpose moa-forward, §4.8)', async () => {
+    const { home, run } = await boot()
+    const seen = await run({ purpose: 'moa-forward' as never })
+    expect(seen).toEqual(EXPECTED_CHUNKS)
+    const file = join(home, 'reasoning-fold', 'sess-42.jsonl')
+    await expect(readFile(file, 'utf8')).rejects.toThrow()
+    // The outer (purposeless) request still records its one row.
+    await run()
+    const rows = (await readFile(file, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ purpose: null })
+  })
+
+  it('probe=false registers nothing: no ledger file, chunks still pass', async () => {    const home = await mkdtemp(join(tmpdir(), 'fold-off-'))
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     ctx.llm.registerAdapter(['deepseek'], new ReplayAdapter(SCRIPT))

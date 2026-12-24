@@ -25,8 +25,18 @@
  * §6 precedence (high→low): explicit /model this session > moa routing >
  * boot default.
  *
- * Single-slot state (`lastSeenBootDefault` style), per review r5: one
- * boot-default pair, no sets.
+ * Session keying (§4.6 session-keying inventory, S3): the live fields
+ * (`armed`, `reason`, `lastMoa`, `userBase`, `deferredSwitchBack`) are keyed
+ * by sessionId. A session-scoped call reads its own bucket when one exists
+ * and falls back to the process-default bucket otherwise; the first
+ * session-scoped WRITE seeds the bucket from the resolved state, so the
+ * single-session admission truth table is byte-identical. The sessionless
+ * API stays the process-default bucket; a sessionless `noteUserSelection`
+ * (the external `/model` signal, which carries no session) applies to the
+ * default bucket AND broadcasts to every existing session bucket — exactly
+ * today's process-wide explicit-write semantics. The boot default remains
+ * the documented PROCESS-GLOBAL first-wins baseline (runtime-state.ts's
+ * deliberate asymmetry: the boot pair is one per process by design).
  *
  * @module
  */
@@ -49,6 +59,20 @@ export type DisarmReason = 'explicit-model-switch' | 'resume-unconfirmed'
 
 const same = (a: RequestPair, b: RequestPair): boolean => a.provider === b.provider && a.model === b.model
 
+/** One arming live-state bucket (process default or one session's). */
+interface ArmingLive {
+  armed: boolean
+  reason: DisarmReason | undefined
+  lastMoa: ProvenanceSelection | undefined
+  userBase: ProvenanceSelection | undefined
+  /** A rehydrated user-select awaiting the boot-pair capture for its re-arm check. */
+  deferredSwitchBack: boolean
+}
+
+function freshLive(): ArmingLive {
+  return { armed: false, reason: undefined, lastMoa: undefined, userBase: undefined, deferredSwitchBack: false }
+}
+
 /**
  * §3.1 truth table, implementable rows (r3-final: rows 3-5 are signal-driven):
  * - `moa.enabled` false → never armed; arming when disabled does nothing.
@@ -67,20 +91,61 @@ const same = (a: RequestPair, b: RequestPair): boolean => a.provider === b.provi
  */
 export class ArmingMachine {
   private bootDefault: RequestPair | undefined
-  private armed = false
-  private reason: DisarmReason | undefined
-  private lastMoa: ProvenanceSelection | undefined
-  private userBase: ProvenanceSelection | undefined
-  /** A rehydrated user-select awaiting the boot-pair capture for its re-arm check. */
-  private deferredSwitchBack = false
+  private readonly defaultLive: ArmingLive = freshLive()
+  private readonly sessions = new Map<string, ArmingLive>()
 
   constructor(private readonly isEnabled: () => boolean) {}
 
+  /** The bucket a read resolves to: the session's own when it exists, else the default. */
+  private readLive(sessionId: string | undefined): ArmingLive {
+    if (sessionId === undefined) return this.defaultLive
+    return this.sessions.get(sessionId) ?? this.defaultLive
+  }
+
+  /** The bucket a write targets: the session's own (seeded from the default), else the default. */
+  private writeLive(sessionId: string | undefined): ArmingLive {
+    if (sessionId === undefined) return this.defaultLive
+    let live = this.sessions.get(sessionId)
+    if (live === undefined) {
+      live = { ...this.defaultLive }
+      this.sessions.set(sessionId, live)
+    }
+    return live
+  }
+
   /** Called by the wiring slice at mount when `moa.enabled` reads true. */
-  arm(): void {
+  arm(sessionId?: string): void {
     if (!this.isEnabled()) return
     // Boot default is captured from the first observed genuine pair, not here.
-    if (this.reason === undefined) this.armed = true
+    if (sessionId === undefined) {
+      if (this.defaultLive.reason === undefined) this.defaultLive.armed = true
+      // A session bucket cloned while the feature was still unarmed follows
+      // the process-level arm (settings hot-reload re-arm).
+      for (const live of this.sessions.values()) {
+        if (live.reason === undefined) live.armed = true
+      }
+      return
+    }
+    const live = this.writeLive(sessionId)
+    if (live.reason === undefined) live.armed = true
+  }
+
+  /** Seed a bucket's userBase from the captured boot pair + resolve its deferred switch-back. */
+  private initializeBase(live: ArmingLive, pair: RequestPair & { reasoningEffort?: string | undefined }): void {
+    if (live.userBase === undefined) {
+      live.userBase = {
+        provider: pair.provider ?? '',
+        model: pair.model ?? '',
+        ...(pair.reasoningEffort === undefined ? {} : { reasoningEffort: pair.reasoningEffort }),
+      }
+    }
+    if (live.deferredSwitchBack) {
+      live.deferredSwitchBack = false
+      if (live.userBase !== undefined && this.bootDefault !== undefined && same(live.userBase, this.bootDefault)) {
+        live.reason = undefined
+        live.armed = true
+      }
+    }
   }
 
   /**
@@ -93,24 +158,27 @@ export class ArmingMachine {
    * Callers must never feed moa's own writes here (the tripwire helpers
    * filter them).
    */
-  noteBootPair(pair: (RequestPair & { reasoningEffort?: string | undefined }) | undefined): void {
+  noteBootPair(pair: (RequestPair & { reasoningEffort?: string | undefined }) | undefined, sessionId?: string): void {
     if (pair === undefined || pair.model === undefined) return
     if (this.bootDefault !== undefined) return
     this.bootDefault = { provider: pair.provider, model: pair.model }
-    if (this.userBase === undefined) {
-      this.userBase = {
-        provider: pair.provider ?? '',
-        model: pair.model,
-        ...(pair.reasoningEffort === undefined ? {} : { reasoningEffort: pair.reasoningEffort }),
-      }
+    this.initializeBase(this.defaultLive, pair)
+    for (const live of this.sessions.values()) this.initializeBase(live, pair)
+    // A bucket written before the boot capture (session-scoped signal first)
+    // is seeded too — the writeLive clone of a bare default carries no base.
+    if (sessionId !== undefined) this.initializeBase(this.writeLive(sessionId), pair)
+  }
+
+  /** One explicit user write applied to a bucket. */
+  private applyUserSelection(live: ArmingLive, selection: ProvenanceSelection): void {
+    live.userBase = { ...selection }
+    if (this.bootDefault !== undefined && same(selection, this.bootDefault)) {
+      live.reason = undefined
+      live.armed = true
+      return
     }
-    if (this.deferredSwitchBack) {
-      this.deferredSwitchBack = false
-      if (this.userBase !== undefined && same(this.userBase, this.bootDefault)) {
-        this.reason = undefined
-        this.armed = true
-      }
-    }
+    live.armed = false
+    live.reason = 'explicit-model-switch'
   }
 
   /**
@@ -121,16 +189,18 @@ export class ArmingMachine {
    * later FailOpenServe restore), disarms, and re-arms on the boot pair
    * (`ModelSwitchBack`). With the boot pair still unknown, the write itself
    * proves the user left whatever default they had: disarm.
+   *
+   * The external signal carries no session: a sessionless call is the
+   * process-wide explicit write (default bucket + every existing session
+   * bucket). A session-scoped call addresses its own bucket only.
    */
-  noteUserSelection(selection: ProvenanceSelection): void {
-    this.userBase = { ...selection }
-    if (this.bootDefault !== undefined && same(selection, this.bootDefault)) {
-      this.reason = undefined
-      this.armed = true
+  noteUserSelection(selection: ProvenanceSelection, sessionId?: string): void {
+    if (sessionId === undefined) {
+      this.applyUserSelection(this.defaultLive, selection)
+      for (const live of this.sessions.values()) this.applyUserSelection(live, selection)
       return
     }
-    this.armed = false
-    this.reason = 'explicit-model-switch'
+    this.applyUserSelection(this.writeLive(sessionId), selection)
   }
 
   /**
@@ -138,8 +208,8 @@ export class ArmingMachine {
    * escalation select record the pair here. NEVER disarms; the tripwire
    * treats this pair as moa-authored.
    */
-  noteMoaSelection(selection: ProvenanceSelection): void {
-    this.lastMoa = { ...selection }
+  noteMoaSelection(selection: ProvenanceSelection, sessionId?: string): void {
+    this.writeLive(sessionId).lastMoa = { ...selection }
   }
 
   /**
@@ -151,14 +221,15 @@ export class ArmingMachine {
    * the caller; undefined when the pair is accounted for (or the boot pair
    * is not yet known and the write could be moa's first).
    */
-  observeTripwire(pair: RequestPair): string | undefined {
+  observeTripwire(pair: RequestPair, sessionId?: string): string | undefined {
     if (pair.model === undefined) return undefined
-    const isMoa = this.lastMoa !== undefined && same(pair, this.lastMoa)
-    if (!isMoa) this.noteBootPair(pair)
+    const live = this.readLive(sessionId)
+    const isMoa = live.lastMoa !== undefined && same(pair, live.lastMoa)
+    if (!isMoa) this.noteBootPair(pair, sessionId)
     if (isMoa) return undefined
     if (this.bootDefault === undefined) return undefined
     if (same(pair, this.bootDefault)) return undefined
-    if (this.userBase !== undefined && same(pair, this.userBase)) return undefined
+    if (live.userBase !== undefined && same(pair, live.userBase)) return undefined
     return (
       `moa tripwire: selection ${pair.provider ?? '?'}/${pair.model} reached a request without a preceding `
       + 'noteUserSelection — an explicit user write bypassed the notification seam'
@@ -172,50 +243,51 @@ export class ArmingMachine {
    * (armed); `user-select` ⇒ `userBaseSelection` with armed = (pair equals
    * the boot pair — deferred via the next boot capture when the boot pair is
    * not yet known); missing-file/stale-check-failure ⇒ conservative
-   * unarmed-until-boot-pair. Run at most once per machine lifetime.
+   * unarmed-until-boot-pair. Run at most once per session.
    */
   rehydrateFromSidecar(row:
     | { kind: 'route' | 'escalate'; selection: ProvenanceSelection }
     | { kind: 'user-select'; selection: ProvenanceSelection }
-    | undefined): void {
+    | undefined, sessionId?: string): void {
+    const live = this.writeLive(sessionId)
     if (row === undefined) {
-      this.armed = false
-      this.reason = 'resume-unconfirmed'
+      live.armed = false
+      live.reason = 'resume-unconfirmed'
       return
     }
     if (row.kind === 'user-select') {
-      this.userBase = { ...row.selection }
+      live.userBase = { ...row.selection }
       if (this.bootDefault === undefined) {
         // The boot pair arrives with the first genuine observation; the
         // switch-back check defers to that capture (ModelSwitchBack
         // survives restart).
-        this.deferredSwitchBack = true
-        this.armed = false
-        this.reason = 'resume-unconfirmed'
+        live.deferredSwitchBack = true
+        live.armed = false
+        live.reason = 'resume-unconfirmed'
       } else if (same(row.selection, this.bootDefault)) {
-        this.reason = undefined
-        this.armed = true
-        this.deferredSwitchBack = false
+        live.reason = undefined
+        live.armed = true
+        live.deferredSwitchBack = false
       } else {
-        this.armed = false
-        this.reason = 'explicit-model-switch'
-        this.deferredSwitchBack = false
+        live.armed = false
+        live.reason = 'explicit-model-switch'
+        live.deferredSwitchBack = false
       }
       return
     }
     // route/escalate: the durable selection IS moa's last write.
-    this.lastMoa = { ...row.selection }
-    this.reason = undefined
-    this.armed = true
-    this.deferredSwitchBack = false
+    live.lastMoa = { ...row.selection }
+    live.reason = undefined
+    live.armed = true
+    live.deferredSwitchBack = false
   }
 
-  isArmed(): boolean {
-    return this.armed && this.isEnabled()
+  isArmed(sessionId?: string): boolean {
+    return this.readLive(sessionId).armed && this.isEnabled()
   }
 
-  disarmReason(): DisarmReason | undefined {
-    return this.reason
+  disarmReason(sessionId?: string): DisarmReason | undefined {
+    return this.readLive(sessionId).reason
   }
 
   /** The captured boot-default pair (test/wiring introspection). */
@@ -224,8 +296,9 @@ export class ArmingMachine {
   }
 
   /** moa's last recorded write, or undefined (tripwire filter input). */
-  lastMoaSelection(): ProvenanceSelection | undefined {
-    return this.lastMoa === undefined ? undefined : { ...this.lastMoa }
+  lastMoaSelection(sessionId?: string): ProvenanceSelection | undefined {
+    const lastMoa = this.readLive(sessionId).lastMoa
+    return lastMoa === undefined ? undefined : { ...lastMoa }
   }
 
   /**
@@ -233,7 +306,8 @@ export class ArmingMachine {
    * target): the latest explicit user write, the rehydrated user-select row,
    * or the boot-pair first-wins initialization.
    */
-  userBaseSelection(): ProvenanceSelection | undefined {
-    return this.userBase === undefined ? undefined : { ...this.userBase }
+  userBaseSelection(sessionId?: string): ProvenanceSelection | undefined {
+    const userBase = this.readLive(sessionId).userBase
+    return userBase === undefined ? undefined : { ...userBase }
   }
 }

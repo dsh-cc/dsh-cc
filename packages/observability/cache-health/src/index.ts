@@ -85,12 +85,15 @@ function projectKeyOfSession(session: ObservedSession): string {
 /**
  * Observe one model request. Read-only on `options`; all failures — including
  * throws from session lookup or hashing — are caught, warned, and swallowed.
- * Skips: auxiliary calls (`compaction`, `session-title`), requests without a
- * sessionId, and unknown sessions.
+ * Skips: auxiliary calls (`compaction`, `session-title`), the moa provider-form
+ * inner forward (`moa-forward` — the outer moa request is the one physical
+ * stream this consumer counts; §4.8), requests without a sessionId, and
+ * unknown sessions.
  */
 export function observeRequest(deps: CacheHealthDeps, options: GenerateOptions): void {
   try {
     if (options.purpose === 'compaction' || options.purpose === 'session-title') return
+    if ((options.purpose as string | undefined) === 'moa-forward') return
     if (options.sessionId === undefined) return
     const session = deps.sessions?.get(options.sessionId)
     if (session === undefined) return

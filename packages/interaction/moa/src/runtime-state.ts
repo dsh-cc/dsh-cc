@@ -42,10 +42,23 @@ export function sameFields(a: RequestPair, b: RequestPair): boolean {
 /** Maximum simultaneously-captured turns (effective-model-truth §5.3). */
 export const CAPTURE_CAPACITY = 8
 
+/**
+ * Session key of an agent-like face (`String(session.id)`), or undefined when
+ * the face carries no session identity (§4.6 session-keying inventory: every
+ * singleton store below is keyed `(sessionId, …)` because turn numbers
+ * restart per session). A sessionless face falls back to the shared '' key —
+ * the pre-migration single-slot behaviour for rigs without a session id.
+ */
+export function sessionKeyOf(agent: unknown): string | undefined {
+  const session = (agent as { session?: { id?: unknown } } | undefined)?.session
+  if (session === undefined || session === null || session.id === undefined || session.id === null) return undefined
+  return String(session.id)
+}
+
 /** Bounded FIFO per-turn capture (effective-model-truth §5.3): the LAST
  * claimed message of a turn wins (the claim batch claims pending next-step
- * items first, then the next-turn message). */
-const captured = new Map<number, UserMessage>()
+ * items first, then the next-turn message). Keyed `(sessionId, turn)`. */
+const captured = new Map<string, Map<number, UserMessage>>()
 
 /**
  * Record one claimed message (the `agent/inbox/claimed` listener, per-message
@@ -54,30 +67,36 @@ const captured = new Map<number, UserMessage>()
  */
 export function captureClaimed(agent: unknown, message: UserMessage, turn: number): void {
   if (isSubagentAgent(agent)) return
-  captured.set(turn, message)
-  while (captured.size > CAPTURE_CAPACITY) {
-    const oldest = captured.keys().next().value
+  const sessionId = sessionKeyOf(agent) ?? ''
+  let turns = captured.get(sessionId)
+  if (turns === undefined) {
+    turns = new Map<number, UserMessage>()
+    captured.set(sessionId, turns)
+  }
+  turns.set(turn, message)
+  while (turns.size > CAPTURE_CAPACITY) {
+    const oldest = turns.keys().next().value
     if (oldest === undefined) break
-    captured.delete(oldest)
+    turns.delete(oldest)
   }
 }
 
-/** The captured opening message for a turn, or undefined. */
-export function getCapturedOpening(turnId: number): UserMessage | undefined {
-  return captured.get(turnId)
+/** The captured opening message for a session's turn, or undefined. */
+export function getCapturedOpening(sessionId: string, turnId: number): UserMessage | undefined {
+  return captured.get(sessionId)?.get(turnId)
 }
 
-let lastClaimedTurn: number | undefined
+const lastClaimedTurn = new Map<string, number>()
 
-/** Track the last claimed turn (subagent-guarded on write; §5.3). */
+/** Track the last claimed turn (subagent-guarded on write; §5.3), keyed by session. */
 export function noteClaimedTurn(agent: unknown, turn: number): void {
   if (isSubagentAgent(agent)) return
-  lastClaimedTurn = turn
+  lastClaimedTurn.set(sessionKeyOf(agent) ?? '', turn)
 }
 
-/** The LAST turn seen by the `agent/inbox/claimed` listener. */
-export function currentClaimedTurn(): number | undefined {
-  return lastClaimedTurn
+/** The LAST turn seen by the `agent/inbox/claimed` listener for one session. */
+export function currentClaimedTurn(sessionId: string): number | undefined {
+  return lastClaimedTurn.get(sessionId)
 }
 
 /** The sticky per-turn tier decision (§5.3). */
@@ -88,41 +107,97 @@ export interface TurnTier {
   suppressRow?: boolean
 }
 
-let turnTier: TurnTier | undefined
+/** Keyed `(sessionId, …)`: turn numbers restart per session (§4.6). */
+const turnTier = new Map<string, TurnTier>()
 
 /** Store the whole-turn tier decision (classification seam, §5.3). */
-export function setTurnTier(entry: TurnTier): void {
-  turnTier = entry
+export function setTurnTier(sessionId: string, entry: TurnTier): void {
+  turnTier.set(sessionId, entry)
 }
 
-export function getTurnTier(): TurnTier | undefined {
-  return turnTier
+export function getTurnTier(sessionId: string): TurnTier | undefined {
+  return turnTier.get(sessionId)
 }
 
-/** The decided tier for a turn, or undefined (judge deps seam). */
-export function tierFor(turnId: number): number | undefined {
-  return turnTier !== undefined && turnTier.turn === turnId ? turnTier.tier : undefined
+/** The decided tier for a session's turn, or undefined (judge deps seam). */
+export function tierFor(sessionId: string, turnId: number): number | undefined {
+  const entry = turnTier.get(sessionId)
+  return entry !== undefined && entry.turn === turnId ? entry.tier : undefined
 }
 
 /** Queued status rows, delivered by the next main-agent pre-step (§3.1).
  * `model` (when present) is the effective model id the overlay resolves to
- * (effective-model-truth §5.4 — carried on the notice source). */
-const pendingRows: { text: string; tier?: number; model?: string }[] = []
-
-/** Queue one status row (called from the assemble waterfall). */
-export function queueMoaRow(text: string, tier?: number, model?: string): void {
-  pendingRows.push({ text, ...(tier === undefined ? {} : { tier }), ...(model === undefined ? {} : { model }) })
+ * (effective-model-truth §5.4 — carried on the notice source). Keyed by
+ * session: a row is only ever delivered by ITS session's pre-step.
+ * Provider-form rows add the §4.9 marker conjunct `{via:'provider',
+ * originTurnId}` — admission-mode rows never carry it. */
+export interface QueuedMoaRow {
+  text: string
+  tier?: number
+  model?: string
+  via?: 'provider'
+  originTurnId?: number
 }
 
-/** Drain the queued rows (the pre-step splice). */
-export function spliceMoaRows(): { text: string; tier?: number; model?: string }[] {
-  return pendingRows.splice(0)
+const pendingRows = new Map<string, QueuedMoaRow[]>()
+
+/**
+ * Provider-form markings by session (§4.11 statusline activation oracle,
+ * §4.9 marker site): a session for which a provider-form status row carrying
+ * the `{via:'provider', originTurnId}` conjunct was queued. Admission-mode
+ * rows (`queueMoaRow`) never mark — `kind:'moa'` alone is not a provider
+ * marking. Process-global like the other statusline state; cleared with the
+ * runtime core.
+ */
+const providerMarkedSessions = new Set<string>()
+
+/** Queue one status row for a session (called from the assemble waterfall). */
+export function queueMoaRow(sessionId: string, text: string, tier?: number, model?: string): void {
+  let rows = pendingRows.get(sessionId)
+  if (rows === undefined) {
+    rows = []
+    pendingRows.set(sessionId, rows)
+  }
+  rows.push({ text, ...(tier === undefined ? {} : { tier }), ...(model === undefined ? {} : { model }) })
+}
+
+/**
+ * Queue one PROVIDER-FORM status row (§4.9 marker site): the additive
+ * `{via:'provider', originTurnId}` marker plus the optional tier/model. The
+ * pre-step splice turns it into a `kind:'moa'` notice source carrying the
+ * same fields — the status-authority conjunct the strict reader requires.
+ */
+export function queueProviderStatusRow(
+  sessionId: string,
+  row: { text: string; tier?: number; model?: string; originTurnId: number },
+): void {
+  // The provider marking (§4.11): this session's statusline channel renders
+  // from now on, regardless of the admission-mode overlay state.
+  providerMarkedSessions.add(sessionId)
+  let rows = pendingRows.get(sessionId)
+  if (rows === undefined) {
+    rows = []
+    pendingRows.set(sessionId, rows)
+  }
+  rows.push({
+    text: row.text,
+    ...(row.tier === undefined ? {} : { tier: row.tier }),
+    ...(row.model === undefined ? {} : { model: row.model }),
+    via: 'provider',
+    originTurnId: row.originTurnId,
+  })
+}
+
+/** Drain a session's queued rows (the pre-step splice). */
+export function spliceMoaRows(sessionId: string): QueuedMoaRow[] {
+  return pendingRows.get(sessionId)?.splice(0) ?? []
 }
 
 /** Clear un-delivered rows (request clause 5 skips withTier → the queued row
- * would advertise a tier that was not applied). */
+ * would advertise a tier that was not applied). The sessionless explicit
+ * user-write signal clears EVERY session's queue. */
 export function clearMoaRows(): void {
-  pendingRows.length = 0
+  pendingRows.clear()
 }
 
 /** Minimal structural shape of the shared arming validation ref. */
@@ -153,9 +228,10 @@ export function resetRuntimeCore(): void {
   arming = undefined
   validation = undefined
   captured.clear()
-  lastClaimedTurn = undefined
-  turnTier = undefined
-  pendingRows.length = 0
+  lastClaimedTurn.clear()
+  turnTier.clear()
+  pendingRows.clear()
+  providerMarkedSessions.clear()
   admissionEntry = undefined
   tripwireViolations.length = 0
 }
@@ -170,9 +246,22 @@ export function moaBootDefault(): RequestPair | undefined {
   return arming?.getBootDefaultModel()
 }
 
-/** `validation.ok && arming.isArmed()`; false (never throws) when not applied. */
-export function moaOverlayActive(): boolean {
-  return validation?.ok === true && (arming?.isArmed() ?? false)
+/**
+ * The statusline activation oracle (§4.11): the moa statusline channel
+ * renders whenever admission-mode overlays are active OR provider-marking
+ * exists for the session.
+ * - admission branch: `validation.ok && arming.isArmed(sessionId)` — the
+ *   session-keyed arming bucket (the process default when the session has
+ *   none);
+ * - provider branch (additive, §4.11): the session queued a provider-form
+ *   status row (`{via:'provider', originTurnId}` — `queueProviderStatusRow`).
+ *   `moa.enabled` gates admission mode only, so this branch does not consult
+ *   the arming validation.
+ * False (never throws) when the plugin is not applied.
+ */
+export function moaOverlayActive(sessionId?: string): boolean {
+  if (validation?.ok === true && (arming?.isArmed(sessionId) ?? false)) return true
+  return sessionId !== undefined && providerMarkedSessions.has(sessionId)
 }
 
 /**
@@ -209,9 +298,9 @@ export function moaTripwireViolations(): readonly string[] {
  * bug — recorded and warned, NEVER silently armed/disarmed around (pair
  * inference retired; explicit signals own arming).
  */
-export function observeLiveSelection(pair: RequestPair | undefined): void {
+export function observeLiveSelection(pair: RequestPair | undefined, sessionId?: string): void {
   if (pair === undefined || pair.model === undefined || arming === undefined) return
-  const violation = arming.observeTripwire(pair)
+  const violation = arming.observeTripwire(pair, sessionId)
   if (violation === undefined) return
   tripwireViolations.push(violation)
   if (tripwireViolations.length > TRIPWIRE_CAPACITY) tripwireViolations.shift()
@@ -280,7 +369,8 @@ export function noteUserSelection(selection: ProvenanceSelection): void {
 }
 
 /** Explicit MOA write signal: the router's routing select and the judge's
- * escalation select call this. NEVER disarms. */
-export function noteMoaSelection(selection: ProvenanceSelection): void {
-  arming?.noteMoaSelection(selection)
+ * escalation select call this. NEVER disarms. Session-keyed when the caller
+ * can name the session (the admission router always can). */
+export function noteMoaSelection(selection: ProvenanceSelection, sessionId?: string): void {
+  arming?.noteMoaSelection(selection, sessionId)
 }

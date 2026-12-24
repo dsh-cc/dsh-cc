@@ -44,10 +44,48 @@ export function isMoaEscalationMessage(source: MessageSource | undefined | null)
   return typeof s.originSeq === 'number' && typeof s.fromTier === 'number' && typeof s.toTier === 'number'
 }
 
+/**
+ * Chain validation mode for {@link EscalationBookkeeping.restoreFromEscalations}.
+ * `strict`: admission mode — each row's `fromTier` must EQUAL the previous
+ * row's `toTier` (byte-identical to the pre-provider-form contract).
+ * `monotonic`: provider mode — `fromTier` may equal OR EXCEED the previous
+ * row's `toTier` (a climb-above-max serve makes the next escalation's fromTier
+ * strictly greater; design §4.4-2(c)(ii)).
+ */
+export type EscalationChainMode = 'strict' | 'monotonic'
+
 /** Per-origin-seq escalation state (§3.4 guards). */
 export interface EscalationState {
   tierFloor: number
   retriesUsed: number
+}
+
+/**
+ * Session-keyed holder of escalation bookkeeping (§4.6 session-keying
+ * inventory, S3): the singleton stores migrate to `(sessionId, originSeq)`
+ * keys. Each session owns its own {@link EscalationBookkeeping}; origin seqs
+ * are per-session log positions, so two sessions sharing a seq number can
+ * never collide. A provider-form session state already carries its own
+ * per-session instance (created with the state); the admission path reads
+ * through this holder.
+ */
+export class SessionEscalationBookkeeping {
+  private readonly sessions = new Map<string, EscalationBookkeeping>()
+
+  /** The bookkeeping of one session (lazily created). */
+  forSession(sessionId: string): EscalationBookkeeping {
+    let bookkeeping = this.sessions.get(sessionId)
+    if (bookkeeping === undefined) {
+      bookkeeping = new EscalationBookkeeping()
+      this.sessions.set(sessionId, bookkeeping)
+    }
+    return bookkeeping
+  }
+
+  /** Every session that already holds bookkeeping (diagnostics/tests). */
+  sessionIds(): string[] {
+    return [...this.sessions.keys()]
+  }
 }
 
 function fail(message: string): never {
@@ -70,6 +108,14 @@ export class EscalationBookkeeping {
   stateFor(seq: number): EscalationState | undefined {
     const state = this.states.get(seq)
     return state === undefined ? undefined : { ...state }
+  }
+
+  /**
+   * The escalation chain count of one origin (§4.6 common gates: the retry
+   * budget is READ from the booking state per origin, never assumed).
+   */
+  chainCount(seq: number): number {
+    return this.states.get(seq)?.retriesUsed ?? 0
   }
 
   /**
@@ -119,6 +165,7 @@ export class EscalationBookkeeping {
   restoreFromEscalations(
     seq: number,
     escalations: readonly { fromTier: number; toTier: number }[],
+    mode: EscalationChainMode = 'strict',
   ): void {
     if (!Number.isInteger(seq) || seq < 0) fail(`invalid origin seq ${seq}`)
     if (escalations.length === 0) fail(`no escalation records to restore for seq ${seq}`)
@@ -129,8 +176,12 @@ export class EscalationBookkeeping {
         || fromTier < 0 || toTier < 0 || fromTier >= TIER_COUNT || toTier >= TIER_COUNT || toTier <= fromTier) {
         fail(`malformed escalation record (${fromTier} → ${toTier}) for seq ${seq}`)
       }
-      if (previousTo !== undefined && fromTier !== previousTo) {
-        fail(`inconsistent escalation chain (${previousTo} → ${fromTier}) for seq ${seq}`)
+      if (previousTo !== undefined) {
+        // Provider mode (design §4.4-2(c)(ii)) accepts a NON-DECREASING chain
+        // (`fromTier` may equal or exceed the previous `toTier`); admission
+        // mode keeps the strict adjacency check verbatim.
+        const inconsistent = mode === 'monotonic' ? fromTier < previousTo : fromTier !== previousTo
+        if (inconsistent) fail(`inconsistent escalation chain (${previousTo} → ${fromTier}) for seq ${seq}`)
       }
       previousTo = toTier
       floor = Math.max(floor, toTier)

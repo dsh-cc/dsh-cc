@@ -15,7 +15,7 @@ import { readJsonl } from '@dsh-cc/sidecar-io'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type { ResolvedRoute } from '@dsh-cc/model-aliases'
 import { createAcceptanceJudge, type JudgeDeps } from '../src/judge.ts'
-import { ArmingMachine, DEFAULT_MOA_SETTINGS, EscalationBookkeeping, type MoaCore, type MoaSettings } from '../src/index.ts'
+import { ArmingMachine, DEFAULT_MOA_SETTINGS, SessionEscalationBookkeeping, type EscalationBookkeeping, type MoaCore, type MoaSettings } from '../src/index.ts'
 import { captureClaimed, getCapturedOpening, resetRuntimeCore } from '../src/runtime-state.ts'
 import { escalationOpening, GAUGE_ROUTE, routes as tierRoutes, userOpening } from './rig.ts'
 
@@ -113,8 +113,8 @@ function makeUnitRig(options: UnitOptions = {}): UnitRig {
   }
   const arming = new ArmingMachine(() => settings.enabled)
   arming.arm()
-  const bookkeeping = new EscalationBookkeeping()
-  const core: MoaCore = { arming, bookkeeping, warnedReasons: new Set<string>() }
+  const core: MoaCore = { arming, bookkeeping: new SessionEscalationBookkeeping(), warnedReasons: new Set<string>() }
+  const bookkeeping = core.bookkeeping.forSession('session-1')
   resetRuntimeCore()
   const session: FakeSession = { events: [], id: 'session-1', seq: 0 }
   const followed: { text: string; source: unknown }[] = []
@@ -150,8 +150,8 @@ function makeUnitRig(options: UnitOptions = {}): UnitRig {
   }
   const deps: JudgeDeps = {
     readSettings: () => settings,
-    getCapturedOpening: (turnId) => getCapturedOpening(turnId),
-    tierFor: (turn) => options.tierFor?.(turn) ?? options.tier ?? 1,
+    getCapturedOpening: (sessionId, turnId) => getCapturedOpening(sessionId, turnId),
+    tierFor: (_sessionId, turn) => options.tierFor?.(turn) ?? options.tier ?? 1,
     routes: () => tierRoutes() as never,
     resolveBackend: () => ({ baseURL: 'http://127.0.0.1:9' }),
     fetchImpl,
@@ -200,7 +200,7 @@ function makeUnitRig(options: UnitOptions = {}): UnitRig {
     bookkeeping,
     seed: async (turn, messages) => {
       // The claimed emit is per-message; the LAST claimed message wins (§5.3).
-      for (const message of messages) captureClaimed(undefined, message as UserMessage, turn)
+      for (const message of messages) captureClaimed({ session: { id: 'session-1' } }, message as UserMessage, turn)
     },
     stop: (turn) => {
       judge.listener({ agent: fakeAgent, turn, signal: new AbortController().signal } as never)

@@ -29,22 +29,25 @@ import {
   observeLiveSelection,
   readPublishedSelection,
   resetRuntimeCore,
+  sessionKeyOf,
   setMoaAdmissionEntry,
   setRuntimeCore,
   tierFor,
 } from './runtime-state.ts'
-import { EscalationBookkeeping } from './state.ts'
+import { SessionEscalationBookkeeping } from './state.ts'
+import { moaProviderSlot } from './provider/registration.ts'
 
 export { SETTINGS_NAMESPACE, DEFAULT_MOA_SETTINGS, MAX_ESCALATIONS_CEILING, registerSettings, type MoaSettings, type JudgeRouteObject, type JudgeRouteSetting } from './settings.ts'
 export { ArmingMachine, type RequestPair, type ProvenanceSelection, type DisarmReason } from './arming.ts'
 export { TIER_ALIASES, TIER_COUNT, resolveTiers, tierAt, nextTierUp, type TierResolution } from './tiers.ts'
 export { DEFAULT_JUDGE_ALIAS, resolveJudgeRoute, resolveContextWindow, normalizeModelId, MOA_MODEL_CONTEXT_WINDOWS, MOA_DEFAULT_CONTEXT_WINDOW, type JudgeRouteResolution } from './judge-route.ts'
-export { MOA_ESCALATION_KIND, isMoaEscalationMessage, EscalationBookkeeping, type EscalationState } from './state.ts'
+export { MOA_ESCALATION_KIND, isMoaEscalationMessage, EscalationBookkeeping, SessionEscalationBookkeeping, type EscalationState } from './state.ts'
 export { moaNoticeSource } from './provenance.ts'
 export {
   CAPTURE_CAPACITY,
   captureClaimed,
   getCapturedOpening,
+  moaOverlayActive,
   moaTripwireViolations,
   moaUnarmedReason,
   noteMoaSelection,
@@ -55,6 +58,7 @@ export {
 } from './runtime-state.ts'
 export { createRequestRouter, validateArming, textOf, tierRouteVariables, ROUTING_QUESTION, type RouterDeps, type RequestRouter, type ArmingValidation, type EnsureArmed, type MoaRouteBackend } from './router.ts'
 export { createAcceptanceJudge, ACCEPT_QUESTION, type AcceptanceJudge, type JudgeDeps } from './judge.ts'
+export { createJudgeGates, originSeqByMessageId, type JudgeProviderDeps, type ProviderJudgeRecord } from './judge-provider.ts'
 
 /**
  * The shared plugin core: ONE instance per runtime, holding only cross-tree
@@ -66,8 +70,11 @@ export { createAcceptanceJudge, ACCEPT_QUESTION, type AcceptanceJudge, type Judg
 export interface MoaCore {
   /** The MAIN-agent arming state machine (§3.1). */
   arming: ArmingMachine
-  /** Per-session escalation bookkeeping (§4). */
-  bookkeeping: EscalationBookkeeping
+  /**
+   * Session-keyed escalation bookkeeping (§4.6 session-keying inventory):
+   * `(sessionId, originSeq)` — origin seqs are per-session log positions.
+   */
+  bookkeeping: SessionEscalationBookkeeping
   /**
    * Warn-once reasons already reported while unarmed. Shared, so two trees'
    * arming retries never double-warn for one reason (§2.2.4).
@@ -142,7 +149,7 @@ export function apply(ctx: Context): void {
   if (core === undefined) {
     const arming = new ArmingMachine(() => read().enabled)
     const validation: ArmingValidation = { ok: false, reason: 'moa disabled' }
-    core = { arming, bookkeeping: new EscalationBookkeeping(), warnedReasons: new Set<string>(), armingValidation: validation }
+    core = { arming, bookkeeping: new SessionEscalationBookkeeping(), warnedReasons: new Set<string>(), armingValidation: validation }
     // Shared runtime state (effective-model-truth §5.2): the sanitizer's
     // accessors read these singletons without importing the apply() path.
     setRuntimeCore({ arming, validation })
@@ -226,20 +233,35 @@ export function apply(ctx: Context): void {
     ledgerPath: () => deps.ledgerPath?.(),
   })
   // Claim capture + admission bind + escalation-floor restore (one listener,
-  // per-message emit): the router owns the whole claimed handling now.
+  // per-message emit): the router owns the whole claimed handling now. The
+  // provider-form state machine (§4.3) is driven on the SAME emit — the
+  // registered adapter's per-session state is the one `stream()` serves from,
+  // so claims always reach the slot owner (never a sibling tree's instance).
   ctx.on('agent/inbox/claimed', ({ agent, message, turn }: { agent?: unknown; message: UserMessage; turn: number }) => {
     router.noteClaimed(agent, message, turn)
+    void moaProviderSlot()?.adapterInstance.noteClaimed(agent, message, turn)
   })
   // The moa pre-step listener: observe the sanitizer's published FROZEN
   // selection FIRST (r3-final: tripwire only — a non-moa, non-boot pair
   // without a preceding noteUserSelection is reported, never armed/disarmed
   // around), then the mount-race ensureArmed retry, then the pending-row
   // splice (the row was queued at claim-bind, so delivery lands in the SAME
-  // step as the routed selection, §5.3).
+  // step as the routed selection, §5.3). The provider-form live selection
+  // observer (§4.3 transition doctrine) rides the same observation: the
+  // agent's own turn counter + active flag come from the durable log.
   const observePreStep = async (payload: { agent?: unknown }, next: () => Promise<unknown>): Promise<unknown> => {
     if (!isSubagentAgent(payload.agent)) {
-      const live = readPublishedSelection(payload.agent)
-      if (live?.model !== undefined) observeLiveSelection(live)
+      const published = readPublishedSelection(payload.agent)
+      const live = published ?? pairOfCurrentSelection(payload.agent)
+      // The admission-mode tripwire never observes the moa PROVIDER route
+      // (admission routing hard-excludes it): the provider-form live
+      // selection observer owns that pair below.
+      if (live?.model !== undefined && live.provider !== 'moa') observeLiveSelection(live, sessionKeyOf(payload.agent))
+      const provider = moaProviderSlot()?.adapterInstance
+      if (provider !== undefined && live !== undefined) {
+        const position = turnPositionOf(payload.agent)
+        provider.observeSelection(payload.agent, live, position)
+      }
     }
     if (!validation.ok) tryArm()
     return router.preStepListener(payload as never, next)
@@ -248,13 +270,66 @@ export function apply(ctx: Context): void {
   // Acceptance judge (§3.3/§3.4): capture-only `agent/turn-stopping`
   // listener — capture inputs synchronously, dispatch the judge DETACHED
   // (never blocks the waterfall; wakes the retry via agent.followup after a
-  // pre-followup tier select, D3.2).
+  // pre-followup tier select, D3.2). S3: the provider-form mode oracle reads
+  // the registered adapter's bound tierFor / turn RECORD / resolved ladder.
   const judge = createAcceptanceJudge(core, {
     validation,
     ensureArmed: tryArm,
-    deps: { ...buildJudgeDeps(ctx, read), tierSelection: (tier, carried, signal) => router.tierSelection(tier, carried, signal) },
+    deps: {
+      ...buildJudgeDeps(ctx, read),
+      provider: providerJudgeDeps(),
+      tierSelection: (tier, carried, signal, sessionId) => router.tierSelection(tier, carried, signal, sessionId),
+    },
   })
   ctx.on('agent/turn-stopping', judge.listener as never)
+}
+
+/** The registered provider-form adapter (the process-level slot owner), if any. */
+function providerJudgeDeps(): JudgeDeps['provider'] {
+  return {
+    tierFor: (sessionId, turn) => moaProviderSlot()?.adapterInstance.tierFor(sessionId, turn),
+    record: (sessionId, turn) => moaProviderSlot()?.adapterInstance.pending.recordFor(sessionId, turn),
+    ladder: () => moaProviderSlot()?.adapterInstance.judgeLadder(),
+    bookkeeping: (sessionId) => moaProviderSlot()?.adapterInstance.pending.bookkeeping(sessionId),
+  }
+}
+
+/** The agent's live selection (`model.current()`), read defensively. */
+function pairOfCurrentSelection(agent: unknown): { provider?: string | undefined; model?: string | undefined } | undefined {
+  const model = (agent as { model?: { current?: () => unknown } } | undefined)?.model
+  if (typeof model?.current !== 'function') return undefined
+  try {
+    const current = model.current() as { provider?: string; model?: string } | undefined
+    return current === undefined || current === null ? undefined : { provider: current.provider, model: current.model }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The agent's own turn counter + active flag, read from the durable session
+ * log (§4.3 transition doctrine: the live selection observer reads the agent's
+ * own counter, since no provider-form state precedes the switch).
+ */
+function turnPositionOf(agent: unknown): { turn: number; active: boolean } {
+  const session = (agent as { session?: { snapshotEvents?: () => readonly unknown[] } } | undefined)?.session
+  if (typeof session?.snapshotEvents !== 'function') return { turn: 0, active: false }
+  let turn = 0
+  let active = false
+  try {
+    for (const raw of session.snapshotEvents()) {
+      const event = raw as { type?: unknown; data?: { turn?: unknown } }
+      if (event.type === 'turn/start' && typeof event.data?.turn === 'number') {
+        turn = event.data.turn
+        active = true
+      } else if (event.type === 'turn/end') {
+        active = false
+      }
+    }
+  } catch {
+    // An unreadable log never creates a transition record.
+  }
+  return { turn, active }
 }
 
 /** The `ccModelRoutes` service, read defensively (cordis throws when absent). */
@@ -290,9 +365,10 @@ function buildJudgeDeps(ctx: Context, readSettings: () => MoaSettings): JudgeDep
     readSettings,
     // Judge inputs read the shared runtime-state store (effective-model-truth
     // §5.3): the capture is written by the `agent/inbox/claimed` listener and
-    // the sticky tier by the assemble seam — both keyed per turn.
-    getCapturedOpening: (turnId) => getCapturedOpening(turnId),
-    tierFor: (turnId) => tierFor(turnId),
+    // the sticky tier by the assemble seam — both keyed (sessionId, turn)
+    // since the §4.6 session-keying migration.
+    getCapturedOpening: (sessionId, turnId) => getCapturedOpening(sessionId, turnId),
+    tierFor: (sessionId, turnId) => tierFor(sessionId, turnId),
     routes: () => optionalRoutes(ctx),
     resolveBackend: (route) => resolveSystemOneBackend(ctx, route),
     routingLedgerPath: () => {
