@@ -44,6 +44,16 @@ export function isMoaEscalationMessage(source: MessageSource | undefined | null)
   return typeof s.originSeq === 'number' && typeof s.fromTier === 'number' && typeof s.toTier === 'number'
 }
 
+/**
+ * Chain validation mode for {@link EscalationBookkeeping.restoreFromEscalations}.
+ * `strict`: admission mode — each row's `fromTier` must EQUAL the previous
+ * row's `toTier` (byte-identical to the pre-provider-form contract).
+ * `monotonic`: provider mode — `fromTier` may equal OR EXCEED the previous
+ * row's `toTier` (a climb-above-max serve makes the next escalation's fromTier
+ * strictly greater; design §4.4-2(c)(ii)).
+ */
+export type EscalationChainMode = 'strict' | 'monotonic'
+
 /** Per-origin-seq escalation state (§3.4 guards). */
 export interface EscalationState {
   tierFloor: number
@@ -119,6 +129,7 @@ export class EscalationBookkeeping {
   restoreFromEscalations(
     seq: number,
     escalations: readonly { fromTier: number; toTier: number }[],
+    mode: EscalationChainMode = 'strict',
   ): void {
     if (!Number.isInteger(seq) || seq < 0) fail(`invalid origin seq ${seq}`)
     if (escalations.length === 0) fail(`no escalation records to restore for seq ${seq}`)
@@ -129,8 +140,12 @@ export class EscalationBookkeeping {
         || fromTier < 0 || toTier < 0 || fromTier >= TIER_COUNT || toTier >= TIER_COUNT || toTier <= fromTier) {
         fail(`malformed escalation record (${fromTier} → ${toTier}) for seq ${seq}`)
       }
-      if (previousTo !== undefined && fromTier !== previousTo) {
-        fail(`inconsistent escalation chain (${previousTo} → ${fromTier}) for seq ${seq}`)
+      if (previousTo !== undefined) {
+        // Provider mode (design §4.4-2(c)(ii)) accepts a NON-DECREASING chain
+        // (`fromTier` may equal or exceed the previous `toTier`); admission
+        // mode keeps the strict adjacency check verbatim.
+        const inconsistent = mode === 'monotonic' ? fromTier < previousTo : fromTier !== previousTo
+        if (inconsistent) fail(`inconsistent escalation chain (${previousTo} → ${fromTier}) for seq ${seq}`)
       }
       previousTo = toTier
       floor = Math.max(floor, toTier)

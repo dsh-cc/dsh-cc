@@ -1,4 +1,4 @@
-import { MOA_ESCALATION_KIND, type EscalationBookkeeping } from './state.ts'
+import { MOA_ESCALATION_KIND, type EscalationBookkeeping, type EscalationChainMode } from './state.ts'
 
 type Escalation = { fromTier: number; toTier: number }
 
@@ -50,11 +50,12 @@ export function restoreEscalationFloor(
   agent: unknown,
   opening: OpeningSource,
   warn: (message: string) => void,
+  mode: EscalationChainMode = 'strict',
 ): number | undefined {
   const recorded = bookkeeping.floorFor(opening.originSeq)
   if (recorded !== undefined && recorded >= opening.toTier) return recorded
   try {
-    bookkeeping.restoreFromEscalations(opening.originSeq, durableEscalations(agent, opening))
+    bookkeeping.restoreFromEscalations(opening.originSeq, durableEscalations(agent, opening), mode)
     return bookkeeping.floorFor(opening.originSeq)
   } catch (error) {
     warn(`moa: cannot restore the escalation floor for origin ${opening.originSeq} (${error instanceof Error ? error.message : String(error)}); serving the live selection`)
