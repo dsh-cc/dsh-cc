@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 31** — three seats in flight (critic native
+Status: **Draft for review, round 32** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -578,16 +578,26 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        max(escalation-chain toTier, the session's max serve-row tier)
        for the origin — a crash between the higher forward and the next
        dispatch cannot serve below the last recorded live floor —
-       OWNED RESIDUAL (codex-r30): serve rows are best-effort
+       OWNED RESIDUAL (codex-r30/r31): serve rows are best-effort
        fire-and-forget (§4.9 write boundary), so a crash in the
        enqueue-to-flush gap — or an append failure — can lose the
        higher serve row entirely; in that window the recovered floor
-       degrades to the escalation-chain max, the walk re-climbs from
-       there (self-correcting on the next forward, warn-once), exactly
-       the both-lost residual family's shape — never asserted
-       impossible, always bounded (G-retry-full, S4, adds the
-       crash-in-that-window fixture asserting the restored floor and
-       retry count) —
+       degrades to the escalation-chain max — and the degradation CAN
+       PERSIST: if the lower rung becomes resolvable again after the
+       restart, the walk serves it and stays there until the next
+       escalation (NO re-climb promise — a self-correcting re-climb
+       was r29's overstatement, codex-r31); this is the accepted
+       residual's full extent, exactly the both-lost family's shape —
+       never asserted impossible, always bounded. OBSERVABILITY SPLIT
+       (codex-r31): an APPEND FAILURE is observable (`appendJsonl`
+       `onError` ⇒ warn-once); a CRASH-LOST row is NOT — the
+       surviving evidence is indistinguishable from a retry that
+       never climbed, so no warn is promised in that window. The
+       residual's degrade path (floor falls back to the chain max;
+       the walk proceeds) has its own unit fixture next to the
+       both-unreadable cell. (G-retry-full, S4, adds the flushed-path
+       crash-window fixture asserting the restored floor and retry
+       count) —
        the binding write's sole companion update, both being the
        §6-named exception pair (IN-MEMORY ONLY — the durable route row
        of an
@@ -1037,7 +1047,10 @@ plus MARKER fixtures for the status authority — the marked well-formed
 row gets its own POSITIVE status-authority assertion, while {marked
 missing-ID, marked malformed-ID, unmarked} each yield NO status authority
 (ledger-route authority alone);
-across entry paths: claim-first; UNINTERRUPTED-RETRY fixture (the
+TWO-ORIGINS fixture: two escalation origins in ONE session — origin
+B's higher-tier decision serve must NOT lift origin A's restored
+floor (the restore max is originSeq-scoped; asserted per §4.4-2(c)
+SERVE-ROW ORIGIN IDENTITY); UNINTERRUPTED-RETRY fixture (the
 live chain: provider state already initialized, dispatch and claim in
 the SAME process — claim-time restore establishes the (a)-mark, fresh
 floor publication succeeds, exactly one new route row; alongside the
@@ -1155,9 +1168,15 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   **G-retry-full** (the G-retry crash sequence re-driven against the
   strict publication-authority readers, codex-r27) — including the
   CRASH-WINDOW case: SIGTERM between a climb-above-max forward and the
-  next dispatch (after the serve row has flushed), asserting the
-  restored floor equals the climb-above served rung AND the retry
-  count is preserved (codex-r30) — pinned on a
+  next dispatch — DETERMINISTIC FLUSH (critic-r31): the probe polls
+  the routing.jsonl for the higher serve row and SIGTERMs only after
+  it appears (flush is otherwise unobservable — a bare sleep would
+  flake into the unflushed residual); ISOLATION (codex-r31): the
+  FIRST forward freezes a LOWER rung in its published route row, the
+  climb happens on a LATER forward of the same turn, so the restored
+  floor assertion fails if the restore ignores the serve rows;
+  asserting the restored floor equals the climb-above served rung AND
+  the retry count is preserved (codex-r30) — pinned on a
   POSITIVE evidence case: the restart happens AFTER the retry turn's
   route row and status row have both been written, and the re-claim is
   driven as a SAME-TURN replay (the replay turn ID is established
@@ -1629,7 +1648,22 @@ switch.
   the match it must produce); the :509 two-term residue fixed;
   malformed-row handling per-row for ANY session with later-valid-row
   retention; §4.6's restore description names the serve-row fold.
-- **R31** (this revision): all three seats verify the r30 folds +
+- **R31** (`ae22b3bf`): critic GO-WITH-CHANGES (the two-origins
+  fixture dangling — §4.4 names it, §8 lacks it; flush
+  synchronization unspecified; degrade unasserted). substitute
+  GO-WITH-CHANGES (the same two-origins phantom as P2; no P0/P1 on
+  the line — stop-count +1). codex NO-GO (carryover: the re-climb
+  promise overstates — the degrade can persist when the lower rung
+  resolves again; the two-origins fixture phantom; 2 P2s: fixture
+  isolation, warn observability). v4.30 folds all: the TWO-ORIGINS
+  fixture genuinely in §8; the owned residual's re-climb promise
+  removed (degrade can persist; the residual's full extent stated);
+  the observability split (append failure warns via onError; a
+  crash-lost row is indistinguishable — no warn promised); the
+  degrade-path unit fixture; deterministic flush (poll the JSONL
+  before SIGTERM) and isolation (freeze low on the first forward,
+  climb later) in the crash-window fixture.
+- **R32** (this revision): all three seats verify the r31 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
