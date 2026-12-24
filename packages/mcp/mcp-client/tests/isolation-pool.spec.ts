@@ -194,7 +194,13 @@ describe('§3a.2 victim selection + identity-checked quarantine/tombstone', () =
 
   it('cap-full-no-victim waiters error naming the workspace when the budget dies', async () => {
     dsh = useDshHome()
-    rig = await makePool({}, { maxChildren: 1, acquireTimeoutMs: 400 })
+    // Budget calibration: the fixture spawn itself can cost >400 ms under a
+    // loaded CI host (subprocess-test-vitest-timeout-budget rule) — 3 s is the
+    // standard ceiling that keeps this from being a spawn-latency flake while
+    // the spec's meaning (a no-victim acquire ERRORS naming its workspace when
+    // its budget dies) stays intact. wsB's attempt then dies on its own
+    // 3 s budget — a phased determination, not the immediate form.
+    rig = await makePool({}, { maxChildren: 1, acquireTimeoutMs: 3_000 })
     const wsA = tempDir('dsh-iso-capA-')
     const wsB = tempdirB()
     const held = await rig.pool.acquirePinned(wsA, signal())
