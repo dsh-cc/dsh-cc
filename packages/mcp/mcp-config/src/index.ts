@@ -23,6 +23,44 @@
 import type { Config } from '@dsh-cc/mcp-client'
 
 /**
+ * Workspace-isolation opt-in for a stdio server (Design §1). The object form is
+ * required; there is no string shorthand, and a network transport with
+ * `isolation` fails validation.
+ *
+ * The numeric knobs are optional here — the loader carries the declared object
+ * through unchanged and the pool applies the documented defaults. Sentinel
+ * fields (`pinArgs`, `configSource`, `homeLinks` values) bypass load-time
+ * `expandEnv` and survive verbatim into the transport config; `${workspace}`
+ * is valid only inside `pinArgs`.
+ */
+export interface McpIsolationConfig {
+  /** Required; the only supported mode is `'workspace'`. */
+  mode: 'workspace'
+  /** Required: env var name receiving the per-key home path. */
+  homeEnv: string
+  /** Required non-empty: tools that must be present on the bootstrap surface. */
+  expectTools: string[]
+  /** Live processes (entries + quarantine + bootstrap). Defaults to 8. */
+  maxChildren?: number
+  /** Idle reaping window in ms. Defaults to 1_800_000 (30 min). */
+  idleTtlMs?: number
+  /** End-to-end per-workspace acquisition budget in ms. Defaults to 120_000. */
+  acquireTimeoutMs?: number
+  /** Bounded pin drain for disconnect/reconnect in ms. Defaults to 30_000. */
+  drainTimeoutMs?: number
+  /** Arguments appended last to each child; `${workspace}` is allowed here only. */
+  pinArgs?: string[]
+  /** Operator config to copy into each home; sentinel, not expanded at load. */
+  configSource?: string
+  /** Target name inside each home. Defaults to the basename of `configSource`. */
+  configName?: string
+  /** Hard surface filter; must be disjoint from `expectTools`. */
+  denyTools?: string[]
+  /** Read-only extras linked into each home; the key `contexts` is rejected. */
+  homeLinks?: Record<string, string>
+}
+
+/**
  * A `.mcp.json` server definition before transport normalization.
  * `stdio` servers omit `type` (the Claude Code default) or set it explicitly;
  * network servers set `http` / `sse` (or Claude Code's legacy `streamable-http`).
@@ -42,6 +80,10 @@ export interface McpServerEntry {
   url?: string
   /** Additional headers attached to MCP requests. */
   headers?: Record<string, string>
+  /** Workspace-isolation opt-in; stdio only. Absent keeps today's behavior. */
+  isolation?: McpIsolationConfig
+  /** Per-tool-call timeout in ms; absent keeps the hardcoded 60_000. */
+  toolCallTimeoutMs?: number
 }
 
 /** A `.mcp.json` document body: a map (or deduping array) of server definitions. */
@@ -59,6 +101,8 @@ export type McpTransport =
     cwd: string
     toolCallTimeoutMs: number
     failOnStartupError: boolean
+    /** Validated isolation opt-in, carried through verbatim (sentinel fields unexpanded). */
+    isolation?: McpIsolationConfig
   }
   | {
     transport: 'streamable-http' | 'sse'
@@ -117,6 +161,77 @@ export function expandEnv(value: string, env: Record<string, string | undefined>
   })
 }
 
+/** The unresolved project sentinel: the pool expands it, and only inside `pinArgs`. */
+const WORKSPACE_SENTINEL = '${workspace}'
+
+/** Collect every string (with its path) inside a raw JSON-ish value. */
+function collectStrings(value: unknown, path: string, out: Array<[string, string]>): void {
+  if (typeof value === 'string') {
+    out.push([path, value])
+  } else if (Array.isArray(value)) {
+    value.forEach((item, index) => collectStrings(item, `${path}[${index}]`, out))
+  } else if (value !== null && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) collectStrings(child, `${path}.${key}`, out)
+  }
+}
+
+/**
+ * Validate a raw `isolation` value per Design §1 and return it unchanged.
+ * Throws on a non-object form, missing `mode`/`homeEnv`/`expectTools`, an
+ * `expectTools`/`denyTools` overlap, or the forbidden `homeLinks.contexts` key.
+ */
+function validateIsolation(raw: unknown): McpIsolationConfig {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('dsh-mcp-config: "isolation" must be an object (the object form is required; no string shorthand)')
+  }
+  const isolation = raw as McpIsolationConfig
+  if (isolation.mode !== 'workspace') {
+    throw new Error('dsh-mcp-config: isolation.mode must be "workspace"')
+  }
+  if (typeof isolation.homeEnv !== 'string' || isolation.homeEnv.length === 0) {
+    throw new Error('dsh-mcp-config: isolation.homeEnv is required')
+  }
+  if (!Array.isArray(isolation.expectTools) || isolation.expectTools.length === 0) {
+    throw new Error('dsh-mcp-config: isolation.expectTools must be a non-empty array')
+  }
+  const denied = new Set(Array.isArray(isolation.denyTools) ? isolation.denyTools : [])
+  const overlap = isolation.expectTools.filter(tool => denied.has(tool))
+  if (overlap.length > 0) {
+    throw new Error(`dsh-mcp-config: isolation.expectTools and isolation.denyTools must be disjoint (overlap: ${overlap.join(', ')})`)
+  }
+  if (isolation.homeLinks !== null && typeof isolation.homeLinks === 'object' && !Array.isArray(isolation.homeLinks)
+    && Object.hasOwn(isolation.homeLinks, 'contexts')) {
+    throw new Error('dsh-mcp-config: isolation.homeLinks must not include "contexts"')
+  }
+  return isolation
+}
+
+/** Throws when the configured command/args declare a literal project selector. */
+function assertNoProjectSelector(command: string, args: string[]): void {
+  for (const arg of [command, ...args]) {
+    if (arg === '--project' || arg.startsWith('--project=')) {
+      throw new Error('dsh-mcp-config: configured command/args must not declare a project selector ("--project" or "--project=...") when isolation is enabled; use isolation.pinArgs instead')
+    }
+  }
+}
+
+/** Throws when `${workspace}` appears anywhere outside `isolation.pinArgs`. */
+function assertWorkspaceSentinelConfined(entry: McpServerEntry, isolation: McpIsolationConfig): void {
+  const strings: Array<[string, string]> = []
+  for (const [key, value] of Object.entries(entry)) {
+    if (key === 'isolation') continue
+    collectStrings(value, key, strings)
+  }
+  for (const [key, value] of Object.entries(isolation)) {
+    if (key === 'pinArgs') continue
+    collectStrings(value, `isolation.${key}`, strings)
+  }
+  const offender = strings.find(([, value]) => value.includes(WORKSPACE_SENTINEL))
+  if (offender !== undefined) {
+    throw new Error(`dsh-mcp-config: "${WORKSPACE_SENTINEL}" is only allowed inside isolation.pinArgs (found in ${offender[0]})`)
+  }
+}
+
 /**
  * Normalize a raw server entry into an mcp-client transport config, validating
  * transport-specific required fields. Malformed entries throw at load.
@@ -135,14 +250,26 @@ export function normalizeServerEntry(entry: McpServerEntry): McpTransport {
       if (typeof entry.command !== 'string' || entry.command.length === 0) {
         throw new Error('dsh-mcp-config: stdio server requires a "command"')
       }
+      let args = entry.args ?? []
+      let isolation: McpIsolationConfig | undefined
+      if (entry.isolation !== undefined) {
+        isolation = validateIsolation(entry.isolation)
+        assertNoProjectSelector(entry.command, args)
+        assertWorkspaceSentinelConfined(entry, isolation)
+        if (args.includes('--project-from-cwd')) {
+          args = args.filter(arg => arg !== '--project-from-cwd')
+          console.debug('dsh-mcp-config: stripped standalone "--project-from-cwd" from an isolated server\'s args; isolation binds the project via pinArgs')
+        }
+      }
       return {
         transport: 'stdio',
         command: entry.command,
-        args: entry.args ?? [],
+        args,
         env: entry.env ?? {},
         cwd: entry.cwd ?? '',
-        toolCallTimeoutMs: 60_000,
+        toolCallTimeoutMs: entry.toolCallTimeoutMs ?? 60_000,
         failOnStartupError: true,
+        ...(isolation === undefined ? {} : { isolation }),
       }
     }
     case 'http':
@@ -160,11 +287,14 @@ function networkConfig(transport: 'streamable-http' | 'sse', entry: McpServerEnt
   if (typeof entry.url !== 'string' || entry.url.length === 0) {
     throw new Error(`dsh-mcp-config: ${transport} server requires a "url"`)
   }
+  if (entry.isolation !== undefined) {
+    throw new Error(`dsh-mcp-config: "isolation" is only supported on stdio servers (the "${transport}" transport cannot be isolated)`)
+  }
   return {
     transport,
     url: entry.url,
     headers: entry.headers ?? {},
-    toolCallTimeoutMs: 60_000,
+    toolCallTimeoutMs: entry.toolCallTimeoutMs ?? 60_000,
     failOnStartupError: true,
   }
 }
