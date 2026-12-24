@@ -270,8 +270,9 @@ SpawnListedStaleCancel(k) ==
   /\ spawnGen[k] # gen
   /\ entry' = [entry EXCEPT ![k] = "free"]
   /\ spawnPending' = [spawnPending EXCEPT ![k] = 0]
+  /\ pin' = [pin EXCEPT ![k] = 0]
   /\ IF entry[k] # "free" THEN workGen' = [workGen EXCEPT ![k] = gen] ELSE UNCHANGED workGen
-  /\ UNCHANGED <<liveProc, quarProc, tomb, pin, waiters, builder, builderGen, spawnGen, failClass, gen, admission>>
+  /\ UNCHANGED <<liveProc, quarProc, tomb, waiters, builder, builderGen, spawnGen, failClass, gen, admission>>
 
 (* PROBE: a stale spawn completion REGISTERS anyway (missing list fence). *)
 StaleSpawnListed(k) ==

@@ -133,7 +133,7 @@ capacity, after which `WaiterWakeWithSpace` proceeds.
 | REQ-1 | `CapacityBound` | verified | kept in every strict case (probes never break it at these bounds) |
 | REQ-2 | `NoDualProc`, `LiveNeedsEntry` | verified | `strict-second-spawn`: `SecondSpawnAllowed` corpse-on-live-key breaks NoDualProc + QuarNeedsTomb — dropped {NoDualProc, QuarNeedsTomb}. `strict-timeout-frees` has the same {NoDualProc, QuarNeedsTomb} drop (respawn on a live corpse after the tomb lifts early). |
 | REQ-3 | `QuarNeedsTomb`, `TombImpliesQuar` | verified | `strict-timeout-frees`: `TimeoutFreesNoExit` breaks QuarNeedsTomb directly → then NoDualProc on resurrection (above). `strict-no-proc-tomb`: `NoProcLaysTomb` lays tomb-without-corpse → breaks TombImpliesQuar (single drop). |
-| REQ-4/5 | `NoStaleEntries` | verified | `strict-stale-commit`: `StaleAllowed` opens {stale build commit (`StalePrepCommit`), stale spawn completion (`StaleSpawnListed`)}; the empirically adjudicated blast radius (dropped in this case, each observed firing a verified-form counterexample before being dropped): NoStaleEntries (stale workGen entry), ClosedMapEmpty (the probe ignores the admission gate — same fence obliteration applies), NoDualProc (live child next to a live corpse), LiveNeedsEntry (stale-gen live child), PinNeedsEntry (its live-pin analogue). All drops evidence 225933/41950 |
+| REQ-4/5 | `NoStaleEntries` | verified | `strict-stale-commit`: `StaleAllowed` opens {stale build commit (`StalePrepCommit`), stale spawn completion (`StaleSpawnListed`)}; the empirically adjudicated blast radius (dropped in this case, each backed by a verified counterexample trace in the run archive): NoStaleEntries, ClosedMapEmpty, NoDualProc, LiveNeedsEntry. `PinNeedsEntry` was ALSO re-included for adjudication after round-2's flag — it **passes** under this probe (225933/41950, runId 20261224T010729Z) and therefore STAYS in the case. |
 | REQ-WINDOW | `ClosedMapEmpty` | verified | `strict-acquire-during-closed`: `AcquireDuringClosedAllowed` breaks ClosedMapEmpty ⇐ then NoDualProc (spawn chain on a tombed key) ⇐ LiveNeedsEntry (live on a tombed key) — dropped {ClosedMapEmpty, NoDualProc, LiveNeedsEntry}. |
 | build discipline | `BuildSingleFlight` | verified (TypeOK-bound shape) | kept in every strict case; no probe targets it — no defect class exists in the design where two builds of one key could overlap: Acquire/New only starts a build when `builder[k]=0`; probes never touch that guard. |
 
@@ -144,7 +144,7 @@ capacity, after which `WaiterWakeWithSpace` proceeds.
 | `SecondSpawnAllowed` | `NoDualProc` + `QuarNeedsTomb` |
 | `TimeoutFreesNoExit` | `QuarNeedsTomb` (then `NoDualProc` on respawn) |
 | `NoProcLaysTomb` | `TombImpliesQuar` |
-| `StaleAllowed` | `NoStaleEntries`, `ClosedMapEmpty`, `NoDualProc`, `LiveNeedsEntry`, `PinNeedsEntry` |
+| `StaleAllowed` | `NoStaleEntries`, `ClosedMapEmpty`, `NoDualProc`, `LiveNeedsEntry` (PinNeedsEntry restored after adjudication: the probe cannot reach a live-pin state) |
 | `AcquireDuringClosedAllowed` | `ClosedMapEmpty` (then `NoDualProc`, `LiveNeedsEntry` if chained further) |
 
 `BuilderCancelFull`/`BuilderCancelOrphan` are specified behavior (the
@@ -182,6 +182,12 @@ contract names for cancelling builders.
   the home-builder tests' area.
 - SIGTERM→SIGKILL pending phases: collapse to one ladder marker (no
   invariant distinguishes them).
+- Same-key coexisting chains: a single `builder[k]` bit means a stale
+  continuation and a new-generation chain of the SAME key cannot coexist in
+  the model — the first-commit-point clobber (a stale staged rename landing
+  on the home a new chain builds contemporaneously) is thereby documented
+  unreachable-by-construction, not verified; encoding it would need a
+  second ghost-builder per key and is deferred unless a future finding names it.
 - Builder cancel defensive arms and failure classes handoff: `PrepCommit`'s
   free-entry leg and the `BuilderCancelFull` ("preparing") branch are retained
   defensive shaping; in-convention they are reachable only via a fence

@@ -110,7 +110,8 @@
         "CapacityBound",
         "QuarNeedsTomb",
         "TombImpliesQuar",
-        "BuildSingleFlight"
+        "BuildSingleFlight",
+        "PinNeedsEntry"
       ],
       "properties": [],
       "limits": {
