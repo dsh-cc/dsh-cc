@@ -49,6 +49,13 @@ export interface McpCallToolOptions {
   timeoutMs?: number
   /** Cancellation signal for the call. */
   signal?: AbortSignal
+  /**
+   * The calling agent (workspace-isolation caller context, design
+   * 2026-12-22-web-cc-serena-workspace-isolation §2): required on isolated
+   * servers (contextless calls fail closed), ignored on non-isolated servers.
+   * I.e. diagnostics-on-write passes the agent from its own past execution.
+   */
+  agent?: unknown
 }
 
 /** Per-instance control surface the owning mcp-client plugin wires to its supervisor. */
