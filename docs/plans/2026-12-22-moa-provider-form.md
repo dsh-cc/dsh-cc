@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 27** — three seats in flight (critic native
+Status: **Draft for review, round 28** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -515,7 +515,21 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        and the forward moves the served rung and the recorded tierFor
        TOGETHER — no claim-time snapshot of tierFor is ever taken, the
        binding write carries the floor and the companion is settled
-       when the walk runs, codex-r26 single-resolution) —
+       when the walk runs, codex-r26 single-resolution; across MULTIPLE
+       post-raise forwards of the same turn, tierFor follows the LATEST
+       forwarded rung — each forward re-settles it, never pinning to
+       the first, critic-r27 re-settlement) — and the
+       served rung is RECONCILED into escalation bookkeeping: after the
+       forward settles on a rung ABOVE the bound floor (climb-above-max),
+       the adapter records that rung via `recordFloor(originSeq,
+       servedRung)` (monotonic, never lowers; the same keyed
+       `(sessionId, originSeq)` entry `recordRetryUsed` validates
+       against), so the judge's next `recordRetryUsed(fromTier =
+       servedRung, …)` passes the live-floor invariant instead of being
+       rejected against the stale bound floor (codex-r27
+       bookkeeping reconciliation); the durable restore path is
+       unchanged — `restoreFromEscalations` already rebuilds the floor
+       from the escalation rows' `toTier` values —
        the binding write's sole companion update, both being the
        §6-named exception pair (IN-MEMORY ONLY — the durable route row
        of an
@@ -1021,15 +1035,21 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
 - **G-parity**: same on the TUI boot.
 - **G-acp**: the ACP lane composition (same preset tree) lists the route.
 - **G-fallback**: question server 500/timeout ⇒ fallback tier + reasons.
-- **G-retry**: acceptance enabled, non-shadow; scripted reject ⇒ escalation
-  followup + floor-tier retry. Crash barrier — restart the DSH SERVER process
-  (the bookkeeping owner: its in-memory EscalationBookkeeping dies with it),
-  in the explicit sequence: boot the isolated harness, force the reject and
-  let the dispatch land, SIGTERM the server, restart it with the same
-  profile, resume the SAME session id, then drive the retry turn. Assert the
+- **G-retry (barrier scope, S3)**: acceptance enabled, non-shadow;
+  scripted reject ⇒ escalation followup + floor-tier retry. Crash
+  barrier — restart the DSH SERVER process (the bookkeeping owner: its
+  in-memory EscalationBookkeeping dies with it), in the explicit
+  sequence: boot the isolated harness, force the reject and let the
+  dispatch land, SIGTERM the server, restart it with the same profile,
+  resume the SAME session id, then drive the retry turn. Assert the
   floor is served and the retry count preserved — proving rebuild from
-  durable records alone (the in-memory owner is gone). The fixture's canned
-  tier/question servers play NO role in the barrier.
+  durable records alone (the in-memory owner is gone). The fixture's
+  canned tier/question servers play NO role in the barrier. The
+  publication-authority assertions of the recovered claim (dual-reader
+  checks) belong to S4's rerun — **G-retry-full** — which re-drives
+  the same sequence against the strict reader and ledger wiring once
+  S4 lands them (codex-r27 scheduling split; the S3 barrier asserts
+  the recovery path, S4 asserts its publication authority).
 - **G-stamp**: stamps literal `{provider:'moa', model:'moa'}`; canned server's
   request log proves the real wire route.
 - **G-account**: crusher fixture owns defer state; one physical request ⇒ each
@@ -1050,10 +1070,13 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   bookkeeping, turnTier, lastClaimedTurn, capture, pending, rows) with the
   no-diff gate; reader enumeration pin; the canned System One + OpenAI-SSE
   fixtures build HERE (one commit earlier than their consumers); G-retry
-  probe (rescheduled from S4, codex-r21 ordering).
+  barrier probe (rescheduled from S4, codex-r21 ordering; full
+  publication-authority rerun stays in S4 — codex-r27 split).
 - **S4**: purpose augmentation + consumer skips + pins; ledger
   writer/readers; G-route/G-parity/G-fallback/G-account/**G-aux** probes
-  (G-aux owned here: the caller enumeration gate from §4.3-4).
+  (G-aux owned here: the caller enumeration gate from §4.3-4);
+  **G-retry-full** (the G-retry crash sequence re-driven against the
+  strict publication-authority readers, codex-r27).
 - **S5**: G-stamp/G-dual-mount; manifest + parity; package README sections.
 
 ## 10. Risks
@@ -1441,7 +1464,20 @@ switch.
   both derive from the walk AT FORWARD TIME (no claim-time snapshot;
   ladder changes move them together); the §8 oracle and §6 raise row
   walk-resolved; grammar fixed.
-- **R27** (this revision): all three seats verify the r26 folds +
+- **R27** (`9598e20a`): critic **GO** (fourth consecutive; one P2
+  multi-forward tierFor re-settlement + one nit). substitute **GO**
+  (first fully clean round; one cosmetic nit). codex NO-GO (new P1: a
+  climb-above-max serve desynchronizes the judge's fromTier from
+  bookkeeping's bound floor — `recordRetryUsed`'s live-floor invariant
+  then rejects the dispatch; P2: G-retry's publication-authority
+  checks depend on S4's readers). v4.26 folds all: the served rung is
+  RECONCILED into bookkeeping via `recordFloor(originSeq, servedRung)`
+  after a climb-above-max forward (monotonic; durable restore
+  unchanged — it already rebuilds from the escalation rows);
+  G-retry split into the S3 crash barrier and S4's G-retry-full
+  publication-authority rerun; tierFor re-settles on the LATEST
+  forward of the raised turn (critic P2).
+- **R28** (this revision): all three seats verify the r27 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
