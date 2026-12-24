@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 30** — three seats in flight (critic native
+Status: **Draft for review, round 31** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -391,9 +391,12 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    flat PROFILE-LEVEL JSONL shared across a profile's sessions — the
    baseline path is preserved, so every state rebuild scans the
    profile's full routing history once, retaining evidence for ITS
-   session only via `sessionId` strict-equality; a malformed row
-   belonging to ANOTHER session is skipped per-row, never aborting the
-   scan); the window bounds the
+   session only via `sessionId` strict-equality; malformed rows —
+   unparseable lines, torn tails, schema-invalid rows — are skipped
+   PER-ROW for ANY session (the reader's `readJsonl` already skips
+   torn tails; a malformed row never aborts the scan and never removes
+   a later valid row: a valid refusal appearing after a malformed line
+   is still retained); the window bounds the
    EVIDENCE/RETENTION, not the read io — one full profile scan per
    state creation
    is the documented per-lifetime bound, codex-r18/r29 io honesty). The two authorities are EACH filtered to this session's provider-form
@@ -492,6 +495,16 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        serve) AND a floor IS restored ⇒ serve the floor per the
        ordinary floor path (provisionally published per §4.3-7; same
        gate).
+     - SERVE-ROW ORIGIN IDENTITY (codex-r30): `type:'serve'` rows gain
+       the additive field `originSeq?: number` (present on every serve
+       of a marked retry's origin — classify serves and floor serves;
+       ABSENT on auxiliary and unbound fallback serves, which never
+       feed the restore max). (iv)'s serve-row fold reads ONLY this
+       origin's decision serves (`originSeq` strict-equality, `cache ∈
+       'claim' | 'floor'`; fallback/`auxiliary`-reasoned serves are
+       excluded from the max by construction); §8 tests two origins in
+       one session (a higher-tier serve of origin B must not lift
+       origin A's restored floor).
      - When ANY frozen outcome already exists for the turn (classify-
        frozen published, silent-error, decision-resume, or plain
        passthrough, of any entry leg) AND a floor IS restored ⇒ the
@@ -506,7 +519,8 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        kind alike; nothing about the binding write rewrites either
        field);
        the raise below then reads the bound floor.
-       remaining steps' serves RAISE to `max(frozen route, floor)` on
+       remaining steps' serves RAISE to the LIVE FLOOR
+       `max(frozen route, bound floor, bookkeeping floor)` on
        the existing record — no new record, no new route/status rows
        (per-forward `serve` telemetry continues), the published ledger
        and verdict untouched; the raise also promotes `tierFor` for this
@@ -551,7 +565,7 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        dispatch fixture added to G-retry); the relaxation is SCOPED TO
        PROVIDER MODE ONLY — the admission-mode caller keeps the strict
        adjacency check verbatim (§7 single-session parity; the helper
-       takes a mode flag or a provider-scoped wrapper, codex-r29); (iii) every subsequent walk
+       takes a MODE FLAG parameter (the chosen mechanism, critic-r30 N4), codex-r29); (iii) every subsequent walk
        of the raised turn starts from the LIVE FLOOR
        max(frozen route, bound floor, bookkeeping floor) — the live
        floor constrains the walk, so a later forward can never select
@@ -563,8 +577,17 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        session's ledger `serve` rows — the recovered floor is
        max(escalation-chain toTier, the session's max serve-row tier)
        for the origin — a crash between the higher forward and the next
-       dispatch cannot serve below the last recorded live floor (G-retry
-       adds a crash fixture in exactly that window) —
+       dispatch cannot serve below the last recorded live floor —
+       OWNED RESIDUAL (codex-r30): serve rows are best-effort
+       fire-and-forget (§4.9 write boundary), so a crash in the
+       enqueue-to-flush gap — or an append failure — can lose the
+       higher serve row entirely; in that window the recovered floor
+       degrades to the escalation-chain max, the walk re-climbs from
+       there (self-correcting on the next forward, warn-once), exactly
+       the both-lost residual family's shape — never asserted
+       impossible, always bounded (G-retry-full, S4, adds the
+       crash-in-that-window fixture asserting the restored floor and
+       retry count) —
        the binding write's sole companion update, both being the
        §6-named exception pair (IN-MEMORY ONLY — the durable route row
        of an
@@ -699,7 +722,8 @@ Terminal failures (each a named finish-chunk failure, never a silent serve):
   select path are byte-identical.
 - **Restore-before-park**: the session-scoped restore pass
   (`restoreEscalationFloor` over this session's durable `moa-escalation`
-  followups, idempotent per session per process, `state.ts:119-140`,
+  followups PLUS this origin's decision serve rows per §4.4-2(c)(iv),
+  idempotent per session per process, `state.ts:119-140`,
   `escalation-restore.ts`) runs at every escalation-class claim BEFORE reading
   any floor. PROVENANCE EQUIVALENCE (codex-r25): a SUCCESSFUL claim-time
   restore (the live, non-restart retry chain — the common case where the
@@ -771,7 +795,9 @@ Additive fields on `routing.jsonl`:
   consumes (which carry `failure` and no `served*`); they never exist for
   `passthrough`/suppressed/silent serves.
 - `type: 'serve'` per forwarded request: `{type:'serve', sessionId, turnId,
-  tier, provider, model, effort?, bindOk, reason?, cache?, scope?: 'child'}`
+  tier, provider, model, effort?, bindOk, reason?, cache?, originSeq?,
+  scope?: 'child'}` (originSeq present on a marked retry's decision
+  serves only, per §4.4-2(c) SERVE-ROW ORIGIN IDENTITY)
   where `cache ∈ 'claim' | 'floor'` (plus reader-tolerant `'lazy'` on
   historical rows) records the acquisition of the
   serve's decision and `reason` is present on unbound and fallback serves
@@ -1127,13 +1153,19 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   writer/readers; G-route/G-parity/G-fallback/G-account/**G-aux** probes
   (G-aux owned here: the caller enumeration gate from §4.3-4);
   **G-retry-full** (the G-retry crash sequence re-driven against the
-  strict publication-authority readers, codex-r27) — pinned on a
+  strict publication-authority readers, codex-r27) — including the
+  CRASH-WINDOW case: SIGTERM between a climb-above-max forward and the
+  next dispatch (after the serve row has flushed), asserting the
+  restored floor equals the climb-above served rung AND the retry
+  count is preserved (codex-r30) — pinned on a
   POSITIVE evidence case: the restart happens AFTER the retry turn's
   route row and status row have both been written, and the re-claim is
-  driven as a SAME-TURN replay (the turn id is re-derived from the
-  recovered record's `originTurnId` match — the probe asserts the
-  recovered claim's turn ID equals the pre-restart turn, since driving
-  a NEW turn would never exercise the authority match), so the
+  driven as a SAME-TURN replay (the replay turn ID is established
+  INDEPENDENTLY — recorded pre-restart and used to drive the replay
+  claim, not derived FROM the authority match the claim itself must
+  produce; the probe asserts the recovered claim's turn ID equals that
+  pre-restart record, since driving a NEW turn would never exercise
+  the authority match), so the
   recovered claim hits non-empty authorities and must serve SILENTLY
   with ZERO new route/status rows (an empty-authority pass proves
   nothing, codex-r28/r29).
@@ -1577,7 +1609,27 @@ switch.
   change); G-retry-full drives a SAME-TURN replay with turn-ID
   assertion; the ledger scan restated profile-level with per-row
   malformed handling.
-- **R30** (this revision): all three seats verify the r29 folds +
+- **R30** (`7ac7d306`): critic GO-WITH-CHANGES (serve rows lack the
+  origin identity (iv) requires; the fire-and-forget crash claim
+  overstates durability; 2 nits). substitute GO-WITH-CHANGES (the
+  crash fixture asserts the wrong things — no floor-level assertion; 2
+  nits; no P0/P1 on this seat's line). codex NO-GO (2 new P1: serve
+  rows cannot identify the origin; the enqueue-to-flush crash window
+  still permits a lower restored floor; plus the unscheduled fixture
+  and same-turn derivation circularity). v4.29 folds all: serve rows
+  gain the additive `originSeq?` (decision serves only; fallback and
+  auxiliary excluded from the restore max by construction); a
+  TWO-ORIGINS fixture (origin B's higher serve must not lift origin
+  A's floor); the fire-and-forget window OWNED as an accepted residual
+  (both-lost family shape: degrade to the chain max, re-climb,
+  warn-once — never asserted impossible); the CRASH-WINDOW fixture
+  scheduled in S4's G-retry-full (asserting the restored floor equals
+  the climb-above rung and the retry count); the replay turn ID
+  established INDEPENDENTLY (recorded pre-restart, not derived from
+  the match it must produce); the :509 two-term residue fixed;
+  malformed-row handling per-row for ANY session with later-valid-row
+  retention; §4.6's restore description names the serve-row fold.
+- **R31** (this revision): all three seats verify the r30 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
