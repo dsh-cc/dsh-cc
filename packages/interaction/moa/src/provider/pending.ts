@@ -57,6 +57,7 @@ export type {
   ProviderTurnDecision,
   ProviderTurnRecord,
   RecoveryRouteEvidence,
+  RecoveryServeEvidence,
   RecoveryStatusEvidence,
   RungWalkResult,
   TierRoute,

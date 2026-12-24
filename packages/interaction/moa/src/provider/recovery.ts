@@ -15,6 +15,7 @@ import type {
   ProviderRecoveryState,
   ProviderSessionState,
   RecoveryRouteEvidence,
+  RecoveryServeEvidence,
   RecoveryStatusEvidence,
 } from './pending-types.ts'
 
@@ -33,6 +34,7 @@ export async function runRecovery(
   state.recoveryDone = true
   let route: AuthorityRead<RecoveryRouteEvidence> = { status: 'empty' }
   let status: AuthorityRead<RecoveryStatusEvidence> = { status: 'empty' }
+  let serve: AuthorityRead<RecoveryServeEvidence> = { status: 'empty' }
   const readers = deps.authorities
   if (readers !== undefined) {
     try {
@@ -45,6 +47,13 @@ export async function runRecovery(
     } catch {
       status = { status: 'error' }
     }
+    if (readers.readServeRows !== undefined) {
+      try {
+        serve = await readers.readServeRows(state.sessionId)
+      } catch {
+        serve = { status: 'error' }
+      }
+    }
   }
   const windowFloor = bindingTurn - 1
   const add = (turn: unknown): void => {
@@ -54,7 +63,7 @@ export async function runRecovery(
   }
   if (route.status === 'ok') for (const row of route.rows) add(row.originTurnId)
   if (status.status === 'ok') for (const row of status.rows) add(row.originTurnId)
-  const recovery: ProviderRecoveryState = { turn: bindingTurn, route, status }
+  const recovery: ProviderRecoveryState = { turn: bindingTurn, route, status, serve }
   state.recovery = recovery
 }
 

@@ -29,7 +29,7 @@ import {
 import type { ModelRoutes, ResolvedRoute } from '@dsh-cc/model-aliases'
 import { createOpeningClassifier } from '../classify.ts'
 import { tierRouteVariables } from '../router-tiers.ts'
-import { ladderSnapshot, TIER_ALIASES } from '../tiers.ts'
+import { ladderSnapshot, TIER_ALIASES, type TierLadder } from '../tiers.ts'
 import type { MoaRouteBackend } from '../router-arming.ts'
 import type { MoaSettings } from '../settings.ts'
 import { MoaCatalog } from './catalog.ts'
@@ -206,6 +206,15 @@ export class MoaProviderAdapter extends LlmAdapter {
   /** `tierFor(sessionId, turn)` (judge `fromTier`/eligibility reads, S3). */
   tierFor(sessionId: string, turn: number): number | undefined {
     return this.pending.tierFor(sessionId, turn)
+  }
+
+  /**
+   * The adapter's RESOLVED ladder (its own generation) for the judge's mode
+   * oracle (§4.6: never `validation.ladder`): resolved from THIS adapter's
+   * routes accessor at read time, exactly like a forward-time tier lookup.
+   */
+  judgeLadder(): TierLadder | undefined {
+    return ladderSnapshot(undefined, this.deps.routes())
   }
 
   override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {

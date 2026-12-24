@@ -19,6 +19,9 @@ import {
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { DEFAULT_MOA_SETTINGS, type MoaSettings } from '../src/settings.ts'
 import { TIER_ALIASES } from '../src/tiers.ts'
+import { createAcceptanceJudge, type AcceptanceJudge, type JudgeDeps } from '../src/judge.ts'
+import { ArmingMachine, SessionEscalationBookkeeping, type MoaCore } from '../src/index.ts'
+import { routes as tierRoutes } from './rig.ts'
 import {
   createMoaProviderAdapter,
   type MoaProviderAdapter,
@@ -49,11 +52,18 @@ export interface FakeProviderAgent {
     }
     session: {
       id: string
+      readonly seq: number
       snapshotEvents(): readonly unknown[]
     }
+    /** The judge's provenance followup dispatch (typed moa-escalation notice). */
+    followup(message: UserMessage): void
   }
   /** The durable session log the restore pass reads. */
   events: unknown[]
+  /** Every durable select the judge issued through this agent (admission only). */
+  selects: { provider: string; model: string }[]
+  /** Every followup message the judge dispatched. */
+  followups: UserMessage[]
   setProvider(provider: string): void
 }
 
@@ -155,6 +165,8 @@ export function makeProviderRig(options: ProviderRigOptions = {}): ProviderRig {
     classifyOpenings,
     agent: (sessionId, initialProvider = 'moa') => {
       const events: unknown[] = []
+      const selects: { provider: string; model: string }[] = []
+      const followups: UserMessage[] = []
       let current: { provider: string; model: string } = {
         provider: initialProvider,
         model: initialProvider === 'moa' ? 'moa' : 'mock',
@@ -164,17 +176,26 @@ export function makeProviderRig(options: ProviderRigOptions = {}): ProviderRig {
         model: {
           current: () => ({ ...current }),
           select: (selection: { provider: string; model: string }) => {
+            selects.push({ provider: selection.provider, model: selection.model })
             current = { provider: selection.provider, model: selection.model }
           },
         },
         session: {
           id: sessionId,
+          get seq() {
+            return events.length
+          },
           snapshotEvents: () => events,
+        },
+        followup: (message: UserMessage) => {
+          followups.push(message)
         },
       }
       return {
         agent,
         events,
+        selects,
+        followups,
         setProvider: (provider: string) => {
           current = { provider, model: provider === 'moa' ? 'moa' : 'mock' }
         },
@@ -223,4 +244,110 @@ export function providerEscalationOpening(
     content: [{ type: 'text', text }],
     source: { kind: 'moa-escalation', originSeq, fromTier, toTier },
   })
+}
+
+/** Options of the provider-form judge harness. */
+export interface ProviderJudgeOptions {
+  acceptanceEnabled?: boolean
+  maxEscalations?: number
+  /** Arming machine state (admission oracle only; provider turns ignore it). */
+  armed?: boolean
+  /** Directory for the routing/acceptance ledgers (absent = no ledger writes). */
+  ledgerDir?: string
+  /** Canned P(acceptable) (default 0.6 = reject below tau 0.7). */
+  acceptP?: number
+}
+
+/** The judge harness wired to a provider-form rig's adapter state. */
+export interface ProviderJudgeHarness {
+  judge: AcceptanceJudge
+  core: MoaCore
+  settings: MoaSettings
+  warnings: string[]
+  /** Every judge request state sent to the canned System One face. */
+  acceptStates: string[]
+  stop(agent: unknown, turn: number): void
+}
+
+/**
+ * A provider-form acceptance judge wired like `apply()` does it: the mode
+ * oracle's provider half reads the rig's adapter (`tierFor` / turn RECORD /
+ * ladder / bookkeeping), the admission half stays inert (no admission
+ * capture, no admission tier) so every test turn is provider-marked only.
+ */
+export function makeProviderJudge(rig: ProviderRig, options: ProviderJudgeOptions = {}): ProviderJudgeHarness {
+  const settings: MoaSettings = {
+    ...DEFAULT_MOA_SETTINGS,
+    enabled: true,
+    acceptance: { enabled: options.acceptanceEnabled ?? true, shadow: false, tau: 0.7 },
+    maxEscalations: options.maxEscalations ?? 1,
+  }
+  const arming = new ArmingMachine(() => settings.enabled)
+  if (options.armed !== false) arming.arm()
+  const core: MoaCore = { arming, bookkeeping: new SessionEscalationBookkeeping(), warnedReasons: new Set<string>() }
+  const warnings: string[] = []
+  const acceptStates: string[] = []
+  const acceptP = options.acceptP ?? 0.6
+  const fetchImpl: typeof fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body)) as { questions: Record<string, unknown>; state: string }
+    if (!('accept' in body.questions)) {
+      return new Response(JSON.stringify({ model: 'x', answers: {}, usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200 })
+    }
+    acceptStates.push(body.state)
+    return new Response(
+      JSON.stringify({
+        model: 'gw/judge-model',
+        answers: { accept: { type: 'choice', choice: 'acceptable', probabilities: { acceptable: acceptP, unacceptable: 1 - acceptP } } },
+        usage: { input_tokens: 100, output_tokens: 5 },
+      }),
+      { status: 200 },
+    )
+  }
+  const routingLedger = options.ledgerDir === undefined ? undefined : `${options.ledgerDir}/routing.jsonl`
+  const acceptanceLedger = options.ledgerDir === undefined ? undefined : `${options.ledgerDir}/acceptance.jsonl`
+  const deps: JudgeDeps = {
+    readSettings: () => settings,
+    // Admission half stays inert: every turn in these fixtures is provider-marked.
+    getCapturedOpening: () => undefined,
+    tierFor: () => undefined,
+    provider: {
+      tierFor: (sessionId, turn) => rig.adapter.tierFor(sessionId, turn),
+      record: (sessionId, turn) => rig.adapter.pending.recordFor(sessionId, turn),
+      ladder: () => rig.adapter.judgeLadder(),
+      bookkeeping: (sessionId) => rig.adapter.pending.bookkeeping(sessionId),
+    },
+    routes: () => tierRoutes() as never,
+    resolveBackend: () => ({ baseURL: 'http://127.0.0.1:9' }),
+    fetchImpl,
+    ...(routingLedger === undefined ? {} : { routingLedgerPath: () => routingLedger }),
+    ...(acceptanceLedger === undefined ? {} : { acceptanceLedgerPath: () => acceptanceLedger }),
+    logger: { warn: (message: string) => warnings.push(message) },
+  }
+  const judge = createAcceptanceJudge(core, { validation: { ok: true }, deps })
+  return {
+    judge,
+    core,
+    settings,
+    warnings,
+    acceptStates,
+    stop: (agent, turn) => judge.listener({ agent, turn, signal: new AbortController().signal } as never),
+  }
+}
+
+/** Append one durable user/message event carrying its UserMessage id (§4.6 origin). */
+export function appendDurableUser(
+  events: unknown[],
+  message: UserMessage,
+  options: { seq?: number } = {},
+): number {
+  const seq = options.seq ?? events.length
+  events.push({ seq, type: 'user/message', data: message })
+  return seq
+}
+
+/** Append one durable assistant/message event of a turn. */
+export function appendDurableAnswer(events: unknown[], turn: number, text = 'the final answer'): number {
+  const seq = events.length
+  events.push({ seq, type: 'assistant/message', data: { turn, message: { content: [{ type: 'text', text }] } } })
+  return seq
 }

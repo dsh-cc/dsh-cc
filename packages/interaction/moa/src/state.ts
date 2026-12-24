@@ -60,6 +60,34 @@ export interface EscalationState {
   retriesUsed: number
 }
 
+/**
+ * Session-keyed holder of escalation bookkeeping (§4.6 session-keying
+ * inventory, S3): the singleton stores migrate to `(sessionId, originSeq)`
+ * keys. Each session owns its own {@link EscalationBookkeeping}; origin seqs
+ * are per-session log positions, so two sessions sharing a seq number can
+ * never collide. A provider-form session state already carries its own
+ * per-session instance (created with the state); the admission path reads
+ * through this holder.
+ */
+export class SessionEscalationBookkeeping {
+  private readonly sessions = new Map<string, EscalationBookkeeping>()
+
+  /** The bookkeeping of one session (lazily created). */
+  forSession(sessionId: string): EscalationBookkeeping {
+    let bookkeeping = this.sessions.get(sessionId)
+    if (bookkeeping === undefined) {
+      bookkeeping = new EscalationBookkeeping()
+      this.sessions.set(sessionId, bookkeeping)
+    }
+    return bookkeeping
+  }
+
+  /** Every session that already holds bookkeeping (diagnostics/tests). */
+  sessionIds(): string[] {
+    return [...this.sessions.keys()]
+  }
+}
+
 function fail(message: string): never {
   throw new Error(`moa escalation bookkeeping invariant violated: ${message}`)
 }
@@ -80,6 +108,14 @@ export class EscalationBookkeeping {
   stateFor(seq: number): EscalationState | undefined {
     const state = this.states.get(seq)
     return state === undefined ? undefined : { ...state }
+  }
+
+  /**
+   * The escalation chain count of one origin (§4.6 common gates: the retry
+   * budget is READ from the booking state per origin, never assumed).
+   */
+  chainCount(seq: number): number {
+    return this.states.get(seq)?.retriesUsed ?? 0
   }
 
   /**

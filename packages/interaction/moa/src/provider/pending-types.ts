@@ -144,6 +144,16 @@ export interface RecoveryStatusEvidence {
   model?: string
 }
 
+/**
+ * One durable serve-row, as the strict recovery reader returns it
+ * (§4.4-2(c)(iv) serve-row origin identity): only `tier` and `originSeq`
+ * feed the restart-floor fold.
+ */
+export interface RecoveryServeEvidence {
+  tier?: number
+  originSeq?: number
+}
+
 /** Strict reader outcome: `ok`/`empty` are readable, `error` is NEVER an empty read. */
 export type AuthorityRead<T> =
   | { status: 'ok'; rows: readonly T[] }
@@ -154,6 +164,11 @@ export type AuthorityRead<T> =
 export interface ProviderAuthorityReaders {
   readRouteRows(sessionId: string): Promise<AuthorityRead<RecoveryRouteEvidence>>
   readStatusRows(sessionId: string): Promise<AuthorityRead<RecoveryStatusEvidence>>
+  /**
+   * Optional strict serve-row reader for the §4.4-2(c)(iv) floor fold.
+   * Absence = no serve-row evidence (the fold degrades to the chain max).
+   */
+  readServeRows?(sessionId: string): Promise<AuthorityRead<RecoveryServeEvidence>>
 }
 
 /** The claim-time classification outcome (extracted classifier's shape). */
@@ -196,6 +211,8 @@ export interface ProviderRecoveryState {
   turn: number
   route: AuthorityRead<RecoveryRouteEvidence>
   status: AuthorityRead<RecoveryStatusEvidence>
+  /** Memoized serve-row evidence for the §4.4-2(c)(iv) floor fold. */
+  serve: AuthorityRead<RecoveryServeEvidence>
 }
 
 /** One session's provider-form state. */

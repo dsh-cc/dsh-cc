@@ -27,12 +27,18 @@ export function restoreForClaim(
   const source = message.source
   if (!isMoaEscalationMessage(source)) return undefined
   const opening = source as unknown as OpeningSource
+  // §4.4-2(c)(iv) RESTART FLOOR PRESERVATION: the restore pass folds this
+  // origin's durable decision serve rows (recovery's memoized read; the
+  // originSeq strict-equality filter lives in the helper).
+  const recovery = state.recovery
+  const serveRows = recovery?.serve.status === 'ok' ? recovery.serve.rows : undefined
   return restoreEscalationFloor(
     state.bookkeeping,
     agent,
     opening,
     (text) => deps.warn?.(text),
     'monotonic',
+    serveRows,
   )
 }
 

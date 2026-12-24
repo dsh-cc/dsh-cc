@@ -16,7 +16,7 @@ import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { validateArming } from '../src/router.ts'
 import { getCapturedOpening, resetRuntimeCore, tierFor } from '../src/runtime-state.ts'
 import { MOA_MODEL_CONTEXT_WINDOWS } from '../src/judge-route.ts'
-import { BOOT_PAIR, escalationOpening, makeRig, noticeOpening, routes as tierRoutes, userOpening } from './rig.ts'
+import { BOOT_PAIR, RIG_SESSION_ID, escalationOpening, makeRig, noticeOpening, routes as tierRoutes, userOpening } from './rig.ts'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -41,7 +41,7 @@ describe('moa router mechanism (D3.2 admission form)', () => {
     // from model.current() (the P1 contract, durable form).
     expect(rig.agent.model.current()).toMatchObject({ provider: 'mock', model: 'tier-draft' })
     await rig.claim(1, [opening])
-    expect(tierFor(1)).toBe(1)
+    expect(tierFor(RIG_SESSION_ID, 1)).toBe(1)
   })
 
   it('admission is the only classification seam: the step count is irrelevant (groK r4 pin, admission form)', async () => {
@@ -59,7 +59,7 @@ describe('moa router mechanism (D3.2 admission form)', () => {
   it('capture: the claimed batch [leading notice, user message] keeps the LAST claimed message as the opening capture', async () => {
     const rig = makeRig()
     await rig.claim(1, [noticeOpening('[queued] agent created'), userOpening('CURRENT TURN TEXT')])
-    const opening = getCapturedOpening(1)
+    const opening = getCapturedOpening(RIG_SESSION_ID, 1)
     expect(opening?.source).toMatchObject({ kind: 'user' })
     expect(opening?.content).toEqual([{ type: 'text', text: 'CURRENT TURN TEXT' }])
   })
@@ -69,8 +69,8 @@ describe('moa router mechanism (D3.2 admission form)', () => {
     for (let turn = 1; turn <= 9; turn++) {
       await rig.claim(turn, [userOpening(`t${turn}`)])
     }
-    expect(getCapturedOpening(1)).toBeUndefined()
-    expect(getCapturedOpening(9)?.source).toMatchObject({ kind: 'user' })
+    expect(getCapturedOpening(RIG_SESSION_ID, 1)).toBeUndefined()
+    expect(getCapturedOpening(RIG_SESSION_ID, 9)?.source).toMatchObject({ kind: 'user' })
   })
 
   it('status row on classify: queued at the claim bind and delivered by the pre-step listener as a moa notice message', async () => {
@@ -129,7 +129,7 @@ describe('moa router mechanism (D3.2 admission form)', () => {
       const rows = await readJsonl<{ tier?: string; argmaxTier?: string }>(ledger)
       return {
         model: rig.agent.model.current()?.model,
-        floor: tierFor(1),
+        floor: tierFor(RIG_SESSION_ID, 1),
         status: messages.map((m) => (m.source as { summary?: string }).summary).find((summary) => summary?.startsWith('moa: routed')),
         ledger: rows[0],
       }
@@ -170,10 +170,10 @@ describe('moa router mechanism (D3.2 admission form)', () => {
   it('retry-turn contract: a moa-escalation claim restores the live floor for tierFor WITHOUT classifying; no router-side escalation row (§3.5)', async () => {
     const ledger = join(tempDir(), 'routing.jsonl')
     const rig = makeRig({ ledger })
-    rig.core.bookkeeping.recordFloor(5, 2)
+    rig.bookkeeping.recordFloor(5, 2)
     await rig.claim(10, [noticeOpening('[queued] judge rejected'), escalationOpening('the first answer was rejected', 5, 1, 2)])
     expect(rig.classifyStates).toHaveLength(0) // NEVER re-classify a retry
-    expect(tierFor(10)).toBe(2)
+    expect(tierFor(RIG_SESSION_ID, 10)).toBe(2)
     expect(rig.warnings).toEqual([])
     expect(await readJsonl(ledger)).toEqual([]) // the floor path logs no route row
     // §3.5 conformance: NO queued status row — the typed followup the judge
@@ -188,10 +188,10 @@ describe('moa router mechanism (D3.2 admission form)', () => {
     const rig = makeRig()
     rig.core.arming.noteBootPair({ ...BOOT_PAIR })
     rig.core.arming.noteUserSelection({ provider: 'mock', model: 'custom' })
-    rig.core.bookkeeping.recordFloor(5, 2)
+    rig.bookkeeping.recordFloor(5, 2)
     await rig.claim(10, [escalationOpening('the first answer was rejected', 5, 1, 2)])
     expect(rig.classifyStates).toHaveLength(0)
-    expect(tierFor(10)).toBeUndefined()
+    expect(tierFor(RIG_SESSION_ID, 10)).toBeUndefined()
   })
 
   // F-3 (TLA `strict-crash-resume`): the in-memory bookkeeping is lost on
@@ -201,27 +201,27 @@ describe('moa router mechanism (D3.2 admission form)', () => {
   // fall back to the launch-time selection.
   it('F-3: crash/resume between escalation dispatch and the retry turn — floor restored from the durable followup, never fail-open', async () => {
     const rig = makeRig() // fresh bookkeeping == the post-resume process: NO recordFloor / recordRetryUsed
-    expect(rig.core.bookkeeping.floorFor(5)).toBeUndefined()
+    expect(rig.bookkeeping.floorFor(5)).toBeUndefined()
     await rig.claim(10, [escalationOpening('the first answer was rejected', 5, 1, 2)])
     expect(rig.classifyStates).toHaveLength(0) // still never re-classify a retry
-    expect(tierFor(10)).toBe(2) // escalation floor (toTier 2), NOT the boot 0
+    expect(tierFor(RIG_SESSION_ID, 10)).toBe(2) // escalation floor (toTier 2), NOT the boot 0
     // The restored entry also counts the escalation that already happened,
     // so a resumed chain cannot silently exceed max-escalations.
-    expect(rig.core.bookkeeping.stateFor(5)).toEqual({ tierFloor: 2, retriesUsed: 1 })
+    expect(rig.bookkeeping.stateFor(5)).toEqual({ tierFloor: 2, retriesUsed: 1 })
   })
 
   it('F-3: a restored floor never lowers a live floor already above the record', async () => {
     const rig = makeRig()
-    rig.core.bookkeeping.recordFloor(5, 3)
+    rig.bookkeeping.recordFloor(5, 3)
     await rig.claim(10, [escalationOpening('rejected', 5, 1, 2)])
-    expect(tierFor(10)).toBe(3)
-    expect(rig.core.bookkeeping.floorFor(5)).toBe(3)
+    expect(tierFor(RIG_SESSION_ID, 10)).toBe(3)
+    expect(rig.bookkeeping.floorFor(5)).toBe(3)
   })
 
   it('F-3: a malformed durable record (tier out of range) is refused loudly, not applied', async () => {
     const rig = makeRig()
     await rig.claim(10, [escalationOpening('rejected', 5, 1, 99)])
-    expect(tierFor(10)).toBeUndefined()
+    expect(tierFor(RIG_SESSION_ID, 10)).toBeUndefined()
     expect(rig.warnings.some((w) => w.includes('escalation floor'))).toBe(true)
   })
 
