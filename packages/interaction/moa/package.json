@@ -20,6 +20,10 @@
       "types": "./lib/sanitizer.d.ts",
       "default": "./lib/sanitizer.js"
     },
+    "./provider": {
+      "types": "./lib/provider/registration.d.ts",
+      "default": "./lib/provider/registration.js"
+    },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },

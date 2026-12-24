@@ -18,6 +18,8 @@ import {
   LlmAdapter,
   resolveRetryPolicy,
   type GenerateOptions,
+  type LlmModelInfo,
+  type LlmProviderInfo,
   type LlmResolvedModelInfo,
   type ReasoningEffortId,
   type ResolvedRetryPolicy,
@@ -30,6 +32,7 @@ import { tierRouteVariables } from '../router-tiers.ts'
 import { ladderSnapshot, TIER_ALIASES } from '../tiers.ts'
 import type { MoaRouteBackend } from '../router-arming.ts'
 import type { MoaSettings } from '../settings.ts'
+import { MoaCatalog } from './catalog.ts'
 import {
   createProviderPendingState,
   type OpeningClassificationOutcome,
@@ -79,6 +82,8 @@ export interface MoaProviderAdapterDeps {
   fetchImpl?: (typeof fetch) | undefined
   /** Advertised model metadata for a concrete tier route (effort re-clamp). */
   resolveModelInfo?: ((provider: string, model: string, signal?: AbortSignal) => Promise<LlmResolvedModelInfo>) | undefined
+  /** `llm/models-updated` emission seam for the catalog's recomputes (§4.10). */
+  emitModelsUpdated?: (() => void) | undefined
   /** Forward one request through the harness LLM runtime (`ctx.llm.stream`). */
   stream(options: GenerateOptions): AsyncIterable<StreamChunk>
   /** Publication sink (ledger/status rows; absent = in-memory only). */
@@ -134,9 +139,17 @@ function terminalChunk(failure: ProviderTerminalFailure): StreamChunk {
 export class MoaProviderAdapter extends LlmAdapter {
   /** The per-session provider-form state machine (observability/tests). */
   readonly pending: ProviderPendingState
+  /** The catalog answers (`providerInfo`/`listModels`/`resolveModel`, §4.10). */
+  readonly catalog: MoaCatalog
 
   constructor(private readonly deps: MoaProviderAdapterDeps) {
     super()
+    this.catalog = new MoaCatalog({
+      routes: () => deps.routes(),
+      resolveModelInfo: deps.resolveModelInfo,
+      emitModelsUpdated: deps.emitModelsUpdated,
+      warn: deps.warn,
+    })
     const fallback = deps.fallbackTier
     const classify = deps.classify ?? createAdapterClassifier(deps)
     const pendingDeps: ProviderPendingDeps = {
@@ -159,6 +172,21 @@ export class MoaProviderAdapter extends LlmAdapter {
    */
   override providerRetryPolicy(_provider: string): ResolvedRetryPolicy {
     return MOA_PROVIDER_RETRY_POLICY
+  }
+
+  /** Catalog answers (§4.2/§4.10): the provider display entry. */
+  override providerInfo(provider: string): LlmProviderInfo {
+    return this.catalog.providerInfo(provider)
+  }
+
+  /** Picker posture (§4.2): empty when no resolvable ladder exists, one entry otherwise. */
+  override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+    return Promise.resolve(this.catalog.listModels(provider))
+  }
+
+  /** Session-independent exact model metadata (§4.10). */
+  override resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
+    return this.catalog.resolveModel(provider, model, _signal)
   }
 
   /** The `agent/inbox/claimed` seam for the provider gate (detached classification). */
