@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 36** — three seats in flight (critic native
+Status: **Draft for review, round 37** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -609,10 +609,11 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        the walk proceeds) has its own unit fixture — the
        DEGRADE-PATH cell in §8's recovery matrix (grep
        "DEGRADE-PATH unit fixture"). (G-retry-full, S4, adds the
-       crash-window family: the live barrier asserting the chain and
-       retry count, the controlled serve-row-fold fixture asserting
-       the restored floor, and the claim-authority replay fixture —
-       each assertion in its own seat, codex-r35) —
+       crash-window family: the live barrier asserting the chain,
+       retry count, and monotonic second-dispatch recovery, the
+       controlled serve-row-fold fixture asserting the restored
+       floor, and the claim-authority replay fixture — each
+       assertion in its own seat, codex-r35/r36) —
        the binding write's sole companion update, both being the
        §6-named exception pair (IN-MEMORY ONLY — the durable route row
        of an
@@ -1151,9 +1152,15 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   barrier — restart the DSH SERVER process (the bookkeeping owner: its
   in-memory EscalationBookkeeping dies with it), in the explicit
   sequence: boot the isolated harness, force the reject and let the
-  dispatch land (DETERMINISTIC FLUSH, critic-r32: the probe polls
-  routing.jsonl for the escalation/floor rows the barrier's
-  assertions depend on before SIGTERMing), SIGTERM the server,
+  dispatch land (DETERMINISTIC DURABLE WITNESS, critic-r32/r36 +
+  codex-r36: the probe awaits the dispatch's typed `moa-escalation`
+  event as a DURABLE READ — the session log is the restore's actual
+  input AND a harness-owned artifact (never the S4-scheduled
+  routing.jsonl writer, codex-r36 slice dependency); "durable" means
+  a persisted read: await a `session/flush` checkpoint or read the
+  persisted JSONL artifact, never the in-memory event API whose
+  appends ride a write-behind window, 代席-r36) before SIGTERMing),
+  SIGTERM the server,
   restart it with the same profile,
   resume the SAME session id, then drive the retry turn. Assert the
   floor is served and the retry count preserved — proving rebuild from
@@ -1212,12 +1219,20 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   force the first reject (first dispatch, marked retry turn), let
   the marked retry forward and climb, then drive the SECOND
   ESCALATION DISPATCH from that still-eligible MARKED turn (probe
-  profile pins `max-escalations >= 2`), THEN SIGTERM after the
-  second followup is DURABLE (the probe polls the SESSION LOG for
-  the typed `moa-escalation` event — the restore's actual input,
+  profile pins `max-escalations >= 2`), with a PROBE-OWNED CLAIM
+  HOLD on the second followup (codex-r36 race hold: the probe
+  injects a harness barrier holding the second followup's inbox
+  claim pending, so its retry turn cannot race to completion before
+  the SIGTERM — released after restart), THEN SIGTERM after the
+  second followup is DURABLE in the SESSION LOG (a DURABLE READ:
+  await a `session/flush` checkpoint or read the persisted JSONL
+  artifact — never the in-memory event API riding the write-behind
+  window, critic-r36/代席-r36 — for the typed `moa-escalation`
+  event, the restore's actual input,
   not the routing.jsonl telemetry — codex-r35 flush correction),
   restart, resume the same session id, and drive the second
-  followup's retry turn (a NEW turn: protocol-legal). Assert the
+  followup's retry turn (a NEW turn: protocol-legal; the probe
+  asserts it carries the second dispatch's provenance). Assert the
   chain restores under the monotonic read and the retry count is
   preserved — the live probe does NOT and CANNOT assert the
   serve-row fold (a second dispatch's toTier exceeds the climbed
@@ -1785,7 +1800,25 @@ switch.
   family restated as THREE fixtures (live barrier / controlled
   serve-row fold / claim-authority replay, each assertion in its own
   seat); §4.4's reference updated to the family shape.
-- **R36** (this revision): all three seats verify the r35 folds +
+- **R36** (`bf3ed70b`): critic GO-WITH-CHANGES (P2s: the S3
+  barrier still witnesses routing.jsonl while S4 uses the session
+  log — one restore input, two witnesses; "polls the SESSION LOG"
+  unpinned to a durable read — the in-memory event API rides a
+  write-behind window). substitute GO-WITH-CHANGES (the same
+  durability pin as P2; verified the flush semantics against the
+  linked harness checkout). codex NO-GO (2 P1: the live barrier can
+  race the retry it needs to recover — no hold keeps the second
+  retry pending before the SIGTERM; the S3 gate waits for ledger
+  output scheduled in S4). v4.35 folds all: BOTH crash-restart
+  fixtures witness the SESSION LOG as a DURABLE READ (await a
+  session/flush checkpoint or read the persisted JSONL artifact —
+  never the in-memory event API; the S3 dependency drops to the
+  harness-owned session log, never the S4 writer, codex-r36); the
+  S4 (a) probe injects a PROBE-OWNED CLAIM HOLD on the second
+  followup (its retry cannot race the SIGTERM; released after
+  restart, provenance asserted on the new turn); §4.4's family
+  summary names the monotonic leg.
+- **R37** (this revision): all three seats verify the r36 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
