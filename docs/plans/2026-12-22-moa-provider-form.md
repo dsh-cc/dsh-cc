@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 35** — three seats in flight (critic native
+Status: **Draft for review, round 36** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -608,9 +608,11 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        residual's degrade path (floor falls back to the chain max;
        the walk proceeds) has its own unit fixture — the
        DEGRADE-PATH cell in §8's recovery matrix (grep
-       "DEGRADE-PATH unit fixture"). (G-retry-full, S4, adds the flushed-path
-       crash-window fixture asserting the restored floor and retry
-       count) —
+       "DEGRADE-PATH unit fixture"). (G-retry-full, S4, adds the
+       crash-window family: the live barrier asserting the chain and
+       retry count, the controlled serve-row-fold fixture asserting
+       the restored floor, and the claim-authority replay fixture —
+       each assertion in its own seat, codex-r35) —
        the binding write's sole companion update, both being the
        §6-named exception pair (IN-MEMORY ONLY — the durable route row
        of an
@@ -1203,37 +1205,40 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   ID), and the live probe's scope is RESTART FLOOR RECOVERY — the
   recovered claim serves at the restored floor with the retry count
   preserved (a same-turn re-claim through the live harness is
-  out-of-protocol, never probed) — the CRASH-WINDOW case is split
-  (codex-r34 final shape):
-  (a) the LIVE probe keeps the SIGTERM window between a
-  climb-above-max forward and the next dispatch (DETERMINISTIC FLUSH:
-  the probe polls the routing.jsonl for the higher serve row and
-  SIGTERMs only after it appears) and asserts ONLY the barrier facts
-  — the chain and retry count are preserved across restart, and a
-  SECOND ESCALATION DISPATCH of the same origin restores under the
-  monotonic read (the probe profile pins `max-escalations >= 2`; a
-  silent-resume recovered turn is judge-INELIGIBLE, so the second
-  dispatch is driven from an eligible MARKED turn — the live probe
-  does NOT and CANNOT assert the serve-row fold: a second dispatch's
-  toTier exceeds the climbed rung, so its restore floor would mask
-  the fold, codex-r34);
+  out-of-protocol, never probed) — and the crash-window family is
+  three separate fixtures (codex-r34/r35 final shape):
+  (a) the LIVE probe asserts ONLY the barrier facts, with the second
+  dispatch driven BEFORE the SIGTERM (codex-r35 ordering): boot,
+  force the first reject (first dispatch, marked retry turn), let
+  the marked retry forward and climb, then drive the SECOND
+  ESCALATION DISPATCH from that still-eligible MARKED turn (probe
+  profile pins `max-escalations >= 2`), THEN SIGTERM after the
+  second followup is DURABLE (the probe polls the SESSION LOG for
+  the typed `moa-escalation` event — the restore's actual input,
+  not the routing.jsonl telemetry — codex-r35 flush correction),
+  restart, resume the same session id, and drive the second
+  followup's retry turn (a NEW turn: protocol-legal). Assert the
+  chain restores under the monotonic read and the retry count is
+  preserved — the live probe does NOT and CANNOT assert the
+  serve-row fold (a second dispatch's toTier exceeds the climbed
+  rung, so its restore floor would mask the fold, codex-r34);
   (b) the SERVE-ROW FOLD is asserted in the CONTROLLED unit fixture
   — the chain held at its FIRST dispatch (lower toTier), the higher
   serve row flushed into a fixture routing.jsonl, the restore entry
   driven directly (no dispatch, no claim): assert the restored floor
   equals the climb-above served rung and nothing else (the fold's
-  only unmasked home, codex-r34) — pinned on a
-  POSITIVE evidence case: the restart happens AFTER the retry turn's
-  route row and status row have both been written, and the re-claim is
-  driven as a SAME-TURN replay (the replay turn ID is established
-  INDEPENDENTLY — recorded pre-restart and used to drive the replay
-  claim, not derived FROM the authority match the claim itself must
-  produce; the probe asserts the recovered claim's turn ID equals that
-  pre-restart record, since driving a NEW turn would never exercise
-  the authority match), so the
-  recovered claim hits non-empty authorities and must serve SILENTLY
-  with ZERO new route/status rows (an empty-authority pass proves
-  nothing, codex-r28/r29).
+  only unmasked home, codex-r34);
+  (c) the CLAIM-AUTHORITY replay is its OWN controlled fixture
+  (separated from (b) by critic-r35/codex-r35): the restart happens
+  AFTER the retry turn's route row and status row have both been
+  written, and the re-claim is driven as a SAME-TURN replay (the
+  replay turn ID is established INDEPENDENTLY — recorded
+  pre-restart and used to drive the replay claim, not derived FROM
+  the authority match the claim itself must produce; the probe
+  asserts the recovered claim's turn ID equals that pre-restart
+  record), so the recovered claim hits non-empty authorities and
+  must serve SILENTLY with ZERO new route/status rows (an
+  empty-authority pass proves nothing, codex-r28/r29).
 - **S5**: G-stamp/G-dual-mount; manifest + parity; package README sections.
 
 ## 10. Risks
@@ -1764,7 +1769,23 @@ switch.
   schema enumeration updated to the three flavors; TWO-ORIGINS's B
   evidence is fallback-reasoned no-cache (catching either retired
   filter's residue).
-- **R35** (this revision): all three seats verify the r34 folds +
+- **R35** (`60629482`): critic GO-WITH-CHANGES (one P2: the split
+  edit dragged the POSITIVE-evidence paragraph onto leg (b)'s
+  anchor). substitute GO-WITH-CHANGES (the same co-mingling as a nit;
+  both r34 P2s RESOLVED — stop-count reached on that line). codex
+  NO-GO (P1: the live sequence has no post-restart trigger for the
+  second dispatch — the mark dies with the process, same-turn
+  recovery is judge-ineligible, a fresh prompt cannot carry the old
+  origin; P2s: the flush condition watches routing.jsonl telemetry
+  while the restore reads session-log events; the authority replay
+  conflated with the no-claim fold fixture). v4.34 folds all: the
+  second dispatch driven BEFORE the SIGTERM (from the still-eligible
+  marked turn; SIGTERM only after the second followup is durable in
+  the SESSION LOG — the restore's actual input); the crash-window
+  family restated as THREE fixtures (live barrier / controlled
+  serve-row fold / claim-authority replay, each assertion in its own
+  seat); §4.4's reference updated to the family shape.
+- **R36** (this revision): all three seats verify the r35 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
