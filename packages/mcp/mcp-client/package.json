@@ -41,6 +41,7 @@
     "@deepseek-ai/dsh-credentials": "link:../../../../deepseek-harness/packages/credentials/credentials",
     "@deepseek-ai/dsh-credentials-local": "link:../../../../deepseek-harness/packages/credentials/credentials-local",
     "@deepseek-ai/dsh-llm": "link:../../../../deepseek-harness/packages/llm/llm",
+    "@deepseek-ai/dsh-session-data-persisted": "link:../../../../deepseek-harness/packages/session/session-data-persisted",
     "@deepseek-ai/dsh-session-projection": "link:../../../../deepseek-harness/packages/session/session-projection",
     "@deepseek-ai/dsh-skill": "link:../../../../deepseek-harness/packages/skill/skill",
     "@deepseek-ai/dsh-subprocess": "link:../../../../deepseek-harness/packages/subprocess/subprocess",

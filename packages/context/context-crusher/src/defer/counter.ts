@@ -58,6 +58,8 @@ export function shouldCountRequest(
   options: GenerateOptions,
   owningSessionIds: ReadonlySet<string>,
 ): boolean {
+  // The moa provider-form inner forward carries `purpose: 'moa-forward'` and is
+  // the SAME physical stream the outer moa request already counted (§4.8).
   if (options.purpose !== undefined) return false
   if (options.sessionId === undefined) return false
   return owningSessionIds.has(String(options.sessionId))

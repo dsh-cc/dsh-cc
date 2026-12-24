@@ -157,8 +157,8 @@ export interface ContextRoutingHost {
   readSettings(): MoaSettings
   /** The runtime ladder view (`ladderSnapshot`) for the applied-index collapse. */
   ladder(): TierLadder | undefined
-  /** Armed and still holding no explicit user model write. */
-  isArmed(): boolean
+  /** Armed and still holding no explicit user model write (session-keyed, §4.6). */
+  isArmed(agent?: unknown): boolean
   /** The per-use runner binding; undefined when the service is absent. */
   decisions(agent: unknown): BoundDecisionRunner | undefined
   /** The untouched legacy classify — shadow mode's deciding half. */
@@ -168,7 +168,7 @@ export interface ContextRoutingHost {
   /** FailOpenServe: re-select the live (user/base) pair. */
   serveLive(agent: Agent, live: ModelSelection | undefined): void
   /** Park the decision for the claim bind (turn number, row, sticky tier). */
-  park(entry: ContextPendingAdmission): void
+  park(entry: ContextPendingAdmission, agent?: unknown): void
   now(): number
 }
 
@@ -322,13 +322,13 @@ export function createContextRouting(host: ContextRoutingHost): ContextRouting {
       if (myGeneration !== generation) return
       if (decision.tier === undefined) {
         host.serveLive(agent, live)
-        host.park({ opening, tier: undefined, row: { ...decision.row, ...v2 } })
+        host.park({ opening, tier: undefined, row: { ...decision.row, ...v2 } }, agent)
         return
       }
       const applied = await host.applyTier(agent, decision.tier, live, signal)
       if (!applied) {
         host.serveLive(agent, live)
-        host.park({ opening, tier: undefined, row: { ...decision.row, ...v2 } })
+        host.park({ opening, tier: undefined, row: { ...decision.row, ...v2 } }, agent)
         return
       }
       const appliedAlias = tierAt(decision.tier)
@@ -336,7 +336,7 @@ export function createContextRouting(host: ContextRoutingHost): ContextRouting {
         opening,
         tier: decision.tier,
         row: { ...decision.row, ...v2, ...(appliedAlias === undefined ? {} : { appliedTier: appliedAlias }) },
-      })
+      }, agent)
     }
 
     /**
@@ -346,7 +346,7 @@ export function createContextRouting(host: ContextRoutingHost): ContextRouting {
     const failOpen = async (reason: ContextRoutingFallbackReason, latencyMs: number): Promise<void> => {
       if (mode === 'active') {
         host.serveLive(agent, live)
-        host.park({ opening, tier: undefined, row: { mode, v2: true, fallbackReason: reason, latencyMs, truncated: false, criteriaRevision: ROUTING_CRITERIA_REVISION } })
+        host.park({ opening, tier: undefined, row: { mode, v2: true, fallbackReason: reason, latencyMs, truncated: false, criteriaRevision: ROUTING_CRITERIA_REVISION } }, agent)
         return
       }
       await finishLegacy({ mode, v2: true, fallbackReason: reason, v2LatencyMs: latencyMs })
@@ -416,7 +416,7 @@ export function createContextRouting(host: ContextRoutingHost): ContextRouting {
     const changed = (): ContextRoutingFallbackReason | undefined => {
       if (myGeneration !== generation) return 'stale-generation'
       if (JSON.stringify(host.readSettings().contextRouting) !== settingsHash) return 'settings-changed'
-      if (!host.isArmed()) return 'identity-changed'
+      if (!host.isArmed(agentLike)) return 'identity-changed'
       if (captureSession(agentLike)?.id !== session.id) return 'identity-changed'
       let again: DecisionRouteIdentity | undefined
       try {
@@ -492,7 +492,7 @@ export function createContextRouting(host: ContextRoutingHost): ContextRouting {
         ...(suggestedAlias === undefined ? {} : { suggestedTier: suggestedAlias, argmaxTier: suggestedAlias }),
         probabilities,
       },
-    })
+    }, agent)
   }
 
   return { route, dispose }

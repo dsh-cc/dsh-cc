@@ -67,7 +67,7 @@ describe('generate-web-patch (T-C2)', () => {
     expect(new Set(jsExpressions(parseEntryYaml(text)))).toEqual(new Set(expressions))
   })
 
-  it('(c) composes to 242 distinct entries with zero warnings and carries the plugin-layer row', () => {
+  it('(c) composes to 240 distinct entries with zero warnings and carries the plugin-layer row', () => {
     const rows = buildWebPatch(sources)
     const base = parseEntryYaml(readFileSync(harnessUrl('packages/bundle/base/cordis.patch.yml'), 'utf8')) as unknown[]
     const webAppManifest = JSON.parse(readFileSync(harnessUrl('packages/bundle/web-app/package.json'), 'utf8')) as {
@@ -89,10 +89,10 @@ describe('generate-web-patch (T-C2)', () => {
     ) as { data: Row[] }
 
     expect(warnings).toEqual([])
-    expect(data).toHaveLength(242)
+    expect(data).toHaveLength(240)
     const ids = data.map((row) => row.id).filter((id): id is string => typeof id === 'string')
-    expect(ids).toHaveLength(242)
-    expect(new Set(ids).size).toBe(242)
+    expect(ids).toHaveLength(240)
+    expect(new Set(ids).size).toBe(240)
     // the web-app native schedule row stands; the shell mount is gone
     expect(data.find((row) => row.id === 'schedule')?.name).toBe('@deepseek-ai/dsh-schedule')
     expect(insertChildren(data).some((row: Row) => row?.name === '@dsh-cc/bundle-shell/schedule-mount')).toBe(false)

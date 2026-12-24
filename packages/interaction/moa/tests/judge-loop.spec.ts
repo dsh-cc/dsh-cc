@@ -20,7 +20,7 @@ import { installModelSelection, type Agent } from '@deepseek-ai/dsh-agent'
 import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-mock'
 import { createAcceptanceJudge, type JudgeDeps } from '../src/judge.ts'
 import { createRequestRouter, type ArmingValidation, type RequestRouter, type RouterDeps } from '../src/router.ts'
-import { ArmingMachine, EscalationBookkeeping, type MoaCore, type MoaSettings } from '../src/index.ts'
+import { ArmingMachine, SessionEscalationBookkeeping, type MoaCore, type MoaSettings } from '../src/index.ts'
 import { routes as tierRoutes, GAUGE_ROUTE } from './rig.ts'
 import { getCapturedOpening as captureAt, resetRuntimeCore, setRuntimeCore, tierFor } from '../src/runtime-state.ts'
 
@@ -85,8 +85,7 @@ async function setupLoop(mainScript: Script, options: LoopOptions = {}): Promise
   }
   const arming = new ArmingMachine(() => settings.enabled)
   arming.arm()
-  const bookkeeping = new EscalationBookkeeping()
-  const core: MoaCore = { arming, bookkeeping, warnedReasons: new Set<string>() }
+  const core: MoaCore = { arming, bookkeeping: new SessionEscalationBookkeeping(), warnedReasons: new Set<string>() }
   const validation: ArmingValidation = { ok: true }
   // Production parity: the assemble seam's boot-pair note and the arming
   // observes route through the shared runtime-state singletons (apply()
@@ -138,8 +137,8 @@ async function setupLoop(mainScript: Script, options: LoopOptions = {}): Promise
 
   const judgeDeps: JudgeDeps = {
     readSettings: () => settings,
-    getCapturedOpening: (turnId) => captureAt(turnId),
-    tierFor: (turnId) => tierFor(turnId),
+    getCapturedOpening: (sessionId, turnId) => captureAt(sessionId, turnId),
+    tierFor: (sessionId, turnId) => tierFor(sessionId, turnId),
     routes: () => tierRoutes() as never,
     resolveBackend: () => ({ baseURL: 'http://127.0.0.1:9' }),
     fetchImpl,
@@ -218,7 +217,7 @@ describe('moa acceptance judge — integration (real agent loop)', () => {
     // Retry identity + counter (origin seq is the opening user/message event
     // seq — read it back from the escalate ledger row).
     const escalated = (await pollJsonl<{ type: string; originSeq: number }>(rig.routingLedger, 1))[0]
-    expect(rig.core.bookkeeping.stateFor(escalated.originSeq)).toMatchObject({ tierFloor: 2, retriesUsed: 1 })
+    expect(rig.core.bookkeeping.forSession('moa-judge').stateFor(escalated.originSeq)).toMatchObject({ tierFloor: 2, retriesUsed: 1 })
   }, 30_000)
 
   it('single row + deriveMessages continuation: the typed followup IS the escalation status row', async () => {
@@ -271,7 +270,7 @@ describe('moa acceptance judge — integration (real agent loop)', () => {
     await new Promise((resolve) => setTimeout(resolve, 50)) // settle the retry turn's judge gate
     expect(rig.acceptStates).toHaveLength(1)
     const escalated = (await pollJsonl<{ type: string; originSeq: number }>(rig.routingLedger, 1))[0]
-    expect(rig.core.bookkeeping.stateFor(escalated.originSeq)).toMatchObject({ tierFloor: 2, retriesUsed: 1 })
+    expect(rig.core.bookkeeping.forSession('moa-judge').stateFor(escalated.originSeq)).toMatchObject({ tierFloor: 2, retriesUsed: 1 })
   }, 30_000)
 
   it('automatic chain with maxEscalations 2: one original-sequence entry, monotonic floors, exact retries (§3.3.5)', async () => {
@@ -292,7 +291,7 @@ describe('moa acceptance judge — integration (real agent loop)', () => {
       [2, 3],
     ])
     expect(new Set(rows.map((row) => row.originSeq)).size).toBe(1) // ONE original-sequence entry
-    expect(rig.core.bookkeeping.stateFor(rows[0].originSeq)).toEqual({ tierFloor: 3, retriesUsed: 2 })
+    expect(rig.core.bookkeeping.forSession('moa-judge').stateFor(rows[0].originSeq)).toEqual({ tierFloor: 3, retriesUsed: 2 })
   }, 30_000)
 
   it('shadow: judge called on tool turns too, verdict logged eligible:false, no followup', async () => {
