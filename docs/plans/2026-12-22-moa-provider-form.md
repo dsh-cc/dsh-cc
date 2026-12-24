@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 43** — three seats in flight (critic native
+Status: **Draft for review, round 44** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -288,23 +288,18 @@ Claim handling:
    `ctx.llm.stream` entry point fails type checking until the
    augmentation lands — the declaration moves with the forward, not
    with S4's ledger work).
-   TOOL PROJECTION CONTRACT (codex-r39/r40, runtime-corrected): the
-   OUTER dispatch runs `projectToolUpdates` against the moa CATALOG
-   ENTRY BEFORE the moa adapter is invoked — an entry declaring
-   `toolUpdate: undefined` would strip developer messages and clear
-   `deferLoading` there, and the spread preserves the ALREADY
-   PROJECTED request (the inner tier's incomplete-history fallback
-   would then emit immediate tool declarations — codex-r40's exact
-   finding). The moa catalog entry therefore DECLARES
-   `toolUpdate: 'addition-only'` (the preservation choice: the outer
-   projection keeps developer messages, tool declarations, and every
-   `deferLoading` flag intact — the LAXEST single value the harness
-   offers), so the raw materials reach the moa adapter UNCHANGED and
-   the projection runs ONCE, at the INNER tier's dispatch, against
-   that tier's own `resolveModelInfo` (an `addition-only` tier keeps
-   its deferred declarations; a tier with laxer semantics receives
-   the preserved materials and projects them itself; the moa adapter
-   never re-projects, never strips, never clears). Same rule for
+   TOOL PROJECTION CONTRACT (codex-r39→r43, ONE RULE): the OUTER
+   dispatch runs `projectToolUpdates` against the moa CATALOG ENTRY
+   BEFORE the moa adapter is invoked — `undefined` strips developer
+   messages and deferLoading there; `'addition-only'` REBASES
+   removals and first-additions-to-empty, stranding active tools
+   (codex-r40/r42, run-verified); so the moa catalog entry DECLARES
+   `toolUpdate: 'in-history'` — the maximally-preserving mode: the
+   outer pass PRESERVES the update messages and message IDs, the
+   raw materials reach the moa adapter unchanged, and the INNER
+   tier's own projection (against its own `resolveModelInfo`)
+   reproduces the DIRECT-tier wire. The moa adapter never
+   re-projects, never strips, never clears. Same rule for
    MODALITY (codex-r40): the moa entry declares `inputModalities`
    as the UNION of the ladder's individually resolvable routes' input
    modalities (an image-capable tier keeps images on the wire; the
@@ -314,25 +309,14 @@ Claim handling:
    image blocks with the harness's stable placeholders
    (`projectImagesForTextModel` at the inner route — never at the
    moa entry). §4.10's intersection line is correspondingly UNION for
-   this dimension. TOOL-HISTORY MODE (codex-r42, run-verified): the
-   moa entry declares `toolUpdate: 'in-history'` — the
-   maximally-preserving mode. The outer `addition-only` projection
-   REBASES tool history on removals and first additions to an empty
-   set, dropping update messages an `addition-only` inner tier then
-   strands (a tool can go missing entirely — codex-r42 ran both
-   passes on the harness's own deferred-tools request-3 sequence);
-   the outer `in-history` pass PRESERVES the update messages and
-   message IDs, so the inner tier's own projection reproduces the
-   DIRECT-tier wire exactly (same request, same sequence, no moa in
-   between — the preservation standard, replacing r41's
-   functional-equivalence descope). §8's DEFERRED-TOOL named case
-   pins the harness's own request-3 sequence and asserts the
+   this dimension. The DEFERRED-TOOL named case in §8 pins the
+   harness's own deferred-tools request-3 sequence and asserts the
    activation reaches the wire (tool_addition or an immediate
-   declaration, whichever the DIRECT tier itself would send); the
-   MIXED-MODALITY case is unchanged. Residual, owned: a tier whose
-   own `toolUpdate` is undefined still strips its developer
-   messages — identical to that tier's direct behavior (never a
-   moa-caused difference).
+   declaration, whichever the DIRECT tier itself would send — the
+   direct-parity standard, replacing r41's functional-equivalence
+   descope). Residual, owned: a tier whose own `toolUpdate` is
+   undefined still strips its developer messages — identical to
+   that tier's direct behavior (never a moa-caused difference).
 6. **Outer retry policy**: `providerRetryPolicy('moa')` returns a fully
    resolved zero-retry policy whose exact `ResolvedRetryPolicy` shape is
    pinned against `dsh-llm/src/retry-policy.ts:63-81` at implementation
@@ -961,15 +945,18 @@ Additive fields on `routing.jsonl`:
   `moa/<any>` is rejected LOUD at arming time, and the SELF-ROUTE
   CHECK runs BEFORE any catalog metadata lookup so `resolveModel`
   never recurses through `moa/moa`, codex-r42).
-- OWNED RESIDUAL, generation drift (moved to its own bullet,
-  代席-r42 editorial): the outer preparation freezes the moa
+- The `settings/updated` trigger namespaces above INCLUDE
+  `model-aliases` (generation counter — an alias-only edit can
+  retarget a rung without any tier-provider refresh, so it is a
+  first-class trigger, codex-r43), AND each recompute emits
+  `llm/models-updated` (the harness's own event for this,
+  `dsh-llm/src/types.ts:26-31`) so pickers re-render.
+- OWNED RESIDUAL, generation drift (its own bullet,
+  代席-r42/r43 editorial): the outer preparation freezes the moa
   entry's model metadata, so a ladder update landing in the
   preparation-to-dispatch window can serve an image-capable tier
   the PLACEHOLDER from a then-text-only union (bounded, self-heals
-  on the next request; never asserted impossible)
-  and `model-aliases` namespaces (generation counter), AND each recompute
-  emits `llm/models-updated` (the harness's own event for this,
-  `dsh-llm/src/types.ts:26-31`) so pickers re-render.
+  on the next request; never asserted impossible).
 
 ### 4.11 Coexistence and presentation (n4/n5 fold)
 
@@ -1240,7 +1227,14 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   `tool_addition` carrying the activation).
   MIXED-MODALITY named case: an image-capable canned tier receives
   the image block intact; a text-only canned tier receives the
-  harness placeholder (inner-route projection).
+  harness placeholder (inner-route projection); CAPABILITY-EDIT leg
+  (codex-r43): a live `llm-pi-ai` `modelOverrides` input edit mid-
+  session (an image-added override on a canned tier provider) —
+  after the edit a NEWLY prepared request sends the image block
+  intact (the tier-namespace `settings/updated` invalidation
+  refreshed the union), pinned here rather than §4.10's promise
+  alone. The SELF-ROUTE ladder fixture runs in S3 (arming is S3's
+  surface).
 - **G-parity**: same on the TUI boot.
 - **G-acp**: the ACP lane composition (same preset tree) lists the route.
 - **G-fallback**: question server 500/timeout ⇒ fallback tier + reasons.
@@ -1287,7 +1281,10 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   S4 lands them (codex-r27 scheduling split; the S3 barrier asserts
   the recovery path, S4 asserts its publication authority).
 - **G-stamp**: stamps literal `{provider:'moa', model:'moa'}`; canned server's
-  request log proves the real wire route.
+  request log proves the real wire route; REPLAY STRIP (codex-r43):
+  an inner canned fixture that EMITS `replayState` in its finish —
+  the probe asserts `replayState` is ABSENT from the outer finish
+  chunk (the withdrawal §4.7 pins).
 - **G-account**: crusher fixture owns defer state; one physical request ⇒ each
   §4.8 consumer's counter +1 exactly; durable token-usage projection +1.
 - **G-dual-mount**: cc + vwa trees; entry survives either unmount; foreign
@@ -2080,7 +2077,26 @@ switch.
   a SELF-ROUTE ladder fixture); the DEFERRED-TOOL case pinned to a
   Messages-protocol fixture server; the generation-drift residual
   moved to its own bullet.
-- **R43** (this revision): all three seats verify the r42 folds +
+- **R43** (`41ca2d5c`): critic GO-WITH-CHANGES (no new P0/P1 —
+  the axis is satisfied; a P2 dangling `model-aliases` tail). 
+  substitute GO-WITH-CHANGES (the same splice as P2 + the
+  capability-edit fixture unseated + a nit). codex NO-GO (P1: the
+  §4.3 forward-contract preamble still carried the stale
+  `'addition-only'` declaration and the "projection runs ONCE"
+  claim alongside the new rule — an editing residue; P2s: the
+  capability-edit fixture unscheduled; the alias invalidation
+  stranded; G-stamp missing its replay assertion). v4.42 folds
+  all: the preamble rewritten as ONE rule (undefined strips,
+  addition-only rebases and strands, `in-history` preserves — the
+  inner tier's projection reproduces the direct wire; the
+  duplicated mode paragraph removed); the `model-aliases` trigger
+  and the recompute emission returned to the invalidation family
+  as their own bullet; the CAPABILITY-EDIT leg seated in G-route's
+  MIXED-MODALITY case (live pi-ai override edit, post-edit request
+  carries the image); the SELF-ROUTE fixture assigned to S3; the
+  G-stamp REPLAY STRIP assertion added (an inner fixture emitting
+  replayState, absent from the outer finish).
+- **R44** (this revision): all three seats verify the r43 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
