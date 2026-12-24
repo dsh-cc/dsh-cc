@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 44** — three seats in flight (critic native
+Status: **Draft for review, round 45** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -1228,12 +1228,15 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   MIXED-MODALITY named case: an image-capable canned tier receives
   the image block intact; a text-only canned tier receives the
   harness placeholder (inner-route projection); CAPABILITY-EDIT leg
-  (codex-r43): a live `llm-pi-ai` `modelOverrides` input edit mid-
-  session (an image-added override on a canned tier provider) —
-  after the edit a NEWLY prepared request sends the image block
-  intact (the tier-namespace `settings/updated` invalidation
-  refreshed the union), pinned here rather than §4.10's promise
-  alone. The SELF-ROUTE ladder fixture runs in S3 (arming is S3's
+  (codex-r43/r44): the leg's ladder starts ENTIRELY TEXT-ONLY (no
+  image-capable tier anywhere — reusing the mixed ladder's existing
+  image tier could pass on stale catalog metadata, codex-r44): a
+  live `llm-pi-ai` `modelOverrides` input edit mid-session adds
+  image capability to the canned tier provider — the probe asserts
+  the served wire CHANGES from the placeholder to the image block
+  on a NEWLY prepared request (fails if the outer catalog
+  invalidation is missing), pinned here rather than §4.10's
+  promise alone. The SELF-ROUTE ladder fixture runs in S3 (arming is S3's
   surface).
 - **G-parity**: same on the TUI boot.
 - **G-acp**: the ACP lane composition (same preset tree) lists the route.
@@ -2078,7 +2081,7 @@ switch.
   Messages-protocol fixture server; the generation-drift residual
   moved to its own bullet.
 - **R43** (`41ca2d5c`): critic GO-WITH-CHANGES (no new P0/P1 —
-  the axis is satisfied; a P2 dangling `model-aliases` tail). 
+  the axis is satisfied; a P2 dangling `model-aliases` tail).
   substitute GO-WITH-CHANGES (the same splice as P2 + the
   capability-edit fixture unseated + a nit). codex NO-GO (P1: the
   §4.3 forward-contract preamble still carried the stale
@@ -2096,8 +2099,20 @@ switch.
   carries the image); the SELF-ROUTE fixture assigned to S3; the
   G-stamp REPLAY STRIP assertion added (an inner fixture emitting
   replayState, absent from the outer finish).
-- **R44** (this revision): all three seats verify the r43 folds +
-  new-finding scan.
+- **R44** (`65444e5c`): critic **GO** (second consecutive clean
+  round — stop-count satisfied; 2 nits). substitute **GO** (all
+  four folds RESOLVED; no new findings — stop-count satisfied).
+  codex **GO-WITH-CHANGES** (the seat's first non-NO-GO verdict in
+  the series — all four r43 folds RESOLVED; NO new or open P0/P1:
+  one P2: the CAPABILITY-EDIT leg should start from an entirely
+  text-only ladder so the probe fails when the outer catalog
+  invalidation is missing; one nit: trailing whitespace in the
+  ledger). v4.43 folds both: the leg's ladder pinned text-only with
+  the placeholder→image wire change asserted; the whitespace
+  stripped.
+- **R45** (this revision): the confirmation round — all three
+  seats verify the v4.43 folds; with r44's clean P0/P1 axis this
+  completes two consecutive clean rounds on every seat line.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
 
