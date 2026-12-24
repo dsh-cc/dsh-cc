@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 17** — three seats in flight (critic native
+Status: **Draft for review, round 18** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -358,8 +358,13 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    published yet — an open floor whose retry has not landed marks the
    turn's provenance as escalation.
    (b) **Publication-authority rebuild (strict readers; provider-mode
-   filtered; r9-r13 folds)**: rebuild `postedTurns` for THIS session from the
-   two durable authorities, EACH filtered to this session's provider-form
+   scoped; sliding-window bounded)**: rebuild `postedTurns` for THIS
+   session from the two durable authorities, loading only the entries of
+   the SLIDING WINDOW relevant to the live turn window per §4.3's
+   retirement rule (recent turns of THIS session, same window that
+   retirement evicts beyond); anything older is treated as historical and
+   skipped, so an arbitrarily long resumed session rebuilds in boundedly
+   recent evidence, never the whole log. The two authorities are EACH filtered to this session's provider-form
    evidence: the session's ledger `route` rows restricted to
    `via: 'provider'` (admission/legacy rows never count, r12 normative
    filter), AND the session's durable `kind:'moa'` status rows restricted
@@ -415,21 +420,33 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
      provenance-matched turns only), create the `floor`/`refusal` record
      and serve it — publishing per the (b)-guarded transition (a `T`
      already posted suppresses its row per §4.3-7). LATE-FLOOR BINDING
-     (r15-r16 folds): when the escalation claim lands AFTER a silent
-     outcome is already frozen for the turn — of ANY disposition the
-     turn already served (classify-frozen, error, decision-resume, or
-     plain passthrough; observer-first leg or authority-first leg) —
-     the restored floor RAISES the remaining steps' serves of that
-     frozen outcome to `max(frozen route, floor)` — verdict, record,
-     and publication counts UNCHANGED: ZERO new route/status rows
-     (per-forward `serve` rows continue as the per-request telemetry,
-     codex-r16 split) — and a frozen outcome is never lowered and never
-     republished. THE CARVE'S OWN SHAPE: on `clean` with NOTHING frozen
-     yet for the turn, a fresh `floor`/`refusal` record is created and
-     published normally; on `clean` with a frozen outcome already
-     present, the carve adopts LATE-FLOOR BINDING instead of a new
-     publishable record (raise-and-keep, never replace-and-publish —
-     codex-r16 partition).
+     (r15-r17 folds; the FINAL frozen/unclean semantics) — given the
+     SAME composite's outcome and regardless of entry path:
+     - When NOTHING was served or frozen yet for the turn and the
+       escalation's floor is UNRESTORABLE ⇒ refusal birth per §4.3-7
+       (0 forwards / exactly one `type:'route'` row {cache:'floor',
+       bindOk:false, failure} / 0 status rows).
+     - When NOTHING was served or frozen yet for the turn and a floor
+       IS restored ⇒ serve the floor per the ordinary floor path
+       (provisionally published per §4.3-7).
+     - When ANY frozen outcome already exists for the turn (classify-
+       frozen published, silent-error, decision-resume, or plain
+       passthrough, of any entry leg) AND a floor IS restored ⇒ the
+       remaining steps' serves RAISE to `max(frozen route, floor)` on
+       the existing record — no new record, no new route/status rows
+       (per-forward `serve` telemetry continues), the published ledger
+       and verdict untouched. Raised assist rows on a decision-resume
+       keep the resume's NO-`cache` (it is NOT an acquisition); a serve
+       born FROM the floor keeps `cache:'floor'`.
+     - When a frozen outcome exists and the floor is UNRESTORABLE ⇒ the
+       frozen outcome simply keeps serving (the refusal outcome is NOT
+       replayed on a frozen turn — the refusal verdict itself was the
+       max frozen disposition of its own publish-once doctrine; log+
+       warn-once; terminal replay happens only when the turn had no
+       frozen disposition yet).
+   The carve consults the composite verdict BEFORE any of this runs;
+   on `clean` WITHOUT a frozen outcome it PUBLISHES (either above); on
+   `clean` WITH a frozen outcome it NEVER publishes again.
    Owned boundary: a silent resume never re-binds
    `tierFor(sessionId, turn)`, so the judge's provider-mark eligibility
    stays false for a turn spanning a restart — fail-safe, acceptable in
@@ -728,7 +745,7 @@ absent-preserving readers yield defaults.
 | LIVE-observed mid-turn switch INTO the moa route | transition turn (transition-origin `passthrough`): silent fallback for the turn's remaining steps; idle selection after turn N does NOT create one (turn N+1 classifies) |
 | recovery: provenance restored (open floor) | turn serves per restored floor/refusal; zero classification |
 | recovery: ANY authority reader erroring | silent fallback (fail-closed); warn-once; zero publish, zero classification |
-| authority match restricted by mode | only `via:'provider'` ledger rows (admission/legacy rows never stand in), and status rows admitted only when the row payload carries the {via:'provider'} marker the provider queuer sets (`kind:'moa'` alone never qualifies) |
+| authority match restricted by mode | only `via:'provider'` ledger rows (admission/legacy rows never stand in), and status rows admitted only when the row payload carries BOTH the `{via:'provider'}` marker AND a well-formed numeric `originTurnId`; a marked row missing/malformed on the ID is treated as an unmarked status row (ledger-route authority alone) |
 | recovery: `T` already published (dual-authority match) | serve `max(ledger-recorded tier, floor)` silently (zero re-classification, floor-rule consistent); status-row-only authority ⇒ serve `max(fallback, floor)` silently, warn-once |
 | recovery: `T` matched by a REFUSAL-shaped ledger row | replay `MOA_FLOOR_UNRESTORABLE`; zero forwards, zero new rows |
 | recovery: a turn serving after silent resume can never be judge-marked | `tierFor` stays unbound for it (fail-safe; the escalation floor itself stays restored) |
@@ -788,15 +805,18 @@ emission, forward effort strip, zero-retry policy shape, purpose
 augmentation, consumer skip pins, per-tree re-election incl. DUPLICATE
 reconciliation + deposit ordering + slot-owner catalog scope + ladder-
 divergence warn, session isolation (concurrent sessions incl. same turn
-numbers). Recovery case matrix FULL (canonical composite `refusal > authority error
-> decision match > restored-floor serve (provenance-bound only) > clean`,
+numbers). Recovery case matrix FULL (canonical composite literal `refusal-shaped
+match > ANY authority error > decision match > restored-floor serve
+(provenance-bound only) > clean` — identical to §4.3-2/§4.4-2(b)/(c),
 refusal replay as the ONLY error-surviving local action). Oracle columns:
 expected forwards / NEW route rows appended / DURABLE status rows
 CREATED this turn (queued rows expiring unserved do not count):
 {refusal+error+floor ⇒ 0/0/0 at ANY entry path (terminal replay only);
-clean+provenance-matched escalation with UNRESTORABLE floor ⇒ refusal
-birth per §4.3-3/§4.3-7 (0 forwards / 1 type:'route' row
-{cache:'floor', bindOk:false, failure} / 0 status rows);
+clean+provenance-matched escalation with UNRESTORABLE floor AND NOTHING
+FROZEN YET ⇒ refusal birth per §4.3-3/§4.3-7 (0 forwards / 1
+type:'route' row {cache:'floor', bindOk:false, failure} / 0 status rows);
+clean+provenance-matched WITH a frozen outcome ⇒ raise-and-keep 1/0/0
+(floor restorable) or frozen-continue 1/0/0 (unrestorable);
 decision+error ⇒ silent fallback 1/0/0; decision+floor ⇒ silent resume
 max(ledger,floor) 1/0/0 (a resume publishes NOTHING, status rows
 included); status-row-only match ⇒ silent resume max(fallback,floor)
@@ -805,6 +825,9 @@ included); status-row-only match ⇒ silent resume max(fallback,floor)
 both-unreadable ⇒ silent fallback 1/0/0; accepted both-lost window ⇒
 ordinary claim-class latch (a possible duplicate route row: 1/1/0-1) —
 each outcome READ FROM §4.3-2/§4.4-2/§4.9, none invented by this matrix;
+plus MARKER fixtures for the status authority: {marked well-formed,
+marked missing-originTurnId, marked malformed-originTurnId ⇒ decision-
+authority only, unmarked ⇒ never};
 across entry paths: claim-first; stream-first ((d), unknown-T oracle
 ONLY: 1/0/0 until the first claim binds); observer first-consume
 (rebuild fires there identically).
@@ -1098,7 +1121,21 @@ switch.
   refusal-birth cell added to §8 with its 0/1/0 counts; the marker
   conjunct is echoed identically at §4.9 and §4.4-2(b); the (c)
   composite literal is byte-identical to (b)'s.
-- **R17** (this revision): all three seats verify the r16 folds +
+- **R17** (`30050070`): codex NO-GO (carve-instructions-after-serve
+  contradiction, LATE-BINDING scope parked under clean-only, unrestorable
+  floor after freeze undefined, rebuild no cutoff, originTurnId test
+  coverage). critic GO-WITH-CHANGES (§8 lacks the v4.14 mechanisms'
+  oracle/test cells; two nits). substitute GO-WITH-CHANGES (the
+  clean+frozen+unrestorable joint state underdetermined, serve-row
+  cache for raised resume, remaining shorthands). v4.15 folds all: the
+  FINAL frozen semantics (restorable raise-and-keep vs unrestorable
+  frozen-continue vs nothing-frozen publish/birth), refusal birth
+  explicitly scoped to nothing-frozen, rebuild sliding-window bounded,
+  marker conjunct echoed identically across §6/§8/§4.4-2(b)/§4.9 incl.
+  fixtures for missing and malformed originTurnId, raised-resume
+  keeps no-cache while floor-born serve keeps 'floor', summary sites
+  quote one composite literal everywhere.
+- **R18** (this revision): all three seats verify the r17 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
