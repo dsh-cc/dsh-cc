@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 40** — three seats in flight (critic native
+Status: **Draft for review, round 41** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -282,21 +282,46 @@ Claim handling:
 
 5. Forward: `ctx.llm.stream({...options, provider: tier.provider,
    model: tier.model, purpose: 'moa-forward', reasoningEffort: clampedOrOmitted})`,
-   yielding every chunk except inner `replayState` (§4.7).
-   TOOL PROJECTION CONTRACT (codex-r39): the spread carries the outer
-   request's `toolHistory` and `tools` declarations THROUGH UNCHANGED
-   — including every `deferLoading` flag and the declaration order —
-   so the projection runs ONCE, at the INNER tier's dispatch (the
-   moa adapter never re-projects, never strips developer/tool-update
-   messages, never clears `deferLoading` on its own; the outer
-   dispatch's projection against the `moa` catalog entry —
-   `toolUpdate` undefined — is a NO-OP pass-through by this
-   contract, and the inner tier's own `resolveModelInfo` governs
-   `toolUpdate` semantics, e.g. `addition-only` tiers keep their
-   deferred declarations on the wire). §8's G-route carries a
-   DEFERRED-TOOL wire fixture: the canned tier server asserts the
-   wire shows the deferred tool's `defer_loading` flag intact and a
-   later tool activation lands as the tier's own tool-update shape —
+   yielding every chunk except inner `replayState` (§4.7). The
+   `'moa-forward'` key is DECLARED in the `LlmRequestPurposeMap`
+   augmentation in S1 with its first use (codex-r40: the typed
+   `ctx.llm.stream` entry point fails type checking until the
+   augmentation lands — the declaration moves with the forward, not
+   with S4's ledger work).
+   TOOL PROJECTION CONTRACT (codex-r39/r40, runtime-corrected): the
+   OUTER dispatch runs `projectToolUpdates` against the moa CATALOG
+   ENTRY BEFORE the moa adapter is invoked — an entry declaring
+   `toolUpdate: undefined` would strip developer messages and clear
+   `deferLoading` there, and the spread preserves the ALREADY
+   PROJECTED request (the inner tier's incomplete-history fallback
+   would then emit immediate tool declarations — codex-r40's exact
+   finding). The moa catalog entry therefore DECLARES
+   `toolUpdate: 'addition-only'` (the preservation choice: the outer
+   projection keeps developer messages, tool declarations, and every
+   `deferLoading` flag intact — the LAXEST single value the harness
+   offers), so the raw materials reach the moa adapter UNCHANGED and
+   the projection runs ONCE, at the INNER tier's dispatch, against
+   that tier's own `resolveModelInfo` (an `addition-only` tier keeps
+   its deferred declarations; a tier with laxer semantics receives
+   the preserved materials and projects them itself; the moa adapter
+   never re-projects, never strips, never clears). Same rule for
+   MODALITY (codex-r40): the moa entry declares `inputModalities`
+   as the UNION of the ladder's individually resolvable routes' input
+   modalities (an image-capable tier keeps images on the wire; the
+   outer modality intersection must not strip them before the walk
+   selects the tier) — and when the walk selects a TEXT-ONLY tier,
+   the INNER projection against that tier's own model info replaces
+   image blocks with the harness's stable placeholders
+   (`projectImagesForTextModel` at the inner route — never at the
+   moa entry). §4.10's intersection line is correspondingly UNION for
+   this dimension. §8's G-route carries a DEFERRED-TOOL wire fixture
+   (its own named case, not folded into the single-request smoke:
+   the DeepSeek Messages adapter, request sequence and wire
+   assertions pinned to the harness's own deferred-tools fixture —
+   `defer_loading` flags on the first request, `tool_addition`
+   carrying the later activation, codex-r40) and a MIXED-MODALITY
+   wire fixture (an image-capable canned tier receives the image
+   block intact; a text-only canned tier receives the placeholder):
    routing through moa changes NOTHING that reaches the wire.
 6. **Outer retry policy**: `providerRetryPolicy('moa')` returns a fully
    resolved zero-retry policy whose exact `ResolvedRetryPolicy` shape is
@@ -889,8 +914,15 @@ Additive fields on `routing.jsonl`:
     route at a time — meaningful even when collective ladder validation fails,
     keeping a degenerate-mode configuration's catalog honest); `reasoning`
     omitted only when the union itself is empty;
-  - `inputModalities` = ladder-wide intersection; uncomputable dimensions
-    omitted. The frozen carried effort is validated against exactly this union
+  - `inputModalities` = ladder-wide UNION (codex-r40 reversal of the
+    r8 intersection: the outer modality intersection must not strip
+    images before the walk selects an image-capable tier — the INNER
+    tier's own projection handles text-only selection); uncomputable
+    dimensions omitted.
+  - `toolUpdate` = `'addition-only'` (codex-r40: the preservation
+    declaration that keeps developer messages and `deferLoading`
+    flags through the outer projection — see the TOOL PROJECTION
+    CONTRACT in §4.3's forward step). The frozen carried effort is validated against exactly this union
     at call preparation (`dsh-llm/src/index.ts:905-937` rejects before the
     adapter sees the call), so union-wide-but-not-intersection effort always
     passes preparation and is then clamped per tier at the FORWARD boundary
@@ -1190,8 +1222,10 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   terminate via a DISPOSAL-BYPASSING path (SIGKILL-class — SIGTERM
   runs graceful disposal and would clear the inbox, codex-r37;
   wherever this barrier's reconciled-chain leg drives a second
-  pre-termination dispatch, the same hold and spliced-record
-  witness apply, critic-r37),
+  pre-termination dispatch, the same hold and spliced-record witness
+  apply — INCLUDING the queued-at-kill checkpoint assertion (the
+  second followup's exact ID remains queued at the kill checkpoint,
+  explicit on this leg too, codex-r40), critic-r37),
   restart it with the same profile,
   resume the SAME session id, then drive the retry turn. Assert the
   floor is served and the retry count preserved — proving rebuild from
@@ -1923,7 +1957,31 @@ switch.
   happened — the PRE-CLAIM boundary itself) at all three hold legs;
   G-catalog's degenerate assertions split (provider entry visible,
   model list empty); the stale phrase fixed.
-- **R40** (this revision): all three seats verify the r39 folds +
+- **R40** (`94352028`): codex NO-GO (the r39 tool-projection fold
+  judged NOT-RESOLVED — the pinned runtime runs `projectToolUpdates`
+  against the moa catalog entry BEFORE the adapter, so an undefined
+  `toolUpdate` strips developer messages and deferLoading and the
+  spread preserves the already-projected request; 2 new P1: the
+  outer modality INTERSECTION strips images before a vision tier
+  can be selected; S1's forward passes `'moa-forward'` to the typed
+  entry point whose purpose-map augmentation lands only in S4 —
+  type-checking fails at S1; P2: the deferred-tool fixture
+  underspecified — a named case with adapter, request sequence and
+  wire assertions pinned to the harness's own fixtures; the S3
+  second-dispatch leg's queued-at-kill assertion implicit).
+  v4.41 folds all: the moa catalog entry DECLARES the preservation
+  semantics — `toolUpdate: 'addition-only'` (developer messages and
+  deferLoading survive the outer projection; projection runs once
+  at the inner tier) and `inputModalities` = ladder-wide UNION
+  (the §4.10 intersection reversed for this dimension — images
+  reach an image-capable selected tier; a text-only selection
+  projects placeholders at the INNER route); `'moa-forward'`'s
+  purpose-map augmentation moved into S1 with its first use; the
+  DEFERRED-TOOL fixture its own named G-route case (DeepSeek
+  Messages adapter, wire assertions per the harness's
+  deferred-tools fixture) plus a MIXED-MODALITY wire fixture; the
+  S3 second-dispatch leg's queued-at-kill assertion explicit.
+- **R41** (this revision): all three seats verify the r40 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
