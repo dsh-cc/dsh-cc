@@ -14,6 +14,12 @@ import { resolve, join } from 'node:path'
 import type { CcPluginManifest } from './types.ts'
 import { ComponentTally } from './seams.ts'
 
+/** Per-name env lookup (design 2026-12-20-web-cc-mode-preset §4's one provenance lookup, projected to a resolver). */
+export type EnvNameLookup = (name: string) => string | undefined
+
+/** Ambient fallback when the composition threads no provenance lookup (TUI default, tests). */
+const ambientEnv: EnvNameLookup = name => process.env[name]
+
 /** The MCP seam: registers a named server for tool discovery. */
 export interface McpSeam {
   /**
@@ -23,6 +29,13 @@ export interface McpSeam {
    * @returns the exact disposer that unregisters the server.
    */
   registerServer(name: string, config: Record<string, unknown>): () => void
+  /**
+   * The composition's provenance-filtered env lookup (design §4), supplied by
+   * the glue's seam so the cursor-dialect `${VAR}` interpolation — which runs
+   * BEFORE the seam's own expansion — resolves through the same filter.
+   * Absent falls back to the ambient process environment.
+   */
+  env?: EnvNameLookup
 }
 
 /** Options for mounting one plugin's MCP servers. */
@@ -33,6 +46,12 @@ export interface MountMcpServersOptions {
   readonly manifest: CcPluginManifest
   /** The mcp seam (probed; `undefined` to skip mcpServers). */
   readonly mcp: McpSeam | undefined
+  /**
+   * Provenance-filtered env lookup for cursor-dialect variable interpolation
+   * and validation (design §4). Resolution order: this option, then the
+   * seam's lookup, then the ambient process environment.
+   */
+  readonly env?: EnvNameLookup
 }
 
 /**
@@ -60,8 +79,12 @@ export function mountMcpServers(options: MountMcpServersOptions): { disposers: (
     return { disposers, tally, warnings }
   }
   const cursor = options.manifest.flavor === 'cursor'
+  // Design §4: cursor-dialect `${VAR}` interpolation/validation resolves
+  // through the composition's provenance-filtered lookup (threaded through
+  // these options, then the seam's), never the raw ambient read.
+  const env: EnvNameLookup = options.env ?? options.mcp.env ?? ambientEnv
   for (const [name, config] of entries) {
-    const prepared = cursor ? prepareCursorServer(name, config, options.pluginRoot, tally, warnings) : config
+    const prepared = cursor ? prepareCursorServer(name, config, options.pluginRoot, tally, warnings, env) : config
     if (prepared === undefined) continue // skipped with reason/warning already recorded
     disposers.push(options.mcp.registerServer(name, prepared))
     tally.addLoaded()
@@ -82,51 +105,57 @@ function prepareCursorServer(
   pluginRoot: string,
   tally: ComponentTally,
   warnings: string[],
+  env: EnvNameLookup,
 ): Record<string, unknown> | undefined {
   const substituted = JSON.parse(JSON.stringify(config).split('${CURSOR_PLUGIN_ROOT}').join(pluginRoot)) as Record<string, unknown>
   const missing = new Set<string>()
-  collectUnresolvedVars(substituted, missing)
+  collectUnresolvedVars(substituted, missing, env)
   if (missing.size > 0) {
     const reason = `skipped mcp server "${name}": environment variable${missing.size === 1 ? '' : 's'} "${[...missing].join('", "')}" not set`
     tally.addSkipped(reason)
     warnings.push(reason)
     return undefined
   }
-  return substituteEnv(substituted) as Record<string, unknown>
+  return substituteEnv(substituted, env) as Record<string, unknown>
 }
 
 /** Interpolate resolved `${VAR}` / `${VAR:-default}` references into string values. */
-function substituteEnv(node: unknown): unknown {
+function substituteEnv(node: unknown, env: EnvNameLookup): unknown {
   if (typeof node === 'string') {
     return node.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (match, name: string, fallback?: string) => {
-      const value = process.env[name]
+      const value = env(name)
       if (value !== undefined && value !== '') return value
       if (fallback !== undefined) return fallback
       return match // unreachable for validated configs; keep the reference visible
     })
   }
-  if (Array.isArray(node)) return node.map(substituteEnv)
+  if (Array.isArray(node)) return node.map(item => substituteEnv(item, env))
   if (typeof node === 'object' && node !== null) {
-    return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, substituteEnv(value)]))
+    return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, substituteEnv(value, env)]))
   }
   return node
 }
 
-/** Collect `${VAR}` references with no value in the environment (fallbacks count as resolved). */
-function collectUnresolvedVars(node: unknown, missing: Set<string>): void {
+/**
+ * Collect `${VAR}` references with no value in the environment (fallbacks
+ * count as resolved). The fallback subexpression must be a CAPTURING group —
+ * a non-capturing one leaves `match[2]` permanently undefined and every
+ * fallback-bearing reference reads as "unset".
+ */
+function collectUnresolvedVars(node: unknown, missing: Set<string>, env: EnvNameLookup): void {
   if (typeof node === 'string') {
-    for (const match of node.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)?\}/g)) {
+    for (const match of node.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g)) {
       const variable = match[1] as string
-      if (match[2] === undefined && process.env[variable] === undefined) missing.add(variable)
+      if (match[2] === undefined && env(variable) === undefined) missing.add(variable)
     }
     return
   }
   if (Array.isArray(node)) {
-    for (const item of node) collectUnresolvedVars(item, missing)
+    for (const item of node) collectUnresolvedVars(item, missing, env)
     return
   }
   if (typeof node === 'object' && node !== null) {
-    for (const value of Object.values(node)) collectUnresolvedVars(value, missing)
+    for (const value of Object.values(node)) collectUnresolvedVars(value, missing, env)
   }
 }
 

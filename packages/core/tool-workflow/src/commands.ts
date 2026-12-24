@@ -17,6 +17,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 // __B2__ import { routeBeforeAdmission } from '@dsh-cc/moa'
 import { helpable } from '@dsh-cc/command-usage'
 import { savedWorkflowDirs } from './launch.ts'
+import type { ProjectDiscovery } from './launch.ts'
 import { extractInlineMeta } from './meta-extract.ts'
 
 /** Registry name rule (harness command registries; deepseek-harness `commands/src/index.ts`). */
@@ -204,12 +205,14 @@ function disposeMount(commands: CommandsSeamLike, mount: ProcessMount): void {
  * Returns mountable commands plus one warn line per skipped file. Never
  * throws: an unreadable directory (other than ENOENT, which just means
  * nothing saved there) degrades to a warn line.
+ * `discovery: 'user-only'` drops the project leg, so a launch-directory file
+ * contributes nothing (it is never probed, hence never warned about).
  */
-function scanSavedWorkflows(cwd: string): { commands: ScannedCommand[]; fingerprint: string; warnings: string[] } {
+function scanSavedWorkflows(cwd: string, discovery: ProjectDiscovery): { commands: ScannedCommand[]; fingerprint: string; warnings: string[] } {
   const commands: ScannedCommand[] = []
   const warnings: string[] = []
   const seen = new Set<string>()
-  for (const dir of savedWorkflowDirs(cwd)) {
+  for (const dir of savedWorkflowDirs(cwd, discovery)) {
     let entries: Dirent[]
     try {
       entries = readdirSync(dir, { withFileTypes: true })
@@ -317,14 +320,21 @@ function registerScanned(ctx: WorkflowCommandsContext, seam: CommandsSeamLike, s
  *   differs from the process cwd (API/headless compositions; a resumed session
  *   started elsewhere) the mounted `/<name>` set can diverge from what the
  *   tool resolves — a recorded deviation (plan §3.1).
+ * @param discovery - which saved-workflow legs are scanned; `'user-only'` (the
+ *   web configuration) drops the launch-directory leg entirely, and the tool's
+ *   `name` resolution is given the same value so listing and execution agree.
  */
-export function mountSavedWorkflowCommands(ctx: WorkflowCommandsContext, cwd: string): (() => void)[] {
+export function mountSavedWorkflowCommands(
+  ctx: WorkflowCommandsContext,
+  cwd: string,
+  discovery: ProjectDiscovery = 'project-first',
+): (() => void)[] {
   const seam = ctx.get('commands') as CommandsSeamLike | undefined
   if (seam === undefined || typeof seam.register !== 'function') {
     ctx.logger.warn('tool-workflow: commands seam not mounted — saved workflows are not invocable as /<name> (run them via the workflow tool name parameter)')
     return []
   }
-  const scanned = scanSavedWorkflows(cwd)
+  const scanned = scanSavedWorkflows(cwd, discovery)
   const existing = processMounts.get(seam)
   if (existing !== undefined && existing.fingerprint === scanned.fingerprint) {
     existing.holders++

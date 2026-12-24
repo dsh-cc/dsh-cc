@@ -27,6 +27,37 @@ export interface SettingsWatcher {
   active: boolean
 }
 
+/**
+ * One live contribution to a volatile plugin-overlay stack (design
+ * docs/plans/2026-12-20-web-cc-plugin-layer.md § Component fixes 1). Each
+ * registration through the overlay seam stores its OWN value; a disposer
+ * removes only its own contribution.
+ */
+export interface VolatileContribution {
+  /** Identity token closing an identity-checked release. */
+  readonly token: object
+  /** This contribution's own frozen value. */
+  readonly value: Record<string, unknown>
+}
+
+/**
+ * A live volatile plugin-overlay stack. Ownership is stacked and
+ * reference-counted per identity: same-identity re-registrations add
+ * contributions here; the namespace frees when the last one is released. The
+ * visible value is the most recently acquired surviving contribution. The
+ * retained scope rides the mount into every occupancy decision.
+ */
+export interface VolatileStack {
+  /** Raw manifest identity (before `plugin-<sanitized>` keying). */
+  readonly identity: string
+  /** Discovery scope the stack was acquired under. */
+  readonly scope: 'user'
+  /** Current namespace key; late-collision relocation moves it whole. */
+  key: SettingsNamespace
+  /** Surviving contributions in acquisition order. */
+  readonly contributions: VolatileContribution[]
+}
+
 /** One live namespace registration owned by a registrant fiber. */
 export interface SettingsRegistration {
   ns: SettingsNamespace
@@ -46,6 +77,13 @@ export interface SettingsRegistration {
    */
   revision: number
   watchers: Set<SettingsWatcher>
+  /**
+   * Present on volatile plugin-overlay registrations only: the live
+   * contribution stack this registration fronts. Durable consumers key on its
+   * presence to skip overlays (durable-only reads), and the durable write and
+   * registration paths key on it to refuse overlay keys.
+   */
+  readonly volatile?: VolatileStack
 }
 
 /**
@@ -73,8 +111,14 @@ export function bumpRevision(deps: CommitDeps, registration: SettingsRegistratio
   emitDocumentUpdated(deps, registration.ns, registration.revision)
 }
 
-/** Contained fan-out of `settings/document-updated`, mirroring {@link commit}'s. */
-function emitDocumentUpdated(deps: CommitDeps, ns: SettingsNamespace, revision: number): void {
+/**
+ * Announce one namespace's RAW section change with contained fan-out of
+ * `settings/document-updated`, mirroring {@link commit}'s ({@link bumpRevision}
+ * is the durable-registration caller; the cascade's entry-routed faces call
+ * this directly for their own revision mirror — design
+ * 2026-12-22-web-model-config-entry-routing D1).
+ */
+export function emitDocumentUpdated(deps: CommitDeps, ns: SettingsNamespace, revision: number): void {
   let invariantFailure: unknown
   const args = ['settings/document-updated', ns, revision]
   for (const listener of deps.ctx.events.dispatch('emit', args) as Array<(...listenerArgs: unknown[]) => unknown>) {

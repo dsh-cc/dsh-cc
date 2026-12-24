@@ -28,6 +28,7 @@ dsh web
 - 定时任务——host-plane 的 schedule 服务及其工具。
 - 可选 SQLite 会话存储——设置 `DSH_CC_SESSION_STORE=sqlite`。
 - Tavily 网络搜索——`@dsh-cc/web-search-tavily`，密钥取自 `TAVILY_API_KEY`。
+- CC 插件层（user 作用域）——已安装且已启用的用户插件挂载其技能（如 `dsh-cc-mode`）、斜杠命令（自动跳过浏览器端保留的裸命令名）与设置命名空间（易失、只读的 overlay）。hooks、子代理、MCP 服务器、规则与 `/plugin` 管理在 web 泳道上保持关闭；发现只读取用户目录，绝不读取启动目录。
 
 ## 从两个包迁移
 

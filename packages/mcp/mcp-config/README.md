@@ -54,9 +54,9 @@ A `.mcp.json` `mcpServers` map values are the Claude Code server definitions:
 
 | Shape | `type` | Required | Notes |
 |---|---|---|---|
-| `stdio` | omitted or `"stdio"` | `command` | `args`, `env`, `cwd` optional |
-| `http` | `"http"` (also accepts legacy `"streamable-http"`) | `url` | `headers` optional |
-| `sse` | `"sse"` | `url` | `headers` optional |
+| `stdio` | omitted or `"stdio"` | `command` | `args`, `env`, `cwd`, `isolation`, `toolCallTimeoutMs` optional |
+| `http` | `"http"` (also accepts legacy `"streamable-http"`) | `url` | `headers`, `toolCallTimeoutMs` optional |
+| `sse` | `"sse"` | `url` | `headers`, `toolCallTimeoutMs` optional |
 
 `mcpServers` may be an object keyed by server name, or an array of such objects (the array form rejects a name that appears twice).
 
@@ -68,7 +68,17 @@ Each accepted server translates to one `@dsh-cc/mcp-client` `Config`:
 - `command`-based definitions map to the `stdio` transport.
 - `http` / `streamable-http` definitions map to the `streamable-http` transport.
 - `sse` definitions map to the `sse` transport.
-- Registrations default `toolCallTimeoutMs` to 60000 and `failOnStartupError` to `true` (a malformed or unreachable server fails the load loudly rather than silently activating without tools).
+- `toolCallTimeoutMs` passes through from the entry on every transport; when absent, registrations default it to 60000. `failOnStartupError` defaults to `true` (a malformed or unreachable server fails the load loudly rather than silently activating without tools).
+
+## Workspace isolation
+
+A stdio server may opt into workspace isolation with an `isolation` object (the object form is required; network transports reject `isolation`):
+
+- Required: `mode: "workspace"`, `homeEnv` (the per-key home env var name), and a non-empty `expectTools` list (the bootstrap liveness gate).
+- Optional knobs: `maxChildren` (default 8), `idleTtlMs` (default 1800000), `acquireTimeoutMs` (default 120000), `drainTimeoutMs` (default 30000), `pinArgs`, `configSource`, `configName` (default: basename of `configSource`), `denyTools`, and `homeLinks` (read-only extras only).
+- Load-time validation throws on: a non-object `isolation`; a missing/invalid `mode`, missing `homeEnv`, or missing/empty `expectTools`; a non-empty `expectTools ∩ denyTools`; a literal `--project` token or `--project=...` in `command`/`args`; `${workspace}` anywhere outside `pinArgs`; and a `contexts` key in `homeLinks`.
+- For isolated entries, a standalone `--project-from-cwd` argument is stripped during normalization (with a debug note); non-isolated entries keep their args untouched.
+- The loader carries a valid `isolation` object through verbatim and does not materialize its default knobs; the runtime pool applies them.
 
 ## Environment expansion
 
@@ -79,6 +89,8 @@ Strings in `command`, `args`, `cwd`, `env` values, `url`, and `headers` support:
 - `$$` — a literal `$`.
 
 Expansion reads `process.env` by default or the `env` option passed to `buildRegistrations` / `applyEnv`.
+
+For an isolated server, `isolation.pinArgs`, `isolation.configSource`, and `isolation.homeLinks` values are sentinels: they bypass load-time expansion and survive verbatim into the transport config for the runtime pool to expand. `${workspace}` is valid only inside `pinArgs`.
 
 ## Enterprise allow/deny policy
 
@@ -91,13 +103,13 @@ Hooks receive the raw `McpServerEntry`; they must be synchronous and total. Poli
 
 ## Errors
 
-Malformed configuration throws at load — a non-object body, a missing or non-map `mcpServers`, a duplicated name, an unknown transport type, a missing required `command`/`url`, or an unset environment variable. Fail loud beats silently skipping a missing referent.
+Malformed configuration throws at load — a non-object body, a missing or non-map `mcpServers`, a duplicated name, an unknown transport type, a missing required `command`/`url`, any workspace-isolation rule above, or an unset environment variable. Fail loud beats silently skipping a missing referent.
 
 ## API
 
 - `parseMcpServers(body)` — validate the `mcpServers` map and return it; throws on malformed input.
 - `dedupServers(map)` — normalize a parsed map into a stable `McpServerSpec[]`; throws on a duplicated name.
-- `normalizeServerEntry(entry)` — one raw entry → its transport half (`McpTransport`: transport fields only; no `serverName`, no env expansion), validating required fields. `serverName` is added later by `buildRegistrations`.
+- `normalizeServerEntry(entry)` — one raw entry → its transport half (`McpTransport`: transport fields only; no `serverName`, no env expansion), validating required fields and the workspace-isolation rules; a valid `isolation` object rides through on the stdio transport verbatim. `serverName` is added later by `buildRegistrations`.
 - `applyEnv(config, env?)` — expand `${...}` substitutions in one normalized config.
 - `expandEnv(value, env)` — expand one string's substitutions.
 - `normalizeServerName(name)` collapses a Claude Code server name into the mcp-client `[A-Za-z0-9_-]{1,32}` tool-prefix contract: invalid runs become `-`, edges are trimmed, the result is capped at 32 chars, and an all-invalid name becomes `-`.

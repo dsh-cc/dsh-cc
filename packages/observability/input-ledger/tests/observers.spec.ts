@@ -271,6 +271,18 @@ describe('request observer — attribution', () => {
     expect(row.turn).toBeUndefined()
   })
 
+  it('skips the moa provider-form inner forward at the record site (purpose moa-forward, §4.8)', async () => {
+    const { emitted, observers } = rig()
+    await recordStep(observers, { turn: 3, step: 7 })
+    // The inner forward is the SAME physical stream: no request row.
+    await request(observers, { provider: 'ty', model: 'm', messages: [], sessionId: 'sess-1', purpose: 'moa-forward' })
+    expect(emitted).toHaveLength(0)
+    // The outer (purposeless, main-loop) request still records exactly once.
+    await request(observers, { provider: 'moa', model: 'moa', messages: [], sessionId: 'sess-1' })
+    expect(emitted).toHaveLength(1)
+    expect(requestRow(emitted).mainLoop).toBe(true)
+  })
+
   it('skips requests whose session has no recorded attribution yet', async () => {
     const { emitted, observers } = rig()
     await request(observers, { provider: 'p', model: 'm', messages: [], sessionId: 'unknown' })

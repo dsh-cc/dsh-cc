@@ -30,15 +30,16 @@
   "dependencies": {
     "@dsh-cc/command-usage": "workspace:^",
     "@dsh-cc/memory": "workspace:^",
+    "@dsh-cc/session-cwd": "workspace:^",
     "@dsh-cc/session-forensics": "workspace:^",
     "@dsh-cc/skill-loader": "workspace:^"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=0.2.0-rc.2",
-    "@deepseek-ai/dsh-commands": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-fs": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-home-paths": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-skill": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-commands": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-fs": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-home-paths": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-skill": ">=0.3.0-rc.4",
     "@deepseek-ai/schemastery": "^3.18.1"
   },
   "devDependencies": {

@@ -20,6 +20,10 @@
       "types": "./lib/sanitizer.d.ts",
       "default": "./lib/sanitizer.js"
     },
+    "./provider": {
+      "types": "./lib/provider/registration.d.ts",
+      "default": "./lib/provider/registration.js"
+    },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
@@ -29,7 +33,7 @@
   "license": "Apache-2.0",
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=0.2.0-rc.2",
-    "@deepseek-ai/dsh-agent": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-agent": ">=0.3.0-rc.4",
     "@deepseek-ai/schemastery": "^3.18.1",
     "@dsh-cc/model-aliases": "workspace:^",
     "@dsh-cc/settings": "workspace:^",

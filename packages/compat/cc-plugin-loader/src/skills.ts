@@ -20,6 +20,7 @@ import {
   parseCcFrontmatter,
   parseCcFrontmatterDocument,
   type CcSkillMetadata,
+  type ParsedCcFrontmatter,
 } from '@dsh-cc/skill-loader'
 import { isSkillName, type SkillDefinition } from '@deepseek-ai/dsh-skill'
 import type { CcPluginManifest } from './types.ts'
@@ -84,35 +85,57 @@ export async function mountSkills(options: MountSkillsOptions): Promise<{ dispos
     tally.addSkipped('plugin ships no skills')
     return { disposers, tally, warnings: globWarnings }
   }
-  for (const file of files) {
-    const loaded = await loadSkillFile(file)
-    if (loaded === undefined) {
-      tally.addFailed(`could not parse skill "${file.name}"`)
-      continue
+  try {
+    for (const file of files) {
+      // Transactional per skill (design 2026-12-20 § Component fixes 3): each
+      // skill's disposers are staged locally and transferred to the component
+      // list ONLY after that skill fully succeeds — a parse error or an
+      // activator failure after a successful registration unwinds exactly
+      // that skill's registrations and is tallied, never the whole mount.
+      const staged: (() => void)[] = []
+      try {
+        const loaded = await loadSkillFile(file)
+        if (loaded === undefined) {
+          tally.addFailed(`could not parse skill "${file.name}"`)
+          continue
+        }
+        const { parsed, body } = loaded
+        const name = resolveSkillName(file, parsed)
+        if (!isSkillName(name)) {
+          tally.addFailed(`skill "${file.name}" has no valid registry name (frontmatter name: ${declaredSkillName(parsed) ?? 'absent'})`)
+          continue
+        }
+        const metadata = toMetadata(parsed)
+        const definition: SkillDefinition = {
+          name,
+          description: parsed.description,
+          ...parsed.whenToUse !== undefined ? { whenToUse: parsed.whenToUse } : {},
+          invocation: ccInvocation(parsed),
+          source: 'project-dsh',
+          provider: PROVIDER,
+          resourceBase: { kind: 'directory', path: file.directory },
+          path: file.path,
+          content: body,
+          metadata: metadata as unknown as Readonly<Record<string, unknown>>,
+        }
+        staged.push(options.skills.register(definition))
+        staged.push(registerSkillPathActivator(options.ctx, definition, options.pluginRoot))
+        activationFor(metadata, options.subagentsPresent)
+        tally.addLoaded()
+        disposers.push(...staged)
+      } catch (error) {
+        // Unwind this skill's own registrations (reverse mount order), then
+        // tally the failure individually; the rest of the plugin stands.
+        for (const dispose of staged.reverse()) dispose()
+        tally.addFailed(`skill "${file.name}": ${String(error)}`)
+      }
     }
-    const { parsed, body } = loaded
-    const name = resolveSkillName(file, parsed)
-    if (!isSkillName(name)) {
-      tally.addFailed(`skill "${file.name}" has no valid registry name (frontmatter name: ${declaredSkillName(parsed) ?? 'absent'})`)
-      continue
-    }
-    const metadata = toMetadata(parsed)
-    const definition: SkillDefinition = {
-      name,
-      description: parsed.description,
-      ...parsed.whenToUse !== undefined ? { whenToUse: parsed.whenToUse } : {},
-      invocation: ccInvocation(parsed),
-      source: 'project-dsh',
-      provider: PROVIDER,
-      resourceBase: { kind: 'directory', path: file.directory },
-      path: file.path,
-      content: body,
-      metadata: metadata as unknown as Readonly<Record<string, unknown>>,
-    }
-    disposers.push(options.skills.register(definition))
-    disposers.push(registerSkillPathActivator(options.ctx, definition, options.pluginRoot))
-    activationFor(metadata, options.subagentsPresent)
-    tally.addLoaded()
+  } catch (error) {
+    // Transactional (the mountAgents pattern): an escaping failure rolls back
+    // every registration THIS call already made, so a mid-mount throw leaks
+    // no partial mount into the host registry.
+    for (const dispose of disposers) dispose()
+    throw error
   }
   return { disposers, tally, warnings: globWarnings }
 }
@@ -245,8 +268,8 @@ async function loadSkillFile(file: PluginSkillFile): Promise<{ parsed: CcPluginF
   return { parsed, body: document.body }
 }
 
-/** The frontmatter surface the loader's metadata builder reads. */
-type CcPluginFrontmatter = ReturnType<typeof parseCcFrontmatter> & {}
+/** The frontmatter surface the loader's metadata builder reads (strict view: the skill path never parses tolerantly). */
+type CcPluginFrontmatter = ParsedCcFrontmatter
 
 /** Build CC metadata for a parsed plugin skill, mirroring the provider's view. */
 function toMetadata(parsed: CcPluginFrontmatter): CcSkillMetadata {

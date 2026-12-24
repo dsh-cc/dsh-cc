@@ -12,6 +12,7 @@
     "agent.cordis.yml",
     "agent.shared.cordis.yml",
     "agent.vwa.cordis.yml",
+    "agent.web.cordis.yml",
     "preset.yml",
     "README.md",
     "README.zh.md"
@@ -96,7 +97,7 @@
     "@dsh-cc/workflow-journal": "workspace:^"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tool-schedule": ">=0.3.0-rc.2"
+    "@deepseek-ai/dsh-tool-schedule": ">=0.3.0-rc.4"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "link:../../../../deepseek-harness/vendor/cordis",

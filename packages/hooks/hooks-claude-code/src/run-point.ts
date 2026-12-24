@@ -9,12 +9,14 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { ccToolAliases } from '@dsh-cc/tools'
 import {
   appendHookInvoked,
   appendHookResult,
   matchesMatcher,
   mergeHookOutputs,
+  type HookChildEnv,
   type HookIssue,
   type HookOutput,
   type HookRunResult,
@@ -22,11 +24,21 @@ import {
 } from '@dsh-cc/hook-protocol'
 import type { ClaudeCodeHookConfig } from './config.ts'
 import { dispatchHook } from './dispatch.ts'
+import { buildHookChildEnv, type FilteredEnvLookup } from './hook-env.ts'
+import { resolveHookWorkspace } from './session-workspace.ts'
 
 /** A stable per-handler id so an invoked/result pair correlates in the log. */
 let handlerCounter = 0
 function nextHandlerId(point: string): string {
   return `claude-code:${point}:${++handlerCounter}`
+}
+
+/** Per-skip-reason warn dedup: a repeated skipped dispatch must not spam the log (the dispatch.ts precedent). */
+const warnedSkips = new Set<string>()
+function warnOnce(ctx: Context, message: string): void {
+  if (warnedSkips.has(message)) return
+  warnedSkips.add(message)
+  ctx.logger.warn(message)
 }
 
 /** The bridge-config fields the runner reads (structural subset of `Config`). */
@@ -48,6 +60,8 @@ export interface RunPointDeps {
   stderrSummaryMaxChars: number
   /** The http-hook header interpolation policy (a deployment's fixed allowlist). */
   httpAllowedEnvVars: () => ReadonlySet<string>
+  /** The bridge's provenance-filtered env lookup (§2 items 7+8), built once in apply(). */
+  filteredEnv: FilteredEnvLookup
   /**
    * Best-effort sink for hook issues (safety-loop F5) — timeout, spawn failure,
    * non-0/2 exit, JSON parse failure. Optional (absent when no dsh-home path is
@@ -57,11 +71,30 @@ export interface RunPointDeps {
 }
 
 /**
- * Build the runner. See index.ts for the per-point call sites; the returned
- * function's contract is unchanged from the pre-split in-apply closure.
+ * The per-invocation facts a dispatch site passes. `agent` and `session` are
+ * what the site HOLDS (§2 item 3): agent-carrying sites pass the agent (as
+ * today); the session-carrying agentless sites (the firehose observer and
+ * `session/disposed`) pass the session. An explicit `session: null` ATTESTS a
+ * site that holds neither (tool interception without an agent, an unavailable
+ * subagent, TaskCreated): configured hooks are then skipped with a warn
+ * instead of running in the process launch dir. Omitting both fields is the
+ * EXTERNAL WS-6 hookRun route (the worktree invocations), explicitly exempt —
+ * it dispatches exactly as today.
  */
-export function createRunPoint(deps: RunPointDeps): (point: string, matchQuery: string, payload: unknown, opts: { agent?: Agent; turn?: number; readonly signal: AbortSignal }) => Promise<HookRunResult> {
-  const { ctx, parsed, config, defaultTimeoutMs, stderrSummaryMaxChars, httpAllowedEnvVars, recordIssue } = deps
+export interface RunPointInvocation {
+  agent?: Agent
+  session?: Session | null
+  turn?: number
+  readonly signal: AbortSignal
+}
+
+/**
+ * Build the runner. See index.ts for the per-point call sites; the returned
+ * function's contract is unchanged from the pre-split in-apply closure except
+ * for the §2 session/workspace handling documented on {@link RunPointInvocation}.
+ */
+export function createRunPoint(deps: RunPointDeps): (point: string, matchQuery: string, payload: unknown, opts: RunPointInvocation) => Promise<HookRunResult> {
+  const { ctx, parsed, config, defaultTimeoutMs, stderrSummaryMaxChars, httpAllowedEnvVars, filteredEnv, recordIssue } = deps
   /**
    * Run every hook configured for `point` whose matcher selects
    * `matchQuery`, with the per-event `payload` on stdin, and fold the results.
@@ -76,17 +109,11 @@ export function createRunPoint(deps: RunPointDeps): (point: string, matchQuery: 
     point: string,
     matchQuery: string,
     payload: unknown,
-    opts: { agent?: Agent; turn?: number; readonly signal: AbortSignal },
+    opts: RunPointInvocation,
   ): Promise<HookRunResult> {
     const groups: MatcherGroup[] = parsed[point] ?? []
     const outputs: HookOutput[] = []
-    // Run the hook in the agent's session workspace (the `session/new` cwd on the session
-    // header), not the executor or entry-point process's launch dir.
-    const workdir = opts.agent?.session.header.cwd
-    // CLAUDE_PROJECT_DIR: an explicit config value wins; otherwise default it to the session
-    // workspace (the same dir the hook runs in).
-    const projectDir = config.projectDir ?? workdir
-    const hookEnv = projectDir !== undefined ? { CLAUDE_PROJECT_DIR: projectDir } : undefined
+    const neutral = (): HookRunResult => ({ ...mergeHookOutputs(outputs), outputs })
     // A string matcher subject (tool name, session source, …) may be a harness
     // tool name the CC config spells differently. Match against every CC alias
     // (e.g. harness `read` also answers to `Read`, `read_image` to `Read`) so a
@@ -94,13 +121,55 @@ export function createRunPoint(deps: RunPointDeps): (point: string, matchQuery: 
     // execution. A non-tool subject (a source tag, '' for matcher-less events)
     // has no aliases and collapses to the input itself.
     const matchQueries = ccToolAliases(matchQuery)
-    for (const group of groups) {
-      if (!matchQueries.some(query => matchesMatcher(group.matcher, query, 'claude-code'))) continue
+    const selected = groups.filter(group => matchQueries.some(query => matchesMatcher(group.matcher, query, 'claude-code')))
+    if (selected.length === 0) return neutral()
+    // At least one configured hook would fire. The workspace contract (§2
+    // items 1, 3, 4): session- and agent-carrying dispatches run in the
+    // SESSION's committed workspace, resolved live-projection-first with no
+    // process-level fallback; a site that attests no session (`session: null`)
+    // skips its configured hooks with a warn rather than firing them in the
+    // process launch dir; the external WS-6 hookRun route (neither field) is
+    // explicitly exempt and dispatches exactly as today.
+    const session = opts.session === null ? null : (opts.session ?? opts.agent?.session)
+    let workdir: string | undefined
+    let policySession: Session | undefined
+    let hookEnv: HookChildEnv | undefined
+    if (session === null) {
+      warnOnce(ctx, `hooks-claude-code: ${point} hooks skipped: the dispatch holds no session for a workspace to resolve against`)
+      return neutral()
+    }
+    if (session !== undefined) {
+      const resolution = resolveHookWorkspace(ctx, session)
+      // Genuinely-absent state (a null live projection with no committed
+      // header value): skip with a warn. An unresolvable legacy path (bare
+      // realm, unregistered key, uncommitted header) is NOT absent — it keeps
+      // the established executor-default behavior. A session whose committed
+      // workspace is the deployment default RESOLVES here and runs — absence
+      // is not treated as "unassigned".
+      if (resolution.absent) {
+        warnOnce(ctx, `hooks-claude-code: ${point} hooks skipped: session ${session.header.id} has no committed workspace (null projection, no header cwd)`)
+        return neutral()
+      }
+      workdir = resolution.workspace
+      // CLAUDE_PROJECT_DIR: an explicit config value wins; otherwise default it to
+      // the session workspace (the same dir the hook runs in). The child
+      // environment is CONSTRUCTED on the provenance-filtered lookup (§2 item
+      // 8) — never a raw ambient inheritance.
+      const projectDir = config.projectDir ?? workdir
+      hookEnv = buildHookChildEnv(filteredEnv, projectDir !== undefined ? { CLAUDE_PROJECT_DIR: projectDir } : {})
+      policySession = session
+    } else {
+      // The sessionless external route: keep the pre-fix environment shape
+      // byte-identically (the constructed filtered environment applies to
+      // session-carrying dispatches only).
+      if (config.projectDir !== undefined) hookEnv = { CLAUDE_PROJECT_DIR: config.projectDir }
+    }
+    for (const group of selected) {
       for (const hook of group.hooks) {
         const handlerId = nextHandlerId(point)
-        const session = opts.agent?.session
-        if (session && opts.turn !== undefined) {
-          appendHookInvoked(session, {
+        const persistSession = opts.agent?.session
+        if (persistSession && opts.turn !== undefined) {
+          appendHookInvoked(persistSession, {
             turn: opts.turn, point, dialect: 'claude-code', handlerId,
             ...group.matcher !== undefined ? { matcher: group.matcher } : {},
           })
@@ -111,6 +180,7 @@ export function createRunPoint(deps: RunPointDeps): (point: string, matchQuery: 
           ...hookEnv !== undefined ? { env: hookEnv } : {},
           ...workdir !== undefined ? { cwd: workdir } : {},
           signal: opts.signal,
+          ...policySession !== undefined ? { session: policySession } : {},
           ...opts.agent !== undefined ? { agent: opts.agent } : {},
           // Discard a `hookSpecificOutput` block whose `hookEventName` names a
           // different event than the one firing (the schemas key it by event).
@@ -125,8 +195,8 @@ export function createRunPoint(deps: RunPointDeps): (point: string, matchQuery: 
           ctx.logger.warn(`hooks-claude-code: ${point} hook requested updatedInput, which is not yet honored (ignored)`)
         }
         if (recordIssue !== undefined) recordHookIssues(recordIssue, point, handlerId, output, effectiveTimeoutMs(hook, defaultTimeoutMs))
-        if (session && opts.turn !== undefined) {
-          appendHookResult(session, { turn: opts.turn, point, handlerId, output, stderrSummaryMaxChars, durationMs })
+        if (persistSession && opts.turn !== undefined) {
+          appendHookResult(persistSession, { turn: opts.turn, point, handlerId, output, stderrSummaryMaxChars, durationMs })
         }
       }
     }

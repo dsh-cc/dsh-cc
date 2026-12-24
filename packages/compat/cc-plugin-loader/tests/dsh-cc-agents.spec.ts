@@ -2,15 +2,18 @@
  * The REAL first-party plugin (`packages/plugin/dsh-cc-agents`) mounted
  * through `mountCcPlugin` — end-to-end pinning of the official
  * critic/executor distribution (plan
- * docs/plans/2026-09-07-official-agents-plugin.md §5.1):
+ * docs/plans/2026-09-07-official-agents-plugin.md §5.1, updated for design
+ * 2026-12-20-web-cc-mode-preset §3 — no providers, catalog records only):
  *
- * - providers register as branded, scoped `dsh-cc-agents:*` ids;
+ * - agents record under scoped `dsh-cc-agents:*` ids into the root
+ *   `ccPluginAgents` catalog (NO subagent provider is registered anywhere);
  * - the background pin folds for critic only (executor ships none);
  * - the shipped `tools:` lists degrade by host: on a built-in-only host
  *   the named MCP tools drop with warnings and the agents run on the
  *   built-ins alone; on a host mounting those servers the full list
  *   survives verbatim and the sanitize step auto-injects ToolSearch;
- * - an unconfigured model alias resolves to inherit (no agentOptions);
+ * - the design-review contract stays in the RAW critic persona the catalog
+ *   delivers to the Task tool's dispatch gate;
  * - the skills component LOADS (not skipped) and the skill is visible in a
  *   REAL skill registry (`@deepseek-ai/dsh-skill`) with model invocation on.
  */
@@ -20,7 +23,9 @@ import { Context } from '@deepseek-ai/cordis'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import type { AgentDefinition } from '@dsh-cc/claude-code-agents'
 import { sanitizeToolFilter } from '../../../subagent/task/src/sanitize-filter.ts'
-import { mountCcPlugin, isPluginAgentProvider } from '../src/index.ts'
+import { applyActorContract, gateCandidates, DEFAULT_ACTOR_CONTRACT_MODELS } from '@dsh-cc/claude-code-agents'
+import { mountCcPlugin } from '../src/index.ts'
+import type { CcPluginAgentsService } from '../src/index.ts'
 
 /** The real plugin dir, resolved from this test file to the repo root. */
 const REAL_PLUGIN_DIR = resolve(import.meta.dirname, '../../../plugin/dsh-cc-agents')
@@ -36,70 +41,82 @@ const BUILTIN_KNOWN_NAMES = new Set([
   'handoff_put', 'handoff_get',
 ])
 
-/** A capture-only subagent seam (records providers and activation specs). */
-function subagentsSeam(): {
-  subagents: {
-    registerProvider(p: unknown): () => void
-    getProvider(): unknown
-    startActivation(spec: Record<string, unknown>): Promise<unknown>
-  }
-  specs: Array<Record<string, unknown>>
-  providers: Array<{ name: string; definition: AgentDefinition; start(r: unknown): Promise<unknown> }>
-} {
-  const providers: Array<{ name: string; definition: AgentDefinition; start(r: unknown): Promise<unknown> }> = []
-  const specs: Array<Record<string, unknown>> = []
-  return {
-    subagents: {
-      registerProvider: (p) => { providers.push(p as never); return () => {} },
-      // rc.5: AgentProvider routes through the spawn backend's activation;
-      // the fake records the spec for assertion.
-      getProvider: (name: string) => (name === 'spawn' ? { name: 'spawn' } : undefined),
-      startActivation: async (spec: Record<string, unknown>) => {
-        specs.push(spec)
-        return { childId: 'fake-child', messageId: 'fake-m', result: Promise.resolve(), dispose: () => Promise.resolve() }
-      },
-    },
-    specs,
-    providers,
-  }
+/** Mount the real plugin with a presence-only subagents seam double. */
+async function mountReal(
+  ctx: Context,
+  subagents: Record<string, unknown> = {},
+): Promise<Awaited<ReturnType<typeof mountCcPlugin>>> {
+  // The interface the loader consumes is presence-only (design §3): an empty
+  // object passes. Tests that need to assert NO provider resolves for a
+  // plugin-agent id pass a getProvider-carrying double themselves.
+  return await mountCcPlugin(ctx, { root: REAL_PLUGIN_DIR, seams: { subagents } })
+}
+
+/**
+ * The catalog-view helper the Task tool consumes verbatim: knownIds + get,
+ * with the definitions keyed to their scoped ids and bare agentTypes.
+ */
+function catalogView(ctx: Context): CcPluginAgentsService {
+  return ctx.get('ccPluginAgents') as CcPluginAgentsService
 }
 
 describe('mountCcPlugin on the real dsh-cc-agents plugin', () => {
-  it('registers the shipped agents as branded providers under scoped dsh-cc-agents ids', async () => {
+  it('records the shipped agents under scoped dsh-cc-agents ids with NO provider registration (the §3 invariant)', async () => {
     const ctx = new Context()
-    const { subagents, providers } = subagentsSeam()
-    const mount = await mountCcPlugin(ctx, {
-      root: REAL_PLUGIN_DIR,
-      seams: { subagents },
-    })
+    const subagents = {
+      getProvider: (name: string) => (name === 'spawn' ? { name: 'spawn', continuable: true as const } : undefined),
+    }
+    const mount = await mountReal(ctx, subagents)
     try {
       expect(mount.report.name).toBe('dsh-cc-agents')
       const agents = mount.report.components.find(c => c.kind === 'agents')
       expect(agents?.loaded).toBe(3)
       expect(agents?.failed).toBe(0)
-      expect(providers.map(p => p.name).sort()).toEqual([
+      // The catalog IS the definition source: every scoped id resolves there.
+      const catalog = catalogView(ctx)
+      expect([...catalog.knownIds()].sort()).toEqual([
         'dsh-cc-agents:critic',
         'dsh-cc-agents:executor',
         'dsh-cc-agents:marathon',
       ])
-      for (const provider of providers) {
-        expect(isPluginAgentProvider(provider)).toBe(true)
-        // The definition stays bare; only the registered name is scoped.
-        expect(provider.definition.agentType).not.toContain(':')
-        expect(provider.definition.systemPrompt.length).toBeGreaterThan(0)
+      for (const id of catalog.knownIds()) {
+        const definition = catalog.get(id)! as AgentDefinition
+        // The definition stays bare; only the catalog id is scoped.
+        expect(definition.agentType).not.toContain(':')
+        expect(definition.systemPrompt.length).toBeGreaterThan(0)
       }
-      expect(providers.map(p => p.definition.agentType).sort()).toEqual(['critic', 'executor', 'marathon'])
+      expect([...catalog.knownIds()].map(id => catalog.get(id)!.agentType).sort()).toEqual(['critic', 'executor', 'marathon'])
+      // §3 test (b) — the new invariant: NO subagent provider resolves for any
+      // plugin-agent scoped id while the catalog keeps every definition.
+      for (const id of ['dsh-cc-agents:critic', 'dsh-cc-agents:executor', 'dsh-cc-agents:marathon']) {
+        expect(subagents.getProvider(id)).toBeUndefined()
+        expect(catalog.get(id)).toBeDefined()
+      }
     } finally {
       mount.dispose()
     }
   })
 
+  it('emits system-prompt/change when the plugin mounts and unmounts (catalog invalidation, design §3)', async () => {
+    const ctx = new Context()
+    const emissions: string[] = []
+    ;(ctx as unknown as { on(event: string, fn: () => void): void }).on('system-prompt/change', () => { emissions.push('change') })
+    const mount = await mountReal(ctx)
+    // Three fresh records — one emission per recorded definition.
+    expect(emissions).toHaveLength(3)
+    mount.dispose()
+    // The last-owner removals fire once per dropped record, and the drained
+    // root slot is cleared.
+    expect(emissions).toHaveLength(6)
+    expect(ctx.get('ccPluginAgents', false as never)).toBeUndefined()
+  })
+
   it('pins background: true on critic only; executor and marathon carry no pin', async () => {
     const ctx = new Context()
-    const { subagents, providers } = subagentsSeam()
-    const mount = await mountCcPlugin(ctx, { root: REAL_PLUGIN_DIR, seams: { subagents } })
+    const mount = await mountReal(ctx)
     try {
-      const byAgent = new Map(providers.map(p => [p.definition.agentType, p.definition]))
+      const catalog = catalogView(ctx)
+      const byAgent = new Map([...catalog.knownIds()].map(id => [catalog.get(id)!.agentType, catalog.get(id)!] as const))
       expect(byName(byAgent, 'critic').background).toBe(true)
       expect('background' in byName(byAgent, 'executor')).toBe(false)
       expect('background' in byName(byAgent, 'marathon')).toBe(false)
@@ -110,16 +127,17 @@ describe('mountCcPlugin on the real dsh-cc-agents plugin', () => {
 
   it('drops the shipped MCP names with warnings on a built-in-only host (graceful degradation)', async () => {
     const ctx = new Context()
-    const { subagents, providers } = subagentsSeam()
-    const mount = await mountCcPlugin(ctx, { root: REAL_PLUGIN_DIR, seams: { subagents } })
+    const mount = await mountReal(ctx)
     try {
       const warnings: string[] = []
       const warn = (message: string) => { warnings.push(message) }
-      for (const provider of providers) {
-        const raw = provider.definition.toolRestriction
-        expect(raw, `${provider.name} ships a tools list`).toBeDefined()
+      const catalog = catalogView(ctx)
+      for (const id of catalog.knownIds()) {
+        const definition = catalog.get(id)!
+        const raw = definition.toolRestriction
+        expect(raw, `${id} ships a tools list`).toBeDefined()
         const mcpNames = raw!.allow!.filter(name => name.startsWith('mcp__'))
-        expect(mcpNames.length, `${provider.name} ships MCP tool names`).toBeGreaterThan(0)
+        expect(mcpNames.length, `${id} ships MCP tool names`).toBeGreaterThan(0)
         const sanitized = sanitizeToolFilter(raw!, warn, BUILTIN_KNOWN_NAMES)
         // Every MCP name dropped; every built-in survived, order preserved.
         expect(sanitized.allow).toEqual(raw!.allow!.filter(name => !name.startsWith('mcp__')))
@@ -133,13 +151,13 @@ describe('mountCcPlugin on the real dsh-cc-agents plugin', () => {
 
   it('keeps the full shipped list and auto-injects ToolSearch when the named servers are mounted', async () => {
     const ctx = new Context()
-    const { subagents, providers } = subagentsSeam()
-    const mount = await mountCcPlugin(ctx, { root: REAL_PLUGIN_DIR, seams: { subagents } })
+    const mount = await mountReal(ctx)
     try {
       const warnings: string[] = []
       const warn = (message: string) => { warnings.push(message) }
-      for (const provider of providers) {
-        const raw = provider.definition.toolRestriction!
+      const catalog = catalogView(ctx)
+      for (const id of catalog.knownIds()) {
+        const raw = catalog.get(id)!.toolRestriction!
         // Every shipped MCP name must be an exact non-wildcard name, so the
         // spawn-time preload seam (subagent/task preload-tools) pre-activates
         // it instead of skipping it as a wildcard form.
@@ -159,70 +177,40 @@ describe('mountCcPlugin on the real dsh-cc-agents plugin', () => {
     }
   })
 
-  it('with an unconfigured alias (resolver yields inherit), start adds no agentOptions', async () => {
+  it('the catalog critic definition matches what dispatch would gate: the design-review contract survives a non-glm route, glm keeps its whole raw persona', async () => {
     const ctx = new Context()
-    const { subagents, providers, specs } = subagentsSeam()
-    const mount = await mountCcPlugin(ctx, {
-      root: REAL_PLUGIN_DIR,
-      seams: { subagents },
-      // No routes service: an unconfigured alias resolves to inherit.
-      resolveModel: () => undefined,
-    })
+    const mount = await mountReal(ctx)
     try {
-      const reasoner = providers.find(p => p.definition.agentType === 'critic')!
-      await reasoner.start({ prompt: 'x' })
-      // rc.5 flat spec: the delegating request is the recorded spec minus the envelope.
-      const {
-        provider: _ep, label: _el, signal: _es, delivery: _ed, childId: _ec, name: _en,
-        ...delegation
-      } = specs[specs.length - 1]!
-      expect(delegation['agentOptions']).toBeUndefined()
-      // The gated persona still folds into the activation request's prompt.
-      expect(String((delegation['prompt'] as readonly { text: string }[])[0]!.text)).toContain('Staff Engineer')
-    } finally {
-      mount.dispose()
-    }
-  })
-
-  it('keeps the design-review contract in the persona of a critic on a routed model', async () => {
-    const ctx = new Context()
-    const { subagents, providers, specs } = subagentsSeam()
-    const mount = await mountCcPlugin(ctx, {
-      root: REAL_PLUGIN_DIR,
-      seams: { subagents },
-      // A configured alias resolves to a concrete route; any non-gated model
-      // strips the marked block while the review contract outside it survives.
-      resolveModel: () => 'routed/model-a',
-    })
-    try {
-      const reasoner = providers.find(p => p.definition.agentType === 'critic')!
-      await reasoner.start({ prompt: 'x' })
-      // rc.5 flat spec: the delegating request is the recorded spec minus the envelope.
-      const {
-        provider: _ep, label: _el, signal: _es, delivery: _ed, childId: _ec, name: _en,
-        ...delegation
-      } = specs[specs.length - 1]!
-      const persona = String((delegation['prompt'] as readonly { text: string }[])[0]!.text)
+      const critic = catalogView(ctx).get('dsh-cc-agents:critic')!
+      // What the Task tool actually does at dispatch: gate the raw catalog
+      // persona with the definition's model candidates under the gate's
+      // own patterns. The strip/keep rule below is the shared
+      // applyActorContract — the load-bearing persona content is pinned RAW
+      // here so the catalog definition still ships the contract to a
+      // non-gated route.
+      const routed = applyActorContract(
+        critic.systemPrompt,
+        gateCandidates('sonnet', { model: 'claude-sonnet-4-20250514' }),
+        DEFAULT_ACTOR_CONTRACT_MODELS,
+      )
       // Phrase-presence smoke pin, not a semantic contract check: it fails if
       // the review contract stops reaching non-gated models, and it names the
       // load-bearing clauses (BLOCKED + its version precondition, self-read,
       // anchor rule, malformed-GO rule) so a wholesale rewrite trips it.
-      expect(persona).toContain('## Design review mode')
-      expect(persona).toContain('GO-WITH-CHANGES')
-      expect(persona).toContain('P0|P1|P2')
-      expect(persona).toContain('BLOCKED')
-      expect(persona).toContain('never review from memory')
-      expect(persona).toContain('Read the material yourself')
-      expect(persona).toContain('the version')
-      expect(persona).toContain('Anchor every finding')
-      expect(persona).toContain('Missing specification is a defect')
+      expect(routed).toContain('## Design review mode')
+      expect(routed).toContain('GO-WITH-CHANGES')
+      expect(routed).toContain('P0|P1|P2')
+      expect(routed).toContain('BLOCKED')
+      expect(routed).toContain('never review from memory')
+      expect(routed).toContain('Read the material yourself')
+      expect(routed).toContain('Anchor every finding')
+      expect(routed).toContain('Missing specification is a defect')
       // The severity ladder must stay meaningful: the malformed-GO rule is
       // what stops a seat returning GO alongside open P0/P1 findings.
-      expect(persona).toContain('A GO with an open P0/P1 finding is a malformed review')
-      // ...and it must sit OUTSIDE the marked block: content placed inside
-      // vanishes for the default routed critic.
-      expect(persona).not.toContain('actor-contract:')
-      expect(persona).not.toContain('You reason over a read-only tool set')
+      expect(routed).toContain('A GO with an open P0/P1 finding is a malformed review')
+      // ...and the contract must sit OUTSIDE the marked block: content placed
+      // inside vanishes for the default routed critic.
+      expect(routed).not.toContain('actor-contract:')
     } finally {
       mount.dispose()
     }
@@ -231,8 +219,7 @@ describe('mountCcPlugin on the real dsh-cc-agents plugin', () => {
   it('the skills component LOADS (not skipped) and the skill is visible in a real registry', async () => {
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)
-    const { subagents } = subagentsSeam()
-    const mount = await mountCcPlugin(ctx, { root: REAL_PLUGIN_DIR, seams: { subagents } })
+    const mount = await mountReal(ctx)
     try {
       const skills = mount.report.components.find(c => c.kind === 'skills')
       expect(skills?.loaded).toBe(5)

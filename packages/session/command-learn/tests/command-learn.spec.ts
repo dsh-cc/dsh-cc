@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, basename } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -18,6 +18,7 @@ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
+import * as SkillCc from '@dsh-cc/skill-loader'
 import { canonicalMemoryRoot, projectSlug } from '@dsh-cc/memory'
 import * as commandLearn from '@dsh-cc/command-learn'
 import { LEARN_SETTINGS_NAMESPACE, applyLearnings, parseLearn, renderBlock, resolveOptions, sessionsProjectKey } from '@dsh-cc/command-learn'
@@ -85,7 +86,10 @@ class MemorySettings extends SettingsProvider {
   }
 }
 
-async function harness(withSettings = false): Promise<{ ctx: Context; agent: Agent }> {
+async function harness(
+  withSettings = false,
+  options: { cwd?: string; skillProvider?: boolean } = {},
+): Promise<{ ctx: Context; agent: Agent }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(LocalFileSystem)
@@ -94,9 +98,15 @@ async function harness(withSettings = false): Promise<{ ctx: Context; agent: Age
   if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SkillRegistry)
+  // The Claude Code skill provider is the seam `/learn` promotion collides
+  // against: it turns `<cwd>/.claude/skills/<name>/SKILL.md` into a claimant.
+  if (options.skillProvider === true) await ctx.plugin(SkillCc, { dshHome: homeDir })
   if (withSettings) await ctx.plugin(MemorySettings)
   await ctx.plugin(commandLearn)
-  const session = await createLiveSession(ctx, { id: SessionId(`command-learn-${Math.random()}`) })
+  const session = await createLiveSession(ctx, {
+    id: SessionId(`command-learn-${Math.random()}`),
+    ...(options.cwd === undefined ? {} : { meta: { cwd: options.cwd } }),
+  })
   const agent: Agent = {
     id: session.id,
     options: {},
@@ -462,6 +472,91 @@ describe('/learn promote', () => {
     const outcome = await runRaw(test, ' promote=prefer-b-config')
     expect(outcome.kind).toBe('error')
     expect(existsSync(join(memoryDir, 'session-learnings.md'))).toBe(true)
+  })
+})
+
+describe('/learn binds to the invoking session workspace', () => {
+  /**
+   * A launch directory and a session workspace: two trees that both look like
+   * projects (a `.git` marker pins each skill/memory project root to itself).
+   * The launch directory is what `process.cwd()` reports; the workspace is
+   * what the session header records.
+   */
+  async function twoLegs(): Promise<{ launch: string; workspace: string }> {
+    // Real paths: `process.chdir` reports the physical path, and the session
+    // project key is textual, so a `mkdtemp` symlink path would key differently.
+    const launch = realpathSync(await mkdtemp(join(tmpdir(), 'learn-launch-')))
+    const workspace = realpathSync(await mkdtemp(join(tmpdir(), 'learn-workspace-')))
+    for (const root of [launch, workspace]) mkdirSync(join(root, '.git'), { recursive: true })
+    return { launch, workspace }
+  }
+
+  /** Claim `name` with a project-level Claude Code skill under `root`. */
+  function seedSkill(root: string, name: string): void {
+    const dir = join(root, '.claude', 'skills', name)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: claimed under ${basename(root)}\n---\n\nBody.\n`)
+  }
+
+  /** The memory directory `/learn apply` targets for `root`. */
+  function memoryDir(root: string): string {
+    return join(homeDir, 'memory', 'projects', projectSlug(canonicalMemoryRoot(root)))
+  }
+
+  /** Run `fn` with `process.cwd()` pointed at the launch directory. */
+  async function atLaunch<T>(launch: string, fn: () => Promise<T>): Promise<T> {
+    const previous = process.cwd()
+    process.chdir(launch)
+    try {
+      return await fn()
+    } finally {
+      process.chdir(previous)
+    }
+  }
+
+  it('promotes a name claimed in the launch directory but not in the workspace', async () => {
+    const { launch, workspace } = await twoLegs()
+    seedSkill(launch, 'shared-name')
+    // Sessions live under BOTH projects, so the launch directory has findings
+    // too: only the claimant leg can differ.
+    seedSession(sessionsProjectKey(launch), 's1', findingLines())
+    seedSession(sessionsProjectKey(launch), 's2', findingLines())
+    seedSession(sessionsProjectKey(workspace), 's1', findingLines())
+    seedSession(sessionsProjectKey(workspace), 's2', findingLines())
+    const test = await harness(false, { cwd: workspace, skillProvider: true })
+    const outcome = await atLaunch(launch, () => runRaw(test, ' promote=shared-name'))
+    expect(outcome.kind).toBe('success')
+    expect(outcome.text).toContain('Promoted finding')
+    expect(existsSync(join(homeDir, 'learned-skills', 'shared-name', 'SKILL.md'))).toBe(true)
+    // The memory write landed in the WORKSPACE bucket, not the launch one.
+    expect(existsSync(join(memoryDir(workspace), 'session-learnings.md'))).toBe(true)
+    expect(existsSync(memoryDir(launch))).toBe(false)
+  })
+
+  it('refuses when the workspace — not the launch directory — claims the name (mirrored case)', async () => {
+    const { launch, workspace } = await twoLegs()
+    seedSkill(workspace, 'shared-name')
+    seedSession(sessionsProjectKey(workspace), 's1', findingLines())
+    seedSession(sessionsProjectKey(workspace), 's2', findingLines())
+    const test = await harness(false, { cwd: workspace, skillProvider: true })
+    const outcome = await atLaunch(launch, () => runRaw(test, ' promote=shared-name'))
+    expect(outcome.kind).toBe('error')
+    expect(outcome.text).toContain('claim stage')
+    // The claimant is the WORKSPACE's project skill, not anything in the launch directory.
+    expect(outcome.text).toContain('source project-dsh')
+    expect(existsSync(join(homeDir, 'learned-skills'))).toBe(false)
+  })
+
+  it('selects history and writes memory for the invoking session workspace', async () => {
+    const { launch, workspace } = await twoLegs()
+    // Only the workspace has findings: a process.cwd()-bound command sees none.
+    seedSession(sessionsProjectKey(workspace), 's1', findingLines())
+    seedSession(sessionsProjectKey(workspace), 's2', findingLines())
+    const test = await harness(false, { cwd: workspace })
+    const text = await atLaunch(launch, () => run(test, ' apply'))
+    expect(text).toContain('Wrote 1 learning(s)')
+    expect(text).toContain(join(memoryDir(workspace), 'session-learnings.md'))
+    expect(existsSync(memoryDir(launch))).toBe(false)
   })
 })
 

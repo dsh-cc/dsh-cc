@@ -58,10 +58,52 @@ The model sees `mcp__github__create_issue`, `mcp__web__search`, … — the same
 | `toolCallTimeoutMs` | both | no | Timeout per `callTool` invocation (default 60000) |
 | `failOnStartupError` | both | no | Reject plugin activation when initial connection or tool synchronization fails (default `false`) |
 | `deferStartupConnect` | both | no | Return from activation before the initial connection and tool sync finish, connecting in the background (default `false`); has no effect with `failOnStartupError: true` |
+| `isolation` | stdio | no | Opt into the workspace-keyed connection pool (see [Workspace isolation](#workspace-isolation)); absent keeps today's process-wide path bit for bit |
 | `reconnect.enabled` | both | no | Reconnect automatically after a lost connection (default `true`) |
 | `reconnect.initialDelayMs` | both | no | First reconnect delay in ms; doubles per consecutive failed attempt (default 500) |
 | `reconnect.maxDelayMs` | both | no | Backoff ceiling in ms; also the uptime after which the attempt budget resets (default 30000) |
 | `reconnect.maxAttempts` | both | no | Consecutive failed attempts per outage before giving up for good (default 10) |
+
+## Workspace isolation
+
+An stdio server can opt into a workspace-keyed connection pool: one stable, composition-owned tool surface per server, and one pinned child per calling session's committed workspace. Every routed tool call — bridged tool bodies and the internal registry `callTool` with `{ agent }` — resolves the session's live `workingDirectory` projection (committed header cwd as fallback; fail closed when genuinely absent) and routes to that workspace's child. Each child is rooted at the canonical workspace path and must pass the binding proof (`initial_instructions` reports the active project at that root) before it serves. Absent `isolation`, today's process-wide behavior is unchanged bit for bit; a network transport with `isolation` fails config validation.
+
+The design §1 serena deployment stanza is exactly:
+
+```jsonc
+{
+  "isolation": {
+    "mode": "workspace",
+    "homeEnv": "SERENA_HOME",           // REQUIRED — the per-key home env var name
+    "expectTools": ["find_symbol"],     // REQUIRED non-empty — Layer A liveness gate
+    "maxChildren": 8,                   // live processes: entries + quarantine + bootstrap
+    "idleTtlMs": 1800000,               // idle reaping, 30 min
+    "acquireTimeoutMs": 120000,         // end-to-end budget per workspace acquisition
+    "drainTimeoutMs": 30000,            // bounded pin drain for disconnect/reconnect
+    "pinArgs": ["--project", "${workspace}"],   // appended per child; sentinel expands
+    "configSource": "${USER_HOME}/.serena/serena_config.yml",  // operator config to copy
+    "configName": "serena_config.yml",  // target name inside each home (default: basename)
+    "denyTools": ["query_project", "list_queryable_projects", "serena_repl"],  // hard surface filter
+    "homeLinks": {                       // READ-ONLY extras only; `contexts` forbidden (§4)
+      "modes": "${USER_HOME}/.serena/modes",
+      "prompt_templates": "${USER_HOME}/.serena/prompt_templates"
+    }
+  },
+  "toolCallTimeoutMs": 60000            // NEW passthrough (was hardcoded, see §6)
+}
+```
+
+- `homeEnv` and non-empty `expectTools` are required. `expectTools ∩ denyTools ≠ ∅`, a declared `--project`/`--project=*` selector in `command`/`args`, `${workspace}` outside `pinArgs`, and `homeLinks.contexts` are mount-time errors. A standalone `--project-from-cwd` is stripped; `pinArgs` are appended last to every child.
+- `toolCallTimeoutMs` bounds the call; `acquireTimeoutMs` bounds the whole workspace acquisition (spawn, MCP handshake, and binding proof). `/mcp disconnect` and `/mcp reconnect` stop admission and drain pinned calls up to `drainTimeoutMs`; hold-out calls error with the write-indeterminate wording (the underlying write may be absent, partial, or fully applied; re-read the target before retrying) and their entries force-retire. `/mcp reconnect` re-bootstraps the surface afterwards.
+- The surface is captured once from a transient bootstrap child at mount, minus `denyTools` (the hard filter that binds both call paths). A same-name changed schema at a child is rejected before forwarding with a `/mcp reconnect` refresh hint; a `tools/listChanged` notification suspends dispatch on that entry until the fingerprint refresh completes.
+
+**Per-key homes.** Each child receives `homeEnv` pointing at `$DSH_HOME/mcp-homes/<serverName>/<hash(wsKey)>/` (the bootstrap child uses `_bootstrap`). Homes persist across sessions for memories and logs. The operator config named by `configSource` is copied — never symlinked — into each home as `configName` (default: basename) with serena normalization applied: `projects: []`, `trusted_project_path_patterns: []`, `language_backend: LSP`, `project_serena_folder_location: $projectDir/.serena`. Each spawn reads the operator file as of that spawn: an edit between spawns lands on the next child and never touches a live entry. `homeLinks` are read-only extras only (`modes`, `prompt_templates`); `contexts` and writable `memories` are never linked.
+
+**Dashboard port.** Each child runs its own dashboard backend; a fixed configured listen port contends across children — the recommended stanza keeps the dashboard off.
+
+**TUI opt-in deltas.** Opting a TUI server into isolation changes exactly four visible behaviors: the transient bootstrap child at mount, the deny trio (`query_project`, `list_queryable_projects`, `serena_repl`) absent from the surface, per-home memory visibility starting empty (operator global memories are no longer shared), and lazy first-call spawn latency. Non-opt-in configs keep the existing single child at the launch dir, bit for bit.
+
+**Upstream residual.** `rename_symbol`'s LSP workspace edits do not re-verify that every returned edit target stays under the project root (upstream serena containment ask). The configuration-driven channels are closed; until the upstream check lands, an operator who needs the stricter boundary adds `rename_symbol` to `denyTools`.
 
 ## Tool naming
 

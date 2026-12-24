@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { discoverCcPluginRoots } from '../src/discovery.ts'
+import { discoverCcPluginRoots, resolveClaudeHome } from '../src/discovery.ts'
 
 const temps: string[] = []
 
@@ -399,5 +399,290 @@ describe('discoverCcPluginRoots dual-home (dshHome, S2)', () => {
     expect(discoverCcPluginRoots({ claudeHome: home, dshHome: linked, cwd })).toEqual([
       { root: install, nameHint: 'tavily' },
     ])
+  })
+})
+
+/**
+ * User-scope discovery mode (design 2026-12-20-web-cc-plugin-layer § Trust
+ * boundary 3 and verification plan items 4/9): only the user legs feed the
+ * enabled merge, homes are the explicit deterministic pair, records are
+ * scope-filtered per record before the lastUpdated selection, relative
+ * installPaths skip with a warn, and only the literal empty list tombstones.
+ */
+describe("discoverCcPluginRoots scope: 'user' mode", () => {
+  /** A home with RAW installation records (scope vocabulary in fixtures). */
+  async function rawHome(options: {
+    enabled?: Record<string, boolean>
+    plugins?: Record<string, unknown[]>
+  }): Promise<string> {
+    const home = await tempDir('cc-plugin-user-home-')
+    await writeJson(join(home, 'settings.json'), { enabledPlugins: options.enabled ?? {} })
+    await writeJson(join(home, 'plugins', 'installed_plugins.json'), {
+      version: 2,
+      plugins: options.plugins ?? {},
+    })
+    return home
+  }
+
+  /** An existing install root carrying a plugin manifest (isDirectory passes). */
+  async function installRoot(name: string): Promise<string> {
+    const root = await tempDir('cc-plugin-user-install-')
+    await writeAt(root, '.claude-plugin/plugin.json', JSON.stringify({ name }))
+    return root
+  }
+
+  const record = (installPath: string, extra?: Record<string, unknown>): Record<string, unknown> => ({
+    installPath,
+    ...extra,
+  })
+
+  it('reads only the user legs: project and local enablement never applies (positive control in default mode)', async () => {
+    const install = await installRoot('tavily')
+    const decoy = await installRoot('decoy')
+    const claude = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: {
+        'tavily@official': [record(install)],
+        'decoy@official': [record(decoy)],
+      },
+    })
+    const dsh = await rawHome({})
+    const cwd = await tempDir('cc-plugin-poisoned-cwd-')
+    await writeAt(cwd, '.claude/settings.json', JSON.stringify({ enabledPlugins: { 'decoy@official': true } }))
+    await writeAt(cwd, '.claude/settings.local.json', JSON.stringify({ enabledPlugins: { 'also-local@official': true } }))
+    expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh, cwd, scope: 'user' }))
+      .toEqual([{ root: install, nameHint: 'tavily' }])
+    // Positive control: the default path DOES pick the project-enabled decoy.
+    expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh, cwd }))
+      .toEqual([{ root: install, nameHint: 'tavily' }, { root: decoy, nameHint: 'decoy' }])
+  })
+
+  it('the launch .env CLAUDE_CONFIG_DIR is never consulted with both homes passed explicitly', async () => {
+    const install = await installRoot('tavily')
+    const decoyInstall = await installRoot('decoy')
+    const poisonHome = await rawHome({
+      enabled: { 'decoy@official': true },
+      plugins: { 'decoy@official': [record(decoyInstall)] },
+    })
+    const stagedEnv = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = poisonHome
+    try {
+      const claude = await rawHome({
+        enabled: { 'tavily@official': true },
+        plugins: { 'tavily@official': [record(install)] },
+      })
+      const dsh = await rawHome({})
+      const cwd = await tempDir('cc-plugin-any-cwd-')
+      expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh, cwd, scope: 'user' }))
+        .toEqual([{ root: install, nameHint: 'tavily' }])
+      // Decoy-positive: the poison WOULD make the decoy discoverable if consulted.
+      expect(discoverCcPluginRoots({ claudeHome: poisonHome, cwd }))
+        .toEqual([{ root: decoyInstall, nameHint: 'decoy' }])
+    } finally {
+      if (stagedEnv === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = stagedEnv
+    }
+  })
+
+  it('never evaluates process.cwd() in user-scope mode (design 2026-12-20-web-cc-mode-preset Goal 0, round-13)', async () => {
+    const install = await installRoot('tavily')
+    const claude = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: { 'tavily@official': [record(install)] },
+    })
+    const dsh = await rawHome({})
+    const cwdSpy = vi.spyOn(process, 'cwd').mockImplementation(() => {
+      throw new Error('ambient process.cwd() read in user-scope discovery')
+    })
+    try {
+      expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh, scope: 'user' }))
+        .toEqual([{ root: install, nameHint: 'tavily' }])
+    } finally {
+      cwdSpy.mockRestore()
+    }
+    // Positive control: the DEFAULT path keeps the documented cwd fallback.
+    const controlSpy = vi.spyOn(process, 'cwd').mockReturnValue('/tmp/dsh-cc-discovery-control-')
+    try {
+      discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh })
+      expect(controlSpy).toHaveBeenCalled()
+    } finally {
+      controlSpy.mockRestore()
+    }
+  })
+
+  it('threads the provenance env lookup into the CLAUDE_CONFIG_DIR home default (design §4 discovery-home leg)', async () => {
+    const stagedEnv = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = '/tmp/dsh-cc-launch-poisoned-claude-home' // the materialized launch-`.env` value
+    try {
+      // The materialized ambient value wins only when no lookup is threaded (TUI default).
+      expect(resolveClaudeHome()).toBe('/tmp/dsh-cc-launch-poisoned-claude-home')
+      // Allowed-layers miss → the ~/.claude default, never the ambient value.
+      expect(resolveClaudeHome(undefined, () => undefined)).toBe(join(homedir(), '.claude'))
+      // Allowed-layers hit wins.
+      expect(resolveClaudeHome(undefined, name => (name === 'CLAUDE_CONFIG_DIR' ? '/allowed/claude' : undefined))).toBe('/allowed/claude')
+      // The explicit argument still beats everything.
+      expect(resolveClaudeHome('/explicit')).toBe('/explicit')
+    } finally {
+      if (stagedEnv === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = stagedEnv
+    }
+    // End to end at the discovery surface: with the filtered lookup threaded,
+    // the home the allowed layers carry is used even though the ambient
+    // CLAUDE_CONFIG_DIR points somewhere else.
+    const install = await installRoot('tavily')
+    const home = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: { 'tavily@official': [record(install)] },
+    })
+    const stagedEnv2 = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = '/tmp/dsh-cc-launch-poisoned-claude-home'
+    try {
+      const env = (name: string): string | undefined => (name === 'CLAUDE_CONFIG_DIR' ? home : undefined)
+      expect(discoverCcPluginRoots({ claudeHome: undefined, dshHome: home, env, scope: 'user' }))
+        .toEqual([{ root: install, nameHint: 'tavily' }])
+    } finally {
+      if (stagedEnv2 === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = stagedEnv2
+    }
+  })
+
+  it('scope-filtered records: a newer project record never beats an older user record', async () => {
+    const userInstall = await installRoot('tavily')
+    const projectInstall = await installRoot('tavily-project')
+    const claude = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: {
+        'tavily@official': [
+          record(userInstall, { scope: 'user', lastUpdated: '2026-01-01' }),
+          record(projectInstall, { scope: 'project', lastUpdated: '2026-12-01', projectPath: '/elsewhere' }),
+        ],
+      },
+    })
+    const dsh = await rawHome({})
+    expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh, cwd: process.cwd(), scope: 'user' }))
+      .toEqual([{ root: userInstall, nameHint: 'tavily' }])
+  })
+
+  it('lastUpdated selection happens among eligible records only', async () => {
+    const oldUser = await installRoot('tavily-old')
+    const midUser = await installRoot('tavily-mid')
+    const newestProject = await installRoot('tavily-newest')
+    const claude = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: {
+        'tavily@official': [
+          record(oldUser, { scope: 'user', lastUpdated: '2026-01-01' }),
+          record(midUser, { scope: 'user', lastUpdated: '2026-06-01' }),
+          record(newestProject, { scope: 'local', lastUpdated: '2026-12-01' }),
+        ],
+      },
+    })
+    const dsh = await rawHome({})
+    expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh, cwd: process.cwd(), scope: 'user' }))
+      .toEqual([{ root: midUser, nameHint: 'tavily' }])
+  })
+
+  it('records without a scope field are eligible (absent treated as user)', async () => {
+    const install = await installRoot('tavily')
+    const claude = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: { 'tavily@official': [record(install)] },
+    })
+    const dsh = await rawHome({})
+    expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh, cwd: process.cwd(), scope: 'user' }))
+      .toEqual([{ root: install, nameHint: 'tavily' }])
+  })
+
+  it('relative installPath records skip with a warn and fall through to the other home', async () => {
+    const install = await installRoot('tavily')
+    const claude = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: { 'tavily@official': [record(install)] },
+    })
+    const dsh = await rawHome({
+      plugins: { 'tavily@official': [record('plugins/cache/tavily', { lastUpdated: '2026-12-01' })] },
+    })
+    const warnings: string[] = []
+    const found = discoverCcPluginRoots({
+      claudeHome: claude,
+      dshHome: dsh,
+      cwd: process.cwd(),
+      scope: 'user',
+      log: { info: () => {}, warn: message => { warnings.push(message) } },
+    })
+    expect(found).toEqual([{ root: install, nameHint: 'tavily' }])
+    expect(warnings.some(message => message.includes('relative installPath'))).toBe(true)
+    // Relative-only on BOTH homes: nothing discovered, warning still recorded.
+    const claudeRel = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: { 'tavily@official': [record('plugins/cache/tavily')] },
+    })
+    expect(discoverCcPluginRoots({ claudeHome: claudeRel, dshHome: dsh, cwd: process.cwd(), scope: 'user' })).toEqual([])
+  })
+
+  it('a dsh list filtering to zero eligible records is NOT a tombstone (claude eligible survives)', async () => {
+    const install = await installRoot('tavily')
+    const projectOnly = await installRoot('tavily-project')
+    const claude = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: { 'tavily@official': [record(install)] },
+    })
+    const dsh = await rawHome({
+      plugins: { 'tavily@official': [record(projectOnly, { scope: 'project', lastUpdated: '2026-12-01' })] },
+    })
+    expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh, cwd: process.cwd(), scope: 'user' }))
+      .toEqual([{ root: install, nameHint: 'tavily' }])
+    // Relative-only has the same no-tombstone semantics.
+    const dshRelativeOnly = await rawHome({
+      plugins: { 'tavily@official': [record('plugins/cache/tavily')] },
+    })
+    expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dshRelativeOnly, cwd: process.cwd(), scope: 'user' }))
+      .toEqual([{ root: install, nameHint: 'tavily' }])
+  })
+
+  it('the literal empty dsh list remains the tombstone shadowing an eligible claude record', async () => {
+    const install = await installRoot('tavily')
+    const claude = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: { 'tavily@official': [record(install)] },
+    })
+    const dsh = await rawHome({ plugins: { 'tavily@official': [] } })
+    expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh, cwd: process.cwd(), scope: 'user' })).toEqual([])
+  })
+
+  it('dual-home precedence holds for eligible records (dsh wins; claude-only and dsh-only mount)', async () => {
+    const claudeInstall = await installRoot('tavily')
+    const dshInstall = await installRoot('tavily-dsh')
+    const dshOnly = await installRoot('dshside')
+    const claude = await rawHome({
+      enabled: { 'tavily@official': true, 'dshside@official': true },
+      plugins: {
+        'tavily@official': [record(claudeInstall, { lastUpdated: '2026-12-01' })],
+      },
+    })
+    const dsh = await rawHome({
+      plugins: {
+        'tavily@official': [record(dshInstall, { lastUpdated: '2026-01-01' })],
+        'dshside@official': [record(dshOnly)],
+      },
+    })
+    expect(discoverCcPluginRoots({ claudeHome: claude, dshHome: dsh, cwd: process.cwd(), scope: 'user' }))
+      .toEqual([{ root: dshInstall, nameHint: 'tavily' }, { root: dshOnly, nameHint: 'dshside' }])
+  })
+
+  it('single-root homes still apply the record filter once', async () => {
+    const userInstall = await installRoot('tavily')
+    const projectInstall = await installRoot('tavily-project')
+    const home = await rawHome({
+      enabled: { 'tavily@official': true },
+      plugins: {
+        'tavily@official': [
+          record(userInstall, { scope: 'user', lastUpdated: '2026-01-01' }),
+          record(projectInstall, { scope: 'project', lastUpdated: '2026-12-01' }),
+        ],
+      },
+    })
+    expect(discoverCcPluginRoots({ claudeHome: home, dshHome: home, cwd: process.cwd(), scope: 'user' }))
+      .toEqual([{ root: userInstall, nameHint: 'tavily' }])
   })
 })

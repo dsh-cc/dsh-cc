@@ -69,16 +69,58 @@ export class ActorContractGate {
 }
 
 /**
+ * Options for {@link mountActorContractGate}.
+ */
+export interface MountActorContractGateOptions {
+  /**
+   * The web lane (`tool-task` config `actorContract: 'trusted'`, design
+   * 2026-12-20-web-cc-mode-preset §3 item 3): the gate reads `trustedSection(
+   * 'actor-contract')` ONCE through the settings provider's TRUSTED layers
+   * (user/flag/policy — never launch-cwd project/local layers) and installs
+   * NO settings section at all, so a launch-project pattern can no longer
+   * influence the web plugin-agent persona. Absent/false = today's merged
+   * reader (the TUI keeps the merged-settings behavior).
+   */
+  readonly trusted?: boolean
+}
+
+/**
+ * Resolve one trusted-read section through the section schema: valid shapes
+ * resolve with defaults filled; junk shapes and absent sections both fall
+ * back to the fixed trusted defaults (the gate never trusts a repo layer).
+ * Mirrors the loader's reader of the same name (KEEP IN SYNC).
+ */
+function trustedActorContractSection(provider: { trustedSection?: (key: string) => Record<string, unknown> | undefined } | undefined): ActorContractSettings {
+  const section = provider?.trustedSection?.(ACTOR_CONTRACT_NAMESPACE)
+  if (section === undefined) return { models: [...DEFAULT_ACTOR_CONTRACT_MODELS] }
+  try {
+    return (actorContractSettingsSchema() as unknown as (value: unknown) => ActorContractSettings)(structuredClone(section))
+  } catch {
+    return { models: [...DEFAULT_ACTOR_CONTRACT_MODELS] }
+  }
+}
+
+/**
  * Mount the gate: install the `actor-contract` section idempotently when a
  * settings provider exists (absent provider → default patterns, per the
  * unit/fake-context contract) and publish the gate as the
- * `ccActorContractGate` service the spawn seams read.
+ * `ccActorContractGate` service the spawn seams read. With `trusted: true`
+ * the section is NOT installed (it must not surface as a web-visible
+ * namespace) and the gate keeps the trusted one-shot read instead.
  * @param ctx - the plug context.
+ * @param options - the web-lane trusted-mode threading (absent = merged).
  * @returns the live gate instance.
  */
-export function mountActorContractGate(ctx: Context): ActorContractGate {
+export function mountActorContractGate(ctx: Context, options?: MountActorContractGateOptions): ActorContractGate {
   const gate = new ActorContractGate()
   ctx.inject(['settings'], () => {
+    if (options?.trusted === true) {
+      const provider = ctx.get('settings') as { trustedSection?: (key: string) => Record<string, unknown> | undefined } | undefined
+      const resolved = trustedActorContractSection(provider)
+      gate.setSource(() => resolved)
+      gate.onChange()
+      return
+    }
     installSectionSafe<ActorContractSettings>(ctx, ACTOR_CONTRACT_NAMESPACE, actorContractSettingsSchema(), {
       models: [...DEFAULT_ACTOR_CONTRACT_MODELS],
     }, {

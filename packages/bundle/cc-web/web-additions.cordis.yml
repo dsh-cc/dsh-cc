@@ -1,0 +1,46 @@
+# Hand-written web-composition additions (design docs/plans/2026-12-20-web-cc-mode-preset.md).
+# Appended to the filtered permissions/shell union by scripts/generate-web-patch.mjs
+# BEFORE its duplicate-ID scan; entries go through the same entry-YAML
+# round-trip and shape checks. This file carries NO `!!js` expressions.
+#
+# One row: the selectable CC mode preset. The preset body is the SAME shared
+# tree the TUI mounts (packages/preset/cc/agent.shared.cordis.yml), wrapped
+# by the web-only agent.web.cordis.yml which carries the lane patches. The
+# plugin layer is no longer a bundle-level glue row — it lives inside the
+# mode, so a `standard`-admitted session sees none of its scoped surfaces.
+# The id is fresh across the base/web-app/cc-shell/cc-permissions patches.
+- insert:
+    - id: preset-cc
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: cc
+        name: CC mode
+        description: >-
+          Full Standard-mode capability, plus the Claude Code surface —
+          .claude plugin directories, Claude hooks, slash commands,
+          persistent memory, and fetch-enabled Web tools.
+        order: 5
+        plugins:
+          - id: cc-composition
+            name: '@deepseek-ai/cordis-plugin-include'
+            config:
+              path: node_modules/@dsh-cc/preset-cc/agent.web.cordis.yml
+# The harness permission chip (composer seat, /permission popup decoration,
+# General-settings row) reads the process-level permissionPresets catalog —
+# a different system from the CC permission modes, and its picks submit the
+# retired /permission line. The TUI composes none of these client rows; this
+# patch row brings the web profile to the same single-entry-point shape:
+# /permissions, on every session (the retired line already redirects there).
+- id: ui-permission
+  name: '@deepseek-ai/dsh-client-ui-permission-presets'
+  disabled: true
+
+# Route the llm-pi-ai settings namespace to its entry config (the profile
+# patch row) so the web Models page reads and writes the single source the
+# TUI and the decision lane use (design 2026-12-22-web-model-config-entry-routing.md D3).
+- id: settings-cc
+  name: '@dsh-cc/settings/cascade'
+  config:
+    entryRoutes:
+      - ns: llm-pi-ai
+        entryId: llm-pi-ai

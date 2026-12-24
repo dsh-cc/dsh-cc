@@ -7,7 +7,7 @@ import type { ModelRoutes, ResolvedRoute } from '@dsh-cc/model-aliases'
 import type { BoundDecisionRunner } from '@dsh-cc/systemone'
 import type { TierLadder } from './tiers.ts'
 import type { MoaSettings } from './settings.ts'
-import { resolveTiers } from './tiers.ts'
+import { findSelfRouteRung, resolveTiers, TIER_ALIASES } from './tiers.ts'
 import { resolveJudgeRoute } from './judge-route.ts'
 
 export interface MoaRouteBackend {
@@ -71,6 +71,18 @@ export function validateArming(opts: {
   }
   const ladder = resolveTiers(opts.routes)
   if (!ladder.ok) return { ok: false, reason: ladder.reason }
+  // SELF-ROUTE rejection at ladder arming (§4.10/§6): a rung resolving to
+  // `moa/<any>` is refused LOUD here (never at catalog build, never left to
+  // the forward-time terminal backstop alone). The forward-time
+  // MOA_SELF_ROUTE terminal in the adapter stays as the last line of defense.
+  const selfRouted = findSelfRouteRung(ladder.tiers)
+  if (selfRouted !== undefined) {
+    const alias = TIER_ALIASES[selfRouted] ?? String(selfRouted)
+    return {
+      ok: false,
+      reason: `moa ladder rung "${alias}" resolves to provider "moa" (MOA_SELF_ROUTE self-route); refusing to arm`,
+    }
+  }
   const judge = resolveJudgeRoute(opts.settings.judgeRoute, {
     modelRoutes: opts.routes,
     budgetTokens: opts.settings.classifyBudgetTokens,
