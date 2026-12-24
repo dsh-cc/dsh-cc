@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 21** — three seats in flight (critic native
+Status: **Draft for review, round 22** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -171,7 +171,9 @@ Claim handling:
      §4.4-2(c)'s composite): `refusal-shaped match > ANY authority error >
      decision match > restored-floor serve (provenance-bound only) >
      clean`. A refusal-shaped match for the claim's turn ⇒ replay
-     `MOA_FLOOR_UNRESTORABLE` (terminal, zero forwards, zero rows — the
+     `MOA_FLOOR_UNRESTORABLE` ONLY when nothing is frozen for the turn
+     (a frozen outcome frozen-continues per §4.4-2(c) — three-seat r21
+     scope; the replay remains terminal, zero forwards, zero rows, the
      ONLY action allowed even under authority error); ANY authority reader
      error ⇒ a `passthrough` born DIRECTLY at `consumed-silent` (serving
      the fallback; a silent record of any
@@ -343,14 +345,15 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    session-state creation, at ANY of the THREE creation paths — a
    claim-created state runs them BEFORE any record is created, a
    stream-first state DEFERS the windowed evidence selection until the
-   first claim binds `T` (the scan itself may run at creation, but the
-   window anchor is the binding claim's turn — evidence outside the
-   live+previous window of THAT turn is historical and skipped, so a
-   stream-first state cannot discard a durable refusal or publication
-   the binding claim needs; AND the authority read is REFRESHED at
-   binding: the verdict consumes the binding-time read, never a
-   creation-time cache, so a refusal append that lands between the scan
-   and the binding claim is honored, codex-r20 binding-read fold), and an
+   first claim binds `T` (the window anchor is the binding claim's
+   turn — evidence outside the live+previous window of THAT turn is
+   historical and skipped, so a stream-first state cannot discard a
+   durable refusal or publication the binding claim needs; the
+   authority read happens AT BINDING ONLY — the scan is DEFERRED to the
+   binding claim, one read per state lifetime total, and the verdict
+   consumes that binding-time read, never a creation-time cache, so a
+   refusal append landing any time before the binding claim is honored,
+   codex-r20/r21 binding-read fold), and an
    observer-created state
    (transition) runs them at the EARLIER of its FIRST claim OR its
    first consume (so a stream-before-first-claim triggers the rebuild
@@ -358,8 +361,9 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    FIRST forward, the (a)+(b) composite verdict for that turn is consulted
    exactly like a claim-created state's — a refusal- or match-shaped
    verdict replaces the transition passthrough with the refuse/silent
-   outcome instead, so an observer leg can never forward past a durable
-   refusal, r12/r14 folds; enumerated explicitly per r11) — with
+   outcome instead, so an observer leg never forwards past a durable
+   refusal on an UNFROZEN turn (a frozen observer leg frozen-continues
+   per (c), r12-r21 folds; enumerated explicitly per r11) — with
    `recoveryDone` sticking for the state's life, so
    no entry point can consume a rebuilt record unchecked:
    (a) **Provenance restore (collect only)**: run the session-scoped restore
@@ -391,9 +395,10 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    at §4.3-2's claim branch AND at (c)'s dispositions:
    `refusal-shaped match > ANY authority error > decision match >
    restored-floor serve (provenance-bound only) > clean`.
-   A refusal-shaped match replays the terminal
-   (`MOA_FLOOR_UNRESTORABLE`; zero forwards, zero rows — the ONLY action
-   allowed even under authority error); ANY authority reader erroring ⇒
+   A refusal-shaped match replays the terminal ONLY on a
+   nothing-frozen turn (frozen ⇒ frozen-continue per (c); zero
+   forwards, zero rows — the ONLY action allowed even under authority
+   error); ANY authority reader erroring ⇒
    recover SILENT — fail-closed on publication (fallback serves, warn-once,
    zero publish, zero classification); a decision match for `T` ⇒ `T` is
    already published; BOTH readable and BOTH empty for `T` ⇒ the plain
@@ -407,12 +412,13 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
    is claimed, per the r10 honesty pass); its observable trigger is "ANY publish
    after a state-loss recovery for this session — by the claim path or
    classification route" and it warns once, explicitly. EVICTION
-   SIBLING (critic-r19/r20): a fresh state's LIVE-TURN anchor is the
-   binding claim's own turn, so this residual is reachable only via an
-   out-of-protocol OLD-turn claim delivered after the state's live turn
-   advanced — outside the serialized turn model (no warn, bounded
-   identically at one duplicated row per state lifetime; named so the
-   residual family is closed). Adjacent residual, owned: a REFUSAL row is a
+   SIBLING (critic-r19/r20/r21): a fresh state's LIVE-TURN anchor is
+   the binding claim's own turn, and any later old-turn claim is
+   dropped by the stale-claim guard (`turn < lastSeenTurn`) — so within
+   the serialized turn model this residual is UNREACHABLE (only a
+   protocol violation that bypasses the claim serializer could reach
+   it; no warn, bounded identically at one duplicated row per state
+   lifetime; named so the residual family is closed). Adjacent residual, owned: a REFUSAL row is a
    single-authority publication (a refusal queues NO status row), so its
    replay marker survives EXACTLY as well as its one best-effort ledger
    append — the both-lost window for a refusal is "the append died",
@@ -434,13 +440,16 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
      provenance-matched escalation floor above the recorded tier raises
      the resume to the floor (codex-r13 cell route); a status-row-only match
      (served-route triple not durable) ⇒ §4.5 fallback silently, warn-once.
-   - INDEPENDENT of `clean` (frozen handling is NOT nested under the
-     verdict — three-seat r20 unnest): if (a) marked the turn's
-     provenance escalation AND the turn's own RECORD carries that
-     provenance (floor binding, provenance-matched turns only), create
-     the `floor`/`refusal` record and serve it when nothing is frozen —
-     publishing per the (b)-guarded transition (a `T` already posted
-     suppresses its row per §4.3-7). LATE-FLOOR BINDING
+   - FRESH PUBLICATION sits under the unfrozen `clean` branch ONLY
+     (codex-r21 re-nest): fresh floor/refusal records are created and
+     published only when the verdict is `clean` AND nothing is frozen
+     AND (a) marked the turn's provenance escalation AND the turn's own
+     RECORD carries that provenance (floor binding, provenance-matched
+     turns only) — publishing per the (b)-guarded transition (a `T`
+     already posted suppresses its row per §4.3-7). An authority error
+     or a refusal match with nothing frozen NEVER produces a fresh
+     record. FROZEN handling stays independent of `clean`
+     (three-seat r20/r21 unnest): LATE-FLOOR BINDING
      (r15-r17 folds; the FINAL frozen/unclean semantics) — given the
      SAME composite's outcome and regardless of entry path:
      - When NOTHING was served or frozen yet for the turn and the
@@ -453,6 +462,12 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
      - When ANY frozen outcome already exists for the turn (classify-
        frozen published, silent-error, decision-resume, or plain
        passthrough, of any entry leg) AND a floor IS restored ⇒ the
+       LATE-ESCALATION PROVENANCE BINDING (codex-r21): the matching
+       late escalation claim binds its floor to the ordinary frozen
+       record by writing `{originSeq, floorTier}` into that record's
+       decision (the winning claim, disposition, and prior publication
+       all preserved verbatim; the record's kind stays `classify`) —
+       the raise below then reads the bound floor.
        remaining steps' serves RAISE to `max(frozen route, floor)` on
        the existing record — no new record, no new route/status rows
        (per-forward `serve` telemetry continues), the published ledger
@@ -781,7 +796,7 @@ absent-preserving readers yield defaults.
 | recovery: ANY authority reader erroring | silent fallback (fail-closed); warn-once; zero publish, zero classification |
 | authority match restricted by mode | only `via:'provider'` ledger rows (admission/legacy rows never stand in), and status rows admitted only when the row payload carries BOTH the `{via:'provider'}` marker AND a well-formed numeric `originTurnId`; a marked row missing/malformed on the ID is treated as an unmarked status row (ledger-route authority alone) |
 | recovery: `T` already published (dual-authority match) | serve `max(ledger-recorded tier, floor)` silently (zero re-classification, floor-rule consistent); status-row-only authority ⇒ serve `max(fallback, floor)` silently, warn-once |
-| recovery: `T` matched by a REFUSAL-shaped ledger row | replay `MOA_FLOOR_UNRESTORABLE`; zero forwards, zero new rows |
+| recovery: `T` matched by a REFUSAL-shaped ledger row | nothing frozen: replay `MOA_FLOOR_UNRESTORABLE` (zero forwards, zero new rows); frozen: frozen-continue (§4.4-2(c)) |
 | recovery: a turn serving after silent resume can never be judge-marked | `tierFor` stays unbound for it (fail-safe; the escalation floor itself stays restored) |
 | fresh state + binding claim older than the retention window | ordinary latch on both-empty evidence — a warn-less sibling of both-lost, identically bounded (one duplicated row per state lifetime) |
 | recovery: both authorities readable but BOTH EMPTY for `T` | ordinary latch by the claim's provenance class (never-posted turn; a route row per §4.3-7 possible) |
@@ -846,14 +861,17 @@ match > ANY authority error > decision match > restored-floor serve
 refusal replay as the ONLY error-surviving local action). Oracle columns:
 expected forwards / NEW route rows appended / DURABLE status rows
 CREATED this turn (queued rows expiring unserved do not count):
-{refusal+error+floor ⇒ 0/0/0 ONLY on a nothing-frozen turn (a frozen
-turn continues 1/0/0 per frozen-continue);
+{refusal+error+floor ⇒ 0/0/0 ONLY on a nothing-frozen turn; a FROZEN
+turn under this overlap serves 1/0/0 with the next-route assertion
+(restorable floor ⇒ raise-and-keep; unrestorable ⇒ frozen-continue);
 clean+provenance-matched escalation with UNRESTORABLE floor AND NOTHING
 FROZEN YET ⇒ refusal birth per §4.3-3/§4.3-7 (0 forwards / 1
 type:'route' row {cache:'floor', bindOk:false, failure} / 0 status rows);
 clean+provenance-matched WITH a frozen outcome ⇒ the LATE EVENT ITSELF:
 raise-and-keep (restorable) or frozen-continue (unrestorable) — each
 0 forwards / 0 NEW route rows / 0 NEW status rows for the LATE EVENT
+(the frozen refusal+error+floor cell likewise asserts the next served
+route: restorable floor ⇒ raise-and-keep; unrestorable ⇒ continue)
 (the frozen turn's earlier own forwards/route/status entries stay
 intact verbatim; per-forward `serve` telemetry continues); the oracle
 ALSO asserts the NEXT forwarded request's tier and route after the
@@ -943,9 +961,11 @@ expectations; every gate prints PASS/FAIL plus the assertion payload):
   re-election / posture specs; G-catalog (+ G-acp) probe.
 - **S3**: judge/escalation integration + session-keyed migration (arming,
   bookkeeping, turnTier, lastClaimedTurn, capture, pending, rows) with the
-  no-diff gate; reader enumeration pin; G-retry probe.
-- **S4**: purpose augmentation + consumer skips + pins; ledger writer/readers;
-  canned-SSE fixture; G-route/G-parity/G-fallback/G-account/**G-aux** probes
+  no-diff gate; reader enumeration pin; the canned System One + OpenAI-SSE
+  fixtures build HERE (one commit earlier than their consumers); G-retry
+  probe (rescheduled from S4, codex-r21 ordering).
+- **S4**: purpose augmentation + consumer skips + pins; ledger
+  writer/readers; G-route/G-parity/G-fallback/G-account/**G-aux** probes
   (G-aux owned here: the caller enumeration gate from §4.3-4).
 - **S5**: G-stamp/G-dual-mount; manifest + parity; package README sections.
 
@@ -1233,7 +1253,23 @@ switch.
   reads the promoted tier; raised silent-resume stays unmarked); the
   eviction anchor restated as live-turn-anchored (reachable only via
   out-of-protocol old-turn claims); §6/§8 duplications deduped.
-- **R21** (this revision): all three seats verify the r20 folds +
+- **R21** (`fa6b8729`): substitute **GO** (all folds landed; one
+  cosmetic dangling-paren nit). critic GO-WITH-CHANGES (the fourth
+  refusal-replay occurrence at §4.3-2 unscoped — folded in this
+  commit). codex NO-GO (reader-policy refusal unscoped; observer-leg
+  never-past-refusal conflicting with frozen-continue; fresh
+  publication moved outside clean by the unnest; ordinary frozen
+  records lack a late-provenance binding; the optional creation scan
+  can exceed the one-scan bound; G-retry scheduled before its fixture).
+  v4.19 folds all: refusal replay scoped at ALL FOUR normative
+  occurrences (§4.3-2 memoized branch, §4.4 reader policy, (c), §6);
+  the observer-leg clause freeze-scoped; FRESH PUBLICATION re-nested
+  under unfrozen-clean (errors and refusals never produce fresh
+  records); LATE-ESCALATION PROVENANCE BINDING writes {originSeq,
+  floorTier} into an ordinary frozen record's decision; the scan is
+  DEFERRED to binding entirely (one read per state lifetime);
+  G-retry + its fixtures rescheduled into S3.
+- **R22** (this revision): all three seats verify the r21 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
