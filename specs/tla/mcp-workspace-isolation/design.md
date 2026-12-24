@@ -133,7 +133,7 @@ capacity, after which `WaiterWakeWithSpace` proceeds.
 | REQ-1 | `CapacityBound` | verified | kept in every strict case (probes never break it at these bounds) |
 | REQ-2 | `NoDualProc`, `LiveNeedsEntry` | verified | `strict-second-spawn`: `SecondSpawnAllowed` corpse-on-live-key breaks NoDualProc + QuarNeedsTomb — dropped {NoDualProc, QuarNeedsTomb}. `strict-timeout-frees` has the same {NoDualProc, QuarNeedsTomb} drop (respawn on a live corpse after the tomb lifts early). |
 | REQ-3 | `QuarNeedsTomb`, `TombImpliesQuar` | verified | `strict-timeout-frees`: `TimeoutFreesNoExit` breaks QuarNeedsTomb directly → then NoDualProc on resurrection (above). `strict-no-proc-tomb`: `NoProcLaysTomb` lays tomb-without-corpse → breaks TombImpliesQuar (single drop). |
-| REQ-4/5 | `NoStaleEntries` | verified | `strict-stale-commit`: `StaleAllowed` opens {stale build commit, stale spawn completion}; its blast is NoStaleEntries ⇐ then ClosedMapEmpty (stale commits don't honor the gate either) ⇐ LiveNeedsEntry (a live child on a stale workGen entry) ⇐ NoDualProc (same-key respawn over a corpse) — all four dropped, evidence 304618/60054. |
+| REQ-4/5 | `NoStaleEntries` | verified | `strict-stale-commit`: `StaleAllowed` opens {stale build commit (`StalePrepCommit`), stale spawn completion (`StaleSpawnListed`)}; the empirically adjudicated blast radius (dropped in this case, each observed firing a verified-form counterexample before being dropped): NoStaleEntries (stale workGen entry), ClosedMapEmpty (the probe ignores the admission gate — same fence obliteration applies), NoDualProc (live child next to a live corpse), LiveNeedsEntry (stale-gen live child), PinNeedsEntry (its live-pin analogue). All drops evidence 225933/41950 |
 | REQ-WINDOW | `ClosedMapEmpty` | verified | `strict-acquire-during-closed`: `AcquireDuringClosedAllowed` breaks ClosedMapEmpty ⇐ then NoDualProc (spawn chain on a tombed key) ⇐ LiveNeedsEntry (live on a tombed key) — dropped {ClosedMapEmpty, NoDualProc, LiveNeedsEntry}. |
 | build discipline | `BuildSingleFlight` | verified (TypeOK-bound shape) | kept in every strict case; no probe targets it — no defect class exists in the design where two builds of one key could overlap: Acquire/New only starts a build when `builder[k]=0`; probes never touch that guard. |
 
@@ -144,7 +144,7 @@ capacity, after which `WaiterWakeWithSpace` proceeds.
 | `SecondSpawnAllowed` | `NoDualProc` + `QuarNeedsTomb` |
 | `TimeoutFreesNoExit` | `QuarNeedsTomb` (then `NoDualProc` on respawn) |
 | `NoProcLaysTomb` | `TombImpliesQuar` |
-| `StaleAllowed` | `NoStaleEntries`, `ClosedMapEmpty`, `LiveNeedsEntry`, `NoDualProc` |
+| `StaleAllowed` | `NoStaleEntries`, `ClosedMapEmpty`, `NoDualProc`, `LiveNeedsEntry`, `PinNeedsEntry` |
 | `AcquireDuringClosedAllowed` | `ClosedMapEmpty` (then `NoDualProc`, `LiveNeedsEntry` if chained further) |
 
 `BuilderCancelFull`/`BuilderCancelOrphan` are specified behavior (the
@@ -182,6 +182,17 @@ contract names for cancelling builders.
   the home-builder tests' area.
 - SIGTERM→SIGKILL pending phases: collapse to one ladder marker (no
   invariant distinguishes them).
+- Builder cancel defensive arms and failure classes handoff: `PrepCommit`'s
+  free-entry leg and the `BuilderCancelFull` ("preparing") branch are retained
+  defensive shaping; in-convention they are reachable only via a fence
+  function (a generation advance always frees the entry first), never as a
+  direct outcome — recorded so the next reader does not hunt unreachable
+  traces. A residual the model deliberately cannot express: an implementation
+  that treats 9a as 9b (retire+quarantine a process that never existed)
+  strands a reservation forever ONLY IF the runtime's exit observer does not
+  fire for a nonexistent pid — under A-2 the model cannot name that
+  distinction (ExitObserved is available on any quarProc); listed here as the
+  one REQ-6 class residue that needs a code reviewer's eye, not a proof engine.
 - Remount release/claim atomicity: grounded out, not modeled — the
   design's "release check and a remounting instance's claim are one
   synchronous step on the record" lives inside the same A-1 synchronous

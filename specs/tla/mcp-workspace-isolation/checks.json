@@ -25,7 +25,8 @@
         "TombImpliesQuar",
         "NoStaleEntries",
         "BuildSingleFlight",
-        "ClosedMapEmpty"
+        "ClosedMapEmpty",
+        "PinNeedsEntry"
       ],
       "properties": [],
       "limits": {
@@ -53,7 +54,8 @@
         "TombImpliesQuar",
         "NoStaleEntries",
         "BuildSingleFlight",
-        "ClosedMapEmpty"
+        "ClosedMapEmpty",
+        "PinNeedsEntry"
       ],
       "properties": [],
       "limits": {
@@ -81,7 +83,8 @@
         "TombImpliesQuar",
         "NoStaleEntries",
         "BuildSingleFlight",
-        "ClosedMapEmpty"
+        "ClosedMapEmpty",
+        "PinNeedsEntry"
       ],
       "properties": [],
       "limits": {
@@ -134,7 +137,8 @@
         "QuarNeedsTomb",
         "TombImpliesQuar",
         "NoStaleEntries",
-        "BuildSingleFlight"
+        "BuildSingleFlight",
+        "PinNeedsEntry"
       ],
       "properties": [],
       "limits": {
@@ -163,7 +167,8 @@
         "QuarNeedsTomb",
         "NoStaleEntries",
         "BuildSingleFlight",
-        "ClosedMapEmpty"
+        "ClosedMapEmpty",
+        "PinNeedsEntry"
       ],
       "properties": [],
       "limits": {

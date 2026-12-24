@@ -172,9 +172,20 @@ PrepCommit(k) ==
   /\ spawnGen' = [spawnGen EXCEPT ![k] = gen]
   /\ UNCHANGED <<liveProc, quarProc, tomb, pin, waiters, builderGen, workGen, failClass, gen, admission>>
 
-(* PROBE: the stale completion LANDS (missing fence at the second commit
-   point): a stale builder opens the spawn chain with its stale generation
-   marker — visible exactly where the contract pins the fence. *)
+(* PROBE: the stale BUILD COMMIT LANDS (missing fence at the FIRST commit
+   point, §3a.8a's staged-home rename): a stale builder opens the spawn
+   chain with its stale generation marker on a free entry. *)
+StalePrepCommit(k) ==
+  /\ StaleAllowed
+  /\ builder[k] = 1
+  /\ builderGen[k] # gen
+  /\ entry[k] = "free"
+  /\ entry' = [entry EXCEPT ![k] = "connecting"]
+  /\ builder' = [builder EXCEPT ![k] = 0]
+  /\ workGen' = [workGen EXCEPT ![k] = builderGen[k]]
+  /\ spawnPending' = [spawnPending EXCEPT ![k] = 1]
+  /\ spawnGen' = [spawnGen EXCEPT ![k] = builderGen[k]]
+  /\ UNCHANGED <<liveProc, quarProc, tomb, pin, waiters, failClass, gen, admission>>
 (* The fenced build-cancel (§3a.8a): an outlived builder cancels at its own
    commit check, even after its entry was swept away years ago in models.
    (Never disabled by probes — sweeping is NOT the mechanism the contract
@@ -211,7 +222,9 @@ SpawnFailNoProc(k) ==
   /\ entry' = [entry EXCEPT ![k] = "free"]
   /\ failClass' = [failClass EXCEPT ![k] = "a"]
   /\ workGen' = [workGen EXCEPT ![k] = gen]
-  /\ UNCHANGED <<liveProc, quarProc, tomb, pin, waiters, builder, builderGen, spawnPending, spawnGen, gen, admission>>
+  /\ spawnPending' = [spawnPending EXCEPT ![k] = 0]
+  /\ pin' = [pin EXCEPT ![k] = 0]
+  /\ UNCHANGED <<liveProc, quarProc, tomb, waiters, builder, builderGen, spawnGen, gen, admission>>
 
 (* PROBE: the REQ-6 breaker — a no-process failure wrongly lays a tombstone. *)
 NoProcLaysTombAction(k) ==
@@ -221,7 +234,8 @@ NoProcLaysTombAction(k) ==
   /\ entry' = [entry EXCEPT ![k] = "free"]
   /\ failClass' = [failClass EXCEPT ![k] = "a"]
   /\ tomb' = [tomb EXCEPT ![k] = TRUE]
-  /\ UNCHANGED <<liveProc, quarProc, pin, waiters, builder, builderGen, workGen, spawnPending, spawnGen, gen, admission>>
+  /\ pin' = [pin EXCEPT ![k] = 0]
+  /\ UNCHANGED <<liveProc, quarProc, waiters, builder, builderGen, workGen, spawnPending, spawnGen, gen, admission>>
 
 (* Process exists but startup fails (class 9b): retire per §3a.2–3 — remove,
    corpse to quarantine, tombstone. Capacity stays booked; exit frees later. *)
@@ -235,7 +249,8 @@ SpawnFailStarted(k) ==
   /\ failClass' = [failClass EXCEPT ![k] = "b"]
   /\ workGen' = [workGen EXCEPT ![k] = gen]
   /\ spawnPending' = [spawnPending EXCEPT ![k] = 0]
-  /\ UNCHANGED <<pin, waiters, builder, builderGen, spawnGen, gen, admission>>
+  /\ pin' = [pin EXCEPT ![k] = 0]
+  /\ UNCHANGED <<waiters, builder, builderGen, spawnGen, gen, admission>>
 
 (* Listing + binding proof complete — FENCED: the completion checks its own
    generation. A stale post-sweep completion dies harmlessly; a current one
@@ -251,12 +266,11 @@ SpawnListed(k) ==
   /\ UNCHANGED <<liveProc, quarProc, tomb, pin, waiters, builder, builderGen, spawnGen, failClass, gen, admission>>
 
 SpawnListedStaleCancel(k) ==
-  /\ entry[k] = "connecting"
   /\ spawnPending[k] = 1
   /\ spawnGen[k] # gen
   /\ entry' = [entry EXCEPT ![k] = "free"]
-  /\ workGen' = [workGen EXCEPT ![k] = gen]
   /\ spawnPending' = [spawnPending EXCEPT ![k] = 0]
+  /\ IF entry[k] # "free" THEN workGen' = [workGen EXCEPT ![k] = gen] ELSE UNCHANGED workGen
   /\ UNCHANGED <<liveProc, quarProc, tomb, pin, waiters, builder, builderGen, spawnGen, failClass, gen, admission>>
 
 (* PROBE: a stale spawn completion REGISTERS anyway (missing list fence). *)
@@ -396,6 +410,11 @@ TombImpliesQuar == \A k \in Keys : tomb[k] => quarProc[k]
 (* REQ-4/5: no old-generation entry exists; single-flight build per key. *)
 NoStaleEntries    == \A k \in Keys : entry[k] \in {"preparing", "connecting", "ready"} => workGen[k] = gen
 BuildSingleFlight == \A k \in Keys : builder[k] <= 1
+
+(* REQ-pin: an in-flight count exists only on a live, current-generation
+   entry (every failure leg and the sweep release it; the pin never outlives
+   the entry it was taken on). *)
+PinNeedsEntry == \A k \in Keys : pin[k] > 0 => (entry[k] \in {"connecting", "ready"} /\ workGen[k] = gen)
 
 (* REQ-window: teardown admission gate — the closed window holds no map
    entries (entries only ever form while admission is open). *)
