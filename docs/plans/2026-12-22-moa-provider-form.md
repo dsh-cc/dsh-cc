@@ -1,6 +1,6 @@
 # Design: moa as a selectable model provider ("moa-provider"), v4
 
-Status: **Draft for review, round 26** — three seats in flight (critic native
+Status: **Draft for review, round 27** — three seats in flight (critic native
 + substitute + codex bridge), roster history in §12.
 
 Source baseline (the merge-base at branch creation): `next` @ `6421b818`
@@ -493,7 +493,7 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        late escalation claim binds its floor to the frozen record —
        transition-origin OR ordinary alike — by writing `{originSeq,
        floorTier}` into that record's decision (the winning claim,
-       disposition, and prior publication all preserved verbatim; an
+       disposition, and prior publication all preserved verbatim; the
        record's EXISTING kind and origin are preserved verbatim —
        `classify`, `passthrough` (either origin: a transition-origin OR
        an ordinary image-only/non-user turn), or a silent-error record's
@@ -504,12 +504,18 @@ session's most recent claim: `T = lastSeenTurn`. `rec = records.get(T)`.
        the existing record — no new record, no new route/status rows
        (per-forward `serve` telemetry continues), the published ledger
        and verdict untouched; the raise also promotes `tierFor` for this
-       turn to the RESOLVED RUNG ACTUALLY FORWARDED — derived by running
-       §4.5's walk from `max(frozen, floor)` and taking its resolved
-       result (never the raw floor, and never the pre-walk max either:
-       when the walk must climb above the max because lower rungs are
-       unresolvable, the SERVED tier is what the walk forwarded, and
-       the judge's fromTier must match it — codex-r24/r25 alignment) —
+       turn to the RESOLVED RUNG ACTUALLY FORWARDED — ONE RESOLUTION
+       shared with the forward (codex-r24/r25/r26 alignment): the
+       tierFor companion and the forward BOTH derive from §4.5's walk
+       AT FORWARD TIME, from `max(frozen, floor)` as its starting tier
+       (never the raw floor, never the pre-walk max; when the walk must
+       climb above the max because lower rungs are unresolvable, the
+       SERVED tier is what the walk forwarded and the judge's fromTier
+       matches it; and a ladder/alias change landing between the claim
+       and the forward moves the served rung and the recorded tierFor
+       TOGETHER — no claim-time snapshot of tierFor is ever taken, the
+       binding write carries the floor and the companion is settled
+       when the walk runs, codex-r26 single-resolution) —
        the binding write's sole companion update, both being the
        §6-named exception pair (IN-MEMORY ONLY — the durable route row
        of an
@@ -853,7 +859,7 @@ absent-preserving readers yield defaults.
 | recovery: `T` already published (dual-authority match) | serve `max(ledger-recorded tier, floor)` silently (zero re-classification, floor-rule consistent); status-row-only authority ⇒ serve `max(fallback, floor)` silently, warn-once |
 | recovery: `T` matched by a REFUSAL-shaped ledger row | nothing frozen: replay `MOA_FLOOR_UNRESTORABLE` (zero forwards, zero new rows); frozen: frozen-continue (§4.4-2(c)) |
 | recovery: a turn serving after silent resume can never be judge-marked | `tierFor` stays unbound for it (fail-safe; the escalation floor itself stays restored) |
-| escalation claim on a turn already frozen + restorable floor | bind `{originSeq, floorTier}` into the record's decision; raise to `max(frozen, floor)`, zero new rows, serve telemetry continues (kind AND origin preserved verbatim, whatever the record's existing kind; winning claim preserved) |
+| escalation claim on a turn already frozen + restorable floor | bind `{originSeq, floorTier}` into the record's decision; raise to the walk-resolved rung from `max(frozen, floor)` (§4.5's walk may climb above it), zero new rows, serve telemetry continues (kind AND origin preserved verbatim, whatever the record's existing kind; winning claim preserved) |
 | fresh state + out-of-protocol old-turn claim (bypassing the claim serializer) | the only reachable shape of the eviction sibling — the serialized model drops old-turn claims via the stale guard; if a protocol violation reaches it, an ordinary latch with a possible duplicate (bounded per state lifetime) |
 | recovery: both authorities readable but BOTH EMPTY for `T` | ordinary latch by the claim's provenance class (never-posted turn; a route row per §4.3-7 possible) |
 | accepted residual: ledger append lost + status row expired (both-lost) | the turn is freshly classified at its next claim and its publish can duplicate — capped at one duplicated row PER STATE LIFETIME; cross-lifetime repeats possible under identical evidence, each warned (§4.4-2(b) honesty note) |
@@ -933,8 +939,10 @@ route: restorable floor ⇒ raise-and-keep; unrestorable ⇒ continue)
 (the frozen turn's earlier own forwards/route/status entries stay
 intact verbatim; per-forward `serve` telemetry continues); the oracle
 ALSO asserts the NEXT forwarded request's tier and route after the
-raise (restorable ⇒ max(frozen, floor); unrestorable ⇒ the prior
-frozen route verbatim) — a no-op handler fails the cell;} 
+raise (restorable ⇒ the walk-resolved rung from max(frozen, floor)
+— which may climb above that max when lower rungs are unresolvable;
+unrestorable ⇒ the prior frozen route verbatim) — a no-op handler
+fails the cell;} 
 decision+error ⇒ silent fallback 1/0/0; decision+floor ⇒ silent resume
 max(ledger,floor) 1/0/0 (a resume publishes NOTHING, status rows
 included); status-row-only match ⇒ silent resume max(fallback,floor)
@@ -948,7 +956,16 @@ plus MARKER fixtures for the status authority — the marked well-formed
 row gets its own POSITIVE status-authority assertion, while {marked
 missing-ID, marked malformed-ID, unmarked} each yield NO status authority
 (ledger-route authority alone);
-across entry paths: claim-first; stream-first ((d), unknown-T oracle
+across entry paths: claim-first; UNINTERRUPTED-RETRY fixture (the
+live chain: provider state already initialized, dispatch and claim in
+the SAME process — claim-time restore establishes the (a)-mark, fresh
+floor publication succeeds, exactly one new route row; alongside the
+restart recovery fixture); LADDER-CHANGE fixture (a ladder/alias update
+landing between the claim and the forward: the tierFor companion and
+the forward share ONE resolution — both derive from the walk at
+forward time, so a rung newly unresolvable (or newly resolvable) moves
+the served rung and the recorded tierFor together, codex-r26);
+stream-first ((d), unknown-T oracle
 ONLY: 1/0/0 until the first claim binds; after the binding claim, a
 positive fixture asserts matching durable authority TAKES EFFECT — the
 authority read happens AT BINDING ONLY (no refresh; one read per state lifetime), never a stale
@@ -1412,7 +1429,19 @@ switch.
   verbatim whatever the existing kind; §6 reader-error row scoped
   no-refusal; §6 walk row syncs both sides; lastClaim declared a
   diagnostic slot; fold-tags unified.
-- **R26** (this revision): all three seats verify the r25 folds +
+- **R26** (`e7fa50e4`): critic **GO** (third consecutive; 2 nits —
+  grammar, serve-target wording). substitute GO-WITH-CHANGES (the
+  promised §8 uninterrupted-retry fixture absent — phantom-fold
+  recurrence; §6 raise-row max unqualified; grammar). codex NO-GO
+  (same fixture gap; the §8 next-forward oracle's `max` conflicts with
+  climb-above-max; new P1: a ladder/alias change between claim and
+  forward could desynchronize tierFor from the served rung). v4.25
+  folds all: the uninterrupted-retry and ladder-change fixtures added
+  to §8's entry-path clause; ONE RESOLUTION — tierFor and the forward
+  both derive from the walk AT FORWARD TIME (no claim-time snapshot;
+  ladder changes move them together); the §8 oracle and §6 raise row
+  walk-resolved; grammar fixed.
+- **R27** (this revision): all three seats verify the r26 folds +
   new-finding scan.
 
 ### Fold index, round 2 (per-seat per-item resolutions live in the r3 briefs)
