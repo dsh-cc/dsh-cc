@@ -99,6 +99,8 @@ export interface ProviderRouteRow {
 export interface ProviderStatusRow {
   kind: 'moa'
   via: 'provider'
+  /** The target session's own status queue (per-session splice, §4.11). */
+  sessionId: string
   originTurnId: number
   tier?: number
   model?: string
@@ -246,6 +248,8 @@ export interface ProviderRouteResolution {
   reason?: ProviderServeReason
   cache?: 'claim' | 'floor'
   originSeq?: number
+  /** Additive subagent marker (`scope?: 'child'`, absent ⇒ root) (§4.9). */
+  scope?: 'child'
   silent: boolean
 }
 

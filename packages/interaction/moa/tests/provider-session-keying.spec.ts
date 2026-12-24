@@ -218,9 +218,12 @@ describe('reader enumeration pin (§4.9: grep-pinned in S3)', () => {
   const moaFiles = sourceFiles(join(moaRoot, 'src'))
   const repoSourceFiles = sourceFiles(join(repoRoot, 'packages')).filter((path) => !path.includes('/node_modules/'))
 
-  it('the moa routing ledger has exactly ONE reader — the admission baseline rehydration', () => {
+  it('the moa routing ledger readers are enumerated: the admission baseline rehydration + the S4 strict authority readers', () => {
     const readers = moaFiles.filter((path) => /\breadJsonl\s*[<(]/.test(text(path))).map(rel).sort()
     expect(readers).toEqual(['packages/interaction/moa/src/router.ts'])
+    // S4's strict authority readers read the same profile-level ledger directly.
+    const strictReaders = moaFiles.filter((path) => /\breadFile\s*\(/.test(text(path))).map(rel).sort()
+    expect(strictReaders).toEqual(['packages/interaction/moa/src/provider/ledger.ts'])
     // No other package reads the flat profile-level routing ledger.
     const outside = repoSourceFiles
       .filter((path) => !path.startsWith(join(moaRoot, 'src')))
@@ -236,24 +239,28 @@ describe('reader enumeration pin (§4.9: grep-pinned in S3)', () => {
     expect(router).toContain("rows.filter((row) => row.via !== 'provider')")
   })
 
-  it('every moa appendJsonl writer is enumerated (route / escalate / user-select rows)', () => {
+  it('every moa appendJsonl writer is enumerated (route / escalate / user-select rows + the S4 provider ledger sink)', () => {
     const writers = moaFiles.filter((path) => /\bappendJsonl\s*\(/.test(text(path))).map(rel).sort()
     expect(writers).toEqual([
       'packages/interaction/moa/src/judge.ts',
+      'packages/interaction/moa/src/provider/ledger.ts',
       'packages/interaction/moa/src/router.ts',
       'packages/interaction/moa/src/runtime-state.ts',
     ])
   })
 
-  it('provider-form row emitters are confined to the provider/ sink seams (S4 owns the writer)', () => {
+  it('provider-form row emitters are enumerated (the sink seams + the S4 ledger/queue writers)', () => {
     const emitters = moaFiles
       .filter((path) => text(path).includes("via: 'provider'"))
       .map(rel)
       .sort()
     expect(emitters).toEqual([
+      'packages/interaction/moa/src/provenance.ts',
+      'packages/interaction/moa/src/provider/ledger.ts',
       'packages/interaction/moa/src/provider/pending-types.ts',
       'packages/interaction/moa/src/provider/serve.ts',
       'packages/interaction/moa/src/router.ts',
+      'packages/interaction/moa/src/runtime-state.ts',
     ])
     // The row shapes carry the sessionId authority and the originSeq identity.
     const types = text(join(moaRoot, 'src', 'provider', 'pending-types.ts'))

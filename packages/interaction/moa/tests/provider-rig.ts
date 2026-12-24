@@ -77,6 +77,8 @@ export interface ProviderRigOptions {
   tierRoutes?: Record<number, TierPair | undefined>
   innerChunks?: StreamChunk[]
   resolveModelInfo?: (provider: string, model: string, signal?: AbortSignal) => Promise<LlmResolvedModelInfo>
+  /** Publication sink override (S4 probes inject the REAL ledger sink). */
+  publish?: ProviderPublishSink
 }
 
 export interface ProviderRig {
@@ -117,7 +119,7 @@ export function makeProviderRig(options: ProviderRigOptions = {}): ProviderRig {
     enabled: true,
     callBudgetMs: options.callBudgetMs ?? 500,
   }
-  const publish: ProviderPublishSink = {
+  const publish: ProviderPublishSink = options.publish ?? {
     routeRow: (row) => routeRows.push(row),
     statusRow: (row) => statusRows.push(row),
     serveRow: (row) => serveRows.push(row),

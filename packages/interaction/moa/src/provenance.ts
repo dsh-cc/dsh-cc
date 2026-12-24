@@ -17,17 +17,32 @@ import type { MessageSource } from '@deepseek-ai/dsh-llm'
 /** Module augmentation for the moa status-row source. */
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    moa: { kind: 'moa'; form?: 'notice'; summary?: string; tier?: number; model?: string }
+    moa: {
+      kind: 'moa'
+      form?: 'notice'
+      summary?: string
+      tier?: number
+      model?: string
+      /** Provider-form publication marker (`via:'provider'` + numeric originTurnId) (§4.9). */
+      via?: 'provider'
+      originTurnId?: number
+    }
   }
 }
 
 /** Build the notice source for a moa status row. */
-export function moaNoticeSource(text: string, tier?: number, model?: string): MessageSource {
+export function moaNoticeSource(
+  text: string,
+  tier?: number,
+  model?: string,
+  marker?: { via: 'provider'; originTurnId: number },
+): MessageSource {
   return {
     kind: 'moa',
     form: 'notice',
     summary: text,
     ...(tier === undefined ? {} : { tier }),
     ...(model === undefined ? {} : { model }),
+    ...(marker === undefined ? {} : { via: marker.via, originTurnId: marker.originTurnId }),
   }
 }

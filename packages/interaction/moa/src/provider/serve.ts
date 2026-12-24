@@ -9,6 +9,7 @@
  */
 
 import { EscalationBookkeeping } from '../state.ts'
+import { isSubagentAgent } from '../agent-scope.ts'
 import { TIER_ALIASES } from '../tiers.ts'
 import { authorityVerdict, runRecovery } from './recovery.ts'
 import {
@@ -196,9 +197,11 @@ export class ProviderServeEngine {
     record.disposition = 'consumed-published'
     state.postedTurns.add(turn)
     state.tiers.set(turn, outcome.tier)
+    const scope = isSubagentAgent(state.agent) ? 'child' : undefined
     this.deps.publish?.statusRow?.({
       kind: 'moa',
       via: 'provider',
+      sessionId: state.sessionId,
       originTurnId: turn,
       tier: outcome.tier,
       model: outcome.route.model,
@@ -216,6 +219,7 @@ export class ProviderServeEngine {
       bindOk: true,
     }
     if (outcome.fallbackReason !== undefined) row.fallbackReason = outcome.fallbackReason
+    if (scope !== undefined) row.scope = scope
     this.deps.publish?.routeRow?.(row)
     return true
   }
@@ -238,6 +242,7 @@ export class ProviderServeEngine {
   }
 
   private routeResolution(
+    state: ProviderSessionState,
     record: ProviderTurnRecord,
     turn: number,
     walk: { tier: number; route: TierRoute },
@@ -256,6 +261,7 @@ export class ProviderServeEngine {
     if (decision?.fallbackReason !== undefined) resolution.reason = decision.fallbackReason
     const originSeq = record.originSeq ?? decision?.originSeq
     if (originSeq !== undefined) resolution.originSeq = originSeq
+    if (isSubagentAgent(state.agent)) resolution.scope = 'child'
     return resolution
   }
 
@@ -314,7 +320,7 @@ export class ProviderServeEngine {
         this.host.warnOnce(state, `refusal-repeat:${turn}`, `moa: refusal replay for turn ${turn} writes no new route row`)
       } else {
         state.postedTurns.add(turn)
-        this.deps.publish?.routeRow?.({
+        const refusalRow: ProviderRouteRow = {
           type: 'route',
           sessionId: state.sessionId,
           via: 'provider',
@@ -322,7 +328,9 @@ export class ProviderServeEngine {
           cache: 'floor',
           bindOk: false,
           failure: 'MOA_FLOOR_UNRESTORABLE',
-        })
+        }
+        if (isSubagentAgent(state.agent)) refusalRow.scope = 'child'
+        this.deps.publish?.routeRow?.(refusalRow)
       }
       record.disposition = 'consumed-silent'
     }
@@ -358,7 +366,7 @@ export class ProviderServeEngine {
       })
       if (!published) return this.silentServe(state, record, turn, decision.fallbackReason ?? 'no-claim')
       this.forwardFloorUpdate(state, record, turn, walk.tier)
-      return this.routeResolution(record, turn, walk, false)
+      return this.routeResolution(state, record, turn, walk, false)
     }
     // consumed-published: a later-step serve (possibly raised by a late binding).
     const decision = record.decision
@@ -367,7 +375,7 @@ export class ProviderServeEngine {
     const walk = walkServableRung(decision.tier, liveFloor, (tier) => this.deps.resolveTier(tier))
     if (!walk.ok) return this.terminalResolution(walk.failure)
     this.forwardFloorUpdate(state, record, turn, walk.tier)
-    return this.routeResolution(record, turn, walk, false)
+    return this.routeResolution(state, record, turn, walk, false)
   }
 
   private consumeFloor(
@@ -391,13 +399,13 @@ export class ProviderServeEngine {
       })
       if (!published) return this.silentServe(state, record, turn, 'no-claim')
       this.forwardFloorUpdate(state, record, turn, walk.tier)
-      return this.routeResolution(record, turn, walk, false)
+      return this.routeResolution(state, record, turn, walk, false)
     }
     // consumed-published later step: raise to the walk-resolved rung from the LIVE FLOOR.
     const walk = walkServableRung(decision.tier, liveFloor, (tier) => this.deps.resolveTier(tier))
     if (!walk.ok) return this.terminalResolution(walk.failure)
     this.forwardFloorUpdate(state, record, turn, walk.tier)
-    return this.routeResolution(record, turn, walk, false)
+    return this.routeResolution(state, record, turn, walk, false)
   }
 
   private consumePassthrough(
@@ -425,7 +433,7 @@ export class ProviderServeEngine {
       record.decision = decision
       if (!suppressed) record.disposition = 'consumed-silent'
       this.forwardSilentFloorUpdate(state, record, walk.tier)
-      return this.routeResolution(record, turn, walk, true)
+      return this.routeResolution(state, record, turn, walk, true)
     }
     // Frozen silent decision: later steps RAISE to the LIVE FLOOR (a bound
     // floor after LATE-ESCALATION PROVENANCE BINDING).
@@ -434,7 +442,7 @@ export class ProviderServeEngine {
     const walk = walkServableRung(decision.tier, liveFloor, (tier) => this.deps.resolveTier(tier))
     if (!walk.ok) return this.terminalResolution(walk.failure)
     this.forwardSilentFloorUpdate(state, record, walk.tier)
-    return this.routeResolution(record, turn, walk, true)
+    return this.routeResolution(state, record, turn, walk, true)
   }
 
   /** Suppressed / silent-resume records that are not passthroughs: fallback silently. */
@@ -448,7 +456,7 @@ export class ProviderServeEngine {
     const liveFloor = this.liveFloorFor(state, record)
     const walk = walkServableRung(fallback, liveFloor, (tier) => this.deps.resolveTier(tier))
     if (!walk.ok) return this.terminalResolution(walk.failure)
-    return {
+    const resolution: ProviderRouteResolution = {
       kind: 'route',
       tier: walk.tier,
       route: walk.route,
@@ -457,5 +465,7 @@ export class ProviderServeEngine {
       reason,
       silent: true,
     }
+    if (isSubagentAgent(state.agent)) resolution.scope = 'child'
+    return resolution
   }
 }

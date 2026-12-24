@@ -441,7 +441,17 @@ export function createRequestRouter(
         messages: [
           ...shape.messages,
           ...rows.map((row) =>
-            createUserMessage({ content: [{ type: 'text', text: row.text }], source: moaNoticeSource(row.text, row.tier, row.model) }),
+            createUserMessage({
+              content: [{ type: 'text', text: row.text }],
+              source: moaNoticeSource(
+                row.text,
+                row.tier,
+                row.model,
+                row.via === 'provider' && typeof row.originTurnId === 'number'
+                  ? { via: 'provider', originTurnId: row.originTurnId }
+                  : undefined,
+              ),
+            }),
           ),
         ],
       }

@@ -37,6 +37,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ModelRoutes, ResolvedRoute } from '@dsh-cc/model-aliases'
 import { readOverrideProviderRecord } from '@dsh-cc/settings/entry-config'
+import { dshHomeFn } from '@dsh-cc/sidecar-io'
+import { queueProviderStatusRow } from '../runtime-state.ts'
 import { registerSettings } from '../settings.ts'
 import {
   createMoaProviderAdapter,
@@ -49,6 +51,11 @@ import {
   wireMoaCatalogInvalidation,
   type MoaProviderDirectoryEntry,
 } from './catalog.ts'
+import {
+  createProviderAuthorityReaders,
+  createProviderPublishSink,
+  type ProviderStatusEventsRead,
+} from './ledger.ts'
 
 /** Cordis plugin id of the provider-form row. */
 export const name = 'cc-moa-provider'
@@ -279,6 +286,33 @@ function recheckOwnership(
 }
 
 /**
+ * The session's durable event snapshot for the status-authority reader: a
+ * miss is `empty`, an unavailable/unreadable session store is `error` (an
+ * error is NEVER an empty read, §4.4-2(b) — the recovery then serves silently).
+ */
+function readStatusEvents(ctx: Context, sessionId: string): ProviderStatusEventsRead {
+  try {
+    const sessions = ctx.get('sessions') as
+      | { get(id: unknown): { snapshotEvents(): readonly unknown[] } | undefined }
+      | undefined
+    if (sessions === undefined) return { status: 'error' }
+    const session = sessions.get(sessionId as never)
+    if (session === undefined) return { status: 'empty' }
+    return { status: 'ok', events: session.snapshotEvents() }
+  } catch {
+    return { status: 'error' }
+  }
+}
+
+/** The routing ledger path under `<dshHome>/moa/routing.jsonl` (lazy). */
+function routingLedgerPathOf(ctx: Context): (() => string | undefined) {
+  return () => {
+    const home = dshHomeFn(ctx)
+    return home === undefined ? undefined : home('moa', 'routing.jsonl')
+  }
+}
+
+/**
  * Mount the provider-form `moa` route on THIS tree: build the tree's own
  * adapter + deps resolver, deposit it, wire catalog invalidation and
  * re-election, then take (or defer on) the process-level slot.
@@ -297,6 +331,7 @@ export function apply(ctx: Context): void {
       // Logging must never break a mount or an event listener.
     }
   }
+  const routingLedgerPath = routingLedgerPathOf(ctx)
   const deps: MoaProviderAdapterDeps = {
     readSettings: read,
     routes: () => optionalRoutes(ctx),
@@ -318,6 +353,19 @@ export function apply(ctx: Context): void {
       }
       return service.stream(options)
     },
+    // §4.9 ledger writer + strict authority readers (S4): the routing.jsonl
+    // sink fires one best-effort appendJsonl per document point; status rows
+    // queue with the `{via:'provider', originTurnId}` marker; the readers are
+    // the strict ok/empty/error tri-state over the same ledger + session log.
+    publish: createProviderPublishSink({
+      routingLedgerPath,
+      queueStatusRow: (row) => queueProviderStatusRow(row.sessionId, row),
+      warn,
+    }),
+    authorities: createProviderAuthorityReaders({
+      routingLedgerPath,
+      statusEvents: (sessionId) => readStatusEvents(ctx, sessionId),
+    }),
     warn,
     emitModelsUpdated: () => {
       try {

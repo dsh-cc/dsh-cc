@@ -128,8 +128,18 @@ export function tierFor(sessionId: string, turnId: number): number | undefined {
 /** Queued status rows, delivered by the next main-agent pre-step (§3.1).
  * `model` (when present) is the effective model id the overlay resolves to
  * (effective-model-truth §5.4 — carried on the notice source). Keyed by
- * session: a row is only ever delivered by ITS session's pre-step. */
-const pendingRows = new Map<string, { text: string; tier?: number; model?: string }[]>()
+ * session: a row is only ever delivered by ITS session's pre-step.
+ * Provider-form rows add the §4.9 marker conjunct `{via:'provider',
+ * originTurnId}` — admission-mode rows never carry it. */
+export interface QueuedMoaRow {
+  text: string
+  tier?: number
+  model?: string
+  via?: 'provider'
+  originTurnId?: number
+}
+
+const pendingRows = new Map<string, QueuedMoaRow[]>()
 
 /** Queue one status row for a session (called from the assemble waterfall). */
 export function queueMoaRow(sessionId: string, text: string, tier?: number, model?: string): void {
@@ -141,8 +151,32 @@ export function queueMoaRow(sessionId: string, text: string, tier?: number, mode
   rows.push({ text, ...(tier === undefined ? {} : { tier }), ...(model === undefined ? {} : { model }) })
 }
 
+/**
+ * Queue one PROVIDER-FORM status row (§4.9 marker site): the additive
+ * `{via:'provider', originTurnId}` marker plus the optional tier/model. The
+ * pre-step splice turns it into a `kind:'moa'` notice source carrying the
+ * same fields — the status-authority conjunct the strict reader requires.
+ */
+export function queueProviderStatusRow(
+  sessionId: string,
+  row: { text: string; tier?: number; model?: string; originTurnId: number },
+): void {
+  let rows = pendingRows.get(sessionId)
+  if (rows === undefined) {
+    rows = []
+    pendingRows.set(sessionId, rows)
+  }
+  rows.push({
+    text: row.text,
+    ...(row.tier === undefined ? {} : { tier: row.tier }),
+    ...(row.model === undefined ? {} : { model: row.model }),
+    via: 'provider',
+    originTurnId: row.originTurnId,
+  })
+}
+
 /** Drain a session's queued rows (the pre-step splice). */
-export function spliceMoaRows(sessionId: string): { text: string; tier?: number; model?: string }[] {
+export function spliceMoaRows(sessionId: string): QueuedMoaRow[] {
   return pendingRows.get(sessionId)?.splice(0) ?? []
 }
 

@@ -315,6 +315,7 @@ export class MoaProviderAdapter extends LlmAdapter {
     if (resolution.reason !== undefined) row.reason = resolution.reason
     if (resolution.cache !== undefined) row.cache = resolution.cache
     if (resolution.originSeq !== undefined) row.originSeq = resolution.originSeq
+    if (resolution.scope !== undefined) row.scope = resolution.scope
     sink.serveRow(row)
   }
 }
