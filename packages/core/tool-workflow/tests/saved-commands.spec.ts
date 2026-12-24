@@ -23,7 +23,8 @@ import ToolRuntimeCC from '@dsh-cc/tools'
 import { validateMeta } from '@deepseek-ai/dsh-workflow-ptc'
 import { mountSavedWorkflowCommands, metaShapeViolations } from '../src/commands.ts'
 import type { CommandsSeamLike, SavedWorkflowCommandDefinition, WorkflowCommandsContext } from '../src/commands.ts'
-import { savedWorkflowDirs } from '../src/launch.ts'
+import { resolveScriptSource, savedWorkflowDirs, startWorkflowRun } from '../src/launch.ts'
+import type { ProjectDiscovery } from '../src/launch.ts'
 import * as toolWorkflow from '../src/index.ts'
 import { WorkflowEngine } from '@deepseek-ai/dsh-workflow'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
@@ -93,10 +94,14 @@ function ctxStub(commands: unknown): WorkflowCommandsContext & { warns: string[]
 }
 
 /** Mount a scan against a prepared workspace and return the seam + warns. */
-function mountScan(root: string, seam: CommandsSeamLike & { registered: SavedWorkflowCommandDefinition[] }, options: { userRoot?: string } = {}) {
+function mountScan(
+  root: string,
+  seam: CommandsSeamLike & { registered: SavedWorkflowCommandDefinition[] },
+  options: { userRoot?: string; projectDiscovery?: ProjectDiscovery } = {},
+) {
   process.env.DSH_HOME = options.userRoot ?? root
   const ctx = ctxStub(seam)
-  const disposers = mountSavedWorkflowCommands(ctx, root)
+  const disposers = mountSavedWorkflowCommands(ctx, root, options.projectDiscovery)
   return { disposers, registered: seam.registered, ...ctx }
 }
 
@@ -117,12 +122,13 @@ describe('savedWorkflowDirs (structural one-rule)', () => {
   })
 
   it('the scanned set and the tool name-resolution set come from the same helper', () => {
-    // Structural: resolveScriptSource probes exactly savedWorkflowDirs.
+    // Structural: resolveScriptSource probes exactly the savedWorkflowEntries
+    // legs the scan walks, so `projectDiscovery` narrows BOTH or neither.
     const launchSrc = readFileSync(new URL('../src/launch.ts', import.meta.url), 'utf8')
     const scanSrc = readFileSync(new URL('../src/commands.ts', import.meta.url), 'utf8')
-    expect(launchSrc).toContain('export function savedWorkflowDirs(cwd: string)')
-    expect(launchSrc).toContain('const dirs = savedWorkflowDirs(cwd)')
-    expect(scanSrc).toContain('savedWorkflowDirs(cwd)')
+    expect(launchSrc).toContain('export function savedWorkflowDirs(cwd: string, discovery')
+    expect(launchSrc).toContain('const legs = savedWorkflowEntries(cwd, discovery)')
+    expect(scanSrc).toContain('savedWorkflowDirs(cwd, discovery)')
   })
 })
 
@@ -305,10 +311,104 @@ describe('mountSavedWorkflowCommands', () => {
   })
 })
 
+describe('projectDiscovery: user-only (the web configuration)', () => {
+  /**
+   * A launch directory and a user home that BOTH hold `audit`, each with a
+   * distinguishable description, plus one file only each leg can serve —
+   * `launch-only` (launch directory) and `user-only` (user home).
+   */
+  function twoLegs(): { launch: string; userRoot: string } {
+    const launch = workspace()
+    const userRoot = workspace()
+    writeWorkflow(launch, '.claude/workflows', 'audit.js', validBody('audit', 'launch copy'))
+    writeWorkflow(launch, '.claude/workflows', 'launch-only.js', validBody('launch-only', 'launch only'))
+    writeWorkflow(userRoot, 'user', 'audit.js', validBody('audit', 'user copy'))
+    writeWorkflow(userRoot, 'user', 'user-only.js', validBody('user-only', 'user only'))
+    process.env.DSH_HOME = userRoot
+    return { launch, userRoot }
+  }
+
+  it('leaves the default (project-first) directory set untouched', () => {
+    const { launch, userRoot } = twoLegs()
+    expect(savedWorkflowDirs(launch)).toEqual([join(launch, '.claude', 'workflows'), join(userRoot, 'workflows')])
+    expect(savedWorkflowDirs(launch, 'project-first')).toEqual(savedWorkflowDirs(launch))
+  })
+
+  it('drops the launch-directory leg from the directory set', () => {
+    const { launch, userRoot } = twoLegs()
+    expect(savedWorkflowDirs(launch, 'user-only')).toEqual([join(userRoot, 'workflows')])
+  })
+
+  it('mounts no launch-directory command while user-level entries still mount', () => {
+    const { launch, userRoot } = twoLegs()
+    const seam = seamStub()
+    const { registered, warns } = mountScan(launch, seam, { userRoot, projectDiscovery: 'user-only' })
+    expect(registered.map(d => d.name).sort()).toEqual(['audit', 'user-only'])
+    // The user copy wins outright — the launch copy is not a candidate at all.
+    expect(registered.find(d => d.name === 'audit')!.description).toBe('user copy')
+    // Nothing from the suppressed leg is probed, so nothing is warned about.
+    expect(warns).toEqual([])
+    // Same fixtures under the default: the launch copy shadows the user one.
+    const defaultSeam = seamStub()
+    const underDefault = mountScan(launch, defaultSeam, { userRoot })
+    expect(underDefault.registered.find(d => d.name === 'audit')!.description).toBe('launch copy')
+    expect(underDefault.registered.map(d => d.name).sort()).toEqual(['audit', 'launch-only', 'user-only'])
+  })
+
+  it('named execution resolves through the SAME user-only set', () => {
+    const { launch } = twoLegs()
+    const underDefault = resolveScriptSource({ name: 'audit' }, launch)
+    expect(underDefault.source).toBe('project-saved')
+    expect(underDefault.script).toContain('launch copy')
+    const userOnly = resolveScriptSource({ name: 'audit' }, launch, 'user-only')
+    expect(userOnly.source).toBe('user-saved')
+    expect(userOnly.script).toContain('user copy')
+    // A launch-only name misses; the suppressed directory is not even probed.
+    expect(() => resolveScriptSource({ name: 'launch-only' }, launch, 'user-only'))
+      .toThrow(/no saved workflow named "launch-only"/u)
+    try {
+      resolveScriptSource({ name: 'launch-only' }, launch, 'user-only')
+    } catch (error) {
+      // The suppressed directory is absent from the probed list.
+      expect(String(error)).not.toContain(join(launch, '.claude', 'workflows'))
+    }
+  })
+
+  it('the tool launch hands the user-level script to the engine under user-only', () => {
+    const { launch } = twoLegs()
+    const started: { meta: { name: string; description: string } }[] = []
+    // Minimal engine + registry stubs: this pins WHICH file the launch prefix
+    // resolves, not the engine contract (covered elsewhere).
+    const deps = {
+      engine: {
+        start: (request: { meta: { name: string; description: string } }) => {
+          started.push(request)
+          return {
+            id: 'run-1',
+            meta: request.meta,
+            result: Promise.resolve({ value: null, stopReason: 'completed' }),
+            cancel: () => {},
+            dispose: async () => {},
+          }
+        },
+      } as never,
+      registry: { register: () => {} } as never,
+      maxResultChars: 1_000,
+      projectDiscovery: 'user-only' as const,
+    }
+    const agent = { session: { header: { cwd: launch } } } as never
+    const receipt = startWorkflowRun(deps, { name: 'audit' }, { agent })
+    expect(receipt.error).toBeUndefined()
+    expect(receipt.workflowName).toBe('audit')
+    expect(started).toHaveLength(1)
+    expect(started[0]!.meta.description).toBe('user copy')
+  })
+})
+
 describe('apply wiring (index.ts)', () => {
   it('pins the scan cwd to process.cwd() with the divergence note in place', () => {
     const src = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
-    expect(src).toContain('mountSavedWorkflowCommands(ctx, process.cwd())')
+    expect(src).toContain('mountSavedWorkflowCommands(ctx, process.cwd(), projectDiscovery)')
     expect(src).toContain('diverge from what the tool resolves')
   })
 

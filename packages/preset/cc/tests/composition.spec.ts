@@ -571,6 +571,39 @@ describe('agent.cordis.yml composition', () => {
     expect(toolWeb.config).toMatchObject({ fetch: false })
   })
 
+  it('mounts the moa-provider row inside cc-services with the llm/settings/ccModelRoutes inject', () => {
+    // Moa provider-form slice S2 (design
+    // docs/plans/2026-12-22-moa-provider-form.md §4.1/§4.12): the provider
+    // route is a SEPARATE row from the admission-mode `moa` row (it mounts
+    // the `@dsh-cc/moa/provider` subpath: the token registration plugin, not
+    // a second apply of the admission wiring). It publishes no Service
+    // (plain plugin) and sits inside the cc-services group so its
+    // `ccModelRoutes` inject resolves in the group's isolate realm; `llm`
+    // and `settings` are host-plane. The inject list holds the fiber until
+    // those services settle — registration ownership + re-election needs
+    // them present at apply (provider/registration.ts).
+    const group = doc.find((r) => r.id === 'cc-services')!
+    const configIds = (group.config as any[]).map((r) => r.id)
+    const topIds = doc.map((r) => r.id)
+    expect(configIds).toContain('moa-provider')
+    expect(topIds).not.toContain('moa-provider')
+    const row = (group.config as any[]).find((r) => r.id === 'moa-provider')!
+    expect(row.name).toBe('@dsh-cc/moa/provider')
+    expect(row.inject).toEqual(['llm', 'settings', 'ccModelRoutes'])
+    expect(row.config).toBeUndefined()
+    expect(row.disabled).toBeUndefined()
+    // No new isolate key (plain plugin — nothing provided).
+    expect(Object.keys(group.isolate as Record<string, unknown>)).not.toContain('moaProvider')
+    // ORDER: immediately after the admission `moa` row at the group tail.
+    expect(configIds.indexOf('moa-provider')).toBe(configIds.indexOf('moa') + 1)
+    // The vwa wrapper includes the shared body, so the row reaches BOTH closures.
+    expect(flattenIds(expandIncludes(vwaCordisPath))).toContain('moa-provider')
+    // Raw-text tripwire: the row body carries the inject list (column-indented
+    // inside the cc-services group, never a top-level entry).
+    expect(yamlText).toContain("- id: moa-provider\n      name: '@dsh-cc/moa/provider'\n      inject: [llm, settings, ccModelRoutes]")
+    expect(yamlText.indexOf('\n- id: moa-provider')).toBe(-1)
+  })
+
   it('mounts the cost-gate row inside the compaction group and isolates it there', () => {
     // The gate reads the compaction engine through the guarded `ctx.compaction`
     // accessor, and a scoped get() cannot cross an isolate boundary — a

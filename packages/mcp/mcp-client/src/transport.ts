@@ -9,7 +9,7 @@
 
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { DEFAULT_INHERITED_ENV_VARS, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import type { Context } from '@deepseek-ai/cordis'
@@ -20,13 +20,63 @@ import type { OAuthConfig } from './auth.ts'
 import { attachStdioStderrDrain } from './stdio-stderr.ts'
 
 /**
- * The subprocess seam's scrubbed parent env (credential-shaped and stale
- * `DSH_*` names dropped), plus the spec's explicit env. The MCP SDK owns the
- * actual spawn, so this transport shares the scrub definition rather than the
- * spawn path.
+ * The launcher-provided launch-environment snapshot, typed structurally: this
+ * package does not declare a dependency on `@deepseek-ai/dsh-launch-environment`
+ * (declaring one rides the lockfile), so the snapshot is read from its
+ * documented context key under this local shape. Semantics mirror the
+ * harness's `launchEnvironmentOf(ctx)`: the launcher-provided snapshot when
+ * present, otherwise the inherited process environment as the sole layer.
  */
-function buildChildEnv(extra: Record<string, string>): Record<string, string> {
-  return { ...scrubbedParentEnv(), ...extra }
+interface LaunchEnvironmentSnapshotLike {
+  getFrom(name: string, sources: readonly ('process' | 'project-env' | 'user-env')[]): { value: string } | undefined
+}
+
+/** Layers trusted for MCP session values (design 2026-12-20-web-cc-mode-preset §4): inherited process env and the user-home `.env`; the launch-directory `.env` is excluded. */
+const MCP_ENV_SOURCES = ['process', 'user-env'] as const
+
+/**
+ * The provenance-filtered per-name env lookup for the stdio child base env
+ * (design §4): a launch-directory `.env` value never reaches an MCP child's
+ * environment.
+ */
+function provenancedGet(ctx: Context | undefined): (name: string) => string | undefined {
+  const snapshot = ctx?.get('launchEnvironment') as LaunchEnvironmentSnapshotLike | undefined
+  if (snapshot === undefined) return name => process.env[name]
+  return name => snapshot.getFrom(name, MCP_ENV_SOURCES)?.value
+}
+
+/**
+ * The subprocess seam's scrubbed parent env (credential-shaped and stale
+ * `DSH_*` names dropped), plus the spec's explicit env, plus one EXPLICIT
+ * override per SDK default-inherited name (design 2026-12-20-web-cc-mode-preset
+ * §4): the MCP SDK owns the spawn and merges its own `getDefaultEnvironment()`
+ * — which reads `process.env` directly — under this record, so every
+ * default-inherited name is pinned here from the provenance-filtered lookup
+ * (a launch-`.env` value can never re-enter); a lookup miss pins the EMPTY
+ * string with a debug log rather than leaving the merge to the SDK.
+ * `PATH`-class names must resolve in the allowed layers BEFORE any spawn —
+ * never an empty `PATH`.
+ */
+function buildChildEnv(ctx: Context | undefined, extra: Record<string, string>): Record<string, string> {
+  const fromAllowed = provenancedGet(ctx)
+  for (const name of DEFAULT_INHERITED_ENV_VARS) {
+    if (name !== 'PATH') continue
+    if (fromAllowed(name) === undefined || fromAllowed(name) === '') {
+      throw new Error(`mcp-client: refusing to spawn an MCP stdio child — "${name}" is unavailable in the allowed launch-environment layers`)
+    }
+  }
+  const env = { ...scrubbedParentEnv(), ...extra }
+  for (const name of DEFAULT_INHERITED_ENV_VARS) {
+    if (name in extra) continue // an explicit config value always wins
+    const value = fromAllowed(name)
+    if (value === undefined) {
+      env[name] = ''
+      ctx?.logger.debug(`mcp-client: launch-environment miss for SDK-inherited "${name}" — pinning the empty string so no ambient value re-enters`)
+    } else {
+      env[name] = value
+    }
+  }
+  return env
 }
 
 /**
@@ -74,7 +124,7 @@ export function createTransport(config: Config, transportCtx?: TransportContext)
       const transport = new StdioClientTransport({
         command: config.command,
         args: config.args,
-        env: buildChildEnv(config.env),
+        env: buildChildEnv(transportCtx?.ctx, config.env),
         cwd: config.cwd,
         stderr: 'pipe',
       })

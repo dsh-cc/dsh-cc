@@ -84,6 +84,8 @@ export function registerListener(ctx: Context): void {
         settings,
         // Effective budget: caller signal ∧ per-call timeout (doc §4.3).
         AbortSignal.any([exec.signal, AbortSignal.timeout(settings.timeoutMs)]),
+        // Caller context for workspace-isolated servers (design §2).
+        exec.agent,
       )
     } catch (error: unknown) {
       const count = (dropsByServer.get(settings.serverName) ?? 0) + 1

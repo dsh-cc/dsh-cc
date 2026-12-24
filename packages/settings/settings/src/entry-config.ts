@@ -151,6 +151,20 @@ function enqueue<T>(entryId: string, unit: () => Promise<T>): Promise<T> {
   return run
 }
 
+/**
+ * Run one read-modify-write unit on the per-entry serialization chain (D6).
+ * Exported so the cascade's entry-routed settings faces (design
+ * docs/plans/2026-12-22-web-model-config-entry-routing.md D1/D2) join the
+ * SAME in-process writer family as the TUI primitives and the migration
+ * entrypoints: one writer per entry, never interleaved.
+ * @param entryId - the entry whose chain the unit joins.
+ * @param unit - the unit to run when its turn arrives.
+ * @returns the unit's result.
+ */
+export function withEntryEditChain<T>(entryId: string, unit: () => Promise<T>): Promise<T> {
+  return enqueue(entryId, unit)
+}
+
 /** A warn sink resolved off the ctx (best-effort; the lane surfaces it). */
 function warnOf(ctx: EntryConfigCtx): ((message: string) => void) | undefined {
   const logger = ctx.get('logger') as { warn?(message: string): void } | undefined

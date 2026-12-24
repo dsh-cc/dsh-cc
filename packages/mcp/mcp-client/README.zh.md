@@ -58,10 +58,52 @@ MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelc
 | `toolCallTimeoutMs` | 两者 | 否 | 每次 `callTool` 调用的超时（默认 60000） |
 | `failOnStartupError` | 两者 | 否 | 初始连接或工具同步失败时拒绝插件激活（默认 `false`） |
 | `deferStartupConnect` | 两者 | 否 | 激活时不等初始连接与工具同步完成，改为后台连接（默认 `false`）；与 `failOnStartupError: true` 同用时无效 |
+| `isolation` | stdio | 否 | 启用按工作区区分的连接池（见[工作区隔离](#工作区隔离)）；缺省时逐位保持现有的进程级路径 |
 | `reconnect.enabled` | 两者 | 否 | 连接丢失后自动重新连接（默认 `true`） |
 | `reconnect.initialDelayMs` | 两者 | 否 | 首次重连延迟（毫秒）；每次连续失败尝试翻倍（默认 500） |
 | `reconnect.maxDelayMs` | 两者 | 否 | 退避上限（毫秒）；同时也是重置尝试预算所需的正常运行时长（默认 30000） |
 | `reconnect.maxAttempts` | 两者 | 否 | 每次中断期间连续失败尝试次数上限，超出后彻底放弃（默认 10） |
+
+## 工作区隔离
+
+stdio 服务器可以选择启用按工作区区分的连接池：每个服务器维持一份稳定、由组合层拥有的工具表面，并为调用会话已提交的每个工作区固定一个子进程。每一次路由的工具调用——桥接工具体与内部注册表带 `{ agent }` 的 `callTool`——都会解析会话实时的 `workingDirectory` 投影（回退到已提交 header 里的 cwd；真正缺失时按失败关闭处理），并路由到该工作区的子进程。每个子进程都以规范化后的工作区路径为根，并且必须先通过绑定证明（`initial_instructions` 报告的活动项目正是该根路径）才能对外服务。未声明 `isolation` 时，现有的进程级行为逐位保持不变；网络传输声明 `isolation` 会在配置校验阶段报错。
+
+设计 §1 的 serena 部署配置原样如下：
+
+```jsonc
+{
+  "isolation": {
+    "mode": "workspace",
+    "homeEnv": "SERENA_HOME",           // REQUIRED — the per-key home env var name
+    "expectTools": ["find_symbol"],     // REQUIRED non-empty — Layer A liveness gate
+    "maxChildren": 8,                   // live processes: entries + quarantine + bootstrap
+    "idleTtlMs": 1800000,               // idle reaping, 30 min
+    "acquireTimeoutMs": 120000,         // end-to-end budget per workspace acquisition
+    "drainTimeoutMs": 30000,            // bounded pin drain for disconnect/reconnect
+    "pinArgs": ["--project", "${workspace}"],   // appended per child; sentinel expands
+    "configSource": "${USER_HOME}/.serena/serena_config.yml",  // operator config to copy
+    "configName": "serena_config.yml",  // target name inside each home (default: basename)
+    "denyTools": ["query_project", "list_queryable_projects", "serena_repl"],  // hard surface filter
+    "homeLinks": {                       // READ-ONLY extras only; `contexts` forbidden (§4)
+      "modes": "${USER_HOME}/.serena/modes",
+      "prompt_templates": "${USER_HOME}/.serena/prompt_templates"
+    }
+  },
+  "toolCallTimeoutMs": 60000            // NEW passthrough (was hardcoded, see §6)
+}
+```
+
+- `homeEnv` 与非空的 `expectTools` 为必填。以下情况在挂载时报错：`expectTools ∩ denyTools ≠ ∅`、`command`/`args` 中声明了 `--project`/`--project=*` 选择器、`${workspace}` 出现在 `pinArgs` 之外、`homeLinks.contexts`。单独的 `--project-from-cwd` 会被剥离；`pinArgs` 总是追加到每个子进程参数的最后。
+- `toolCallTimeoutMs` 约束单次调用；`acquireTimeoutMs` 约束整个工作区获取过程（启动子进程、MCP 握手与绑定证明）。`/mcp disconnect` 与 `/mcp reconnect` 停止接收新调用，并在 `drainTimeoutMs` 内等待已固定的调用排空；超过排空期限仍未结束的调用会以写入结果不确定的措辞报错（底层写入可能未发生、只发生了一部分，或已完整生效；重试前请重新读取目标），对应条目被强制退役。`/mcp reconnect` 之后会重新引导工具表面。
+- 工具表面只在挂载时由一个瞬时的引导子进程采集一次，并剔除 `denyTools`（这条硬过滤同时约束两条调用路径）。子进程上同名但 schema 已变的工具会在转发前被拒绝，并给出 `/mcp reconnect` 可刷新的提示；收到 `tools/listChanged` 通知时，该条目的调用分发会暂停，直到 fingerprint 刷新完成。
+
+**按 key 隔离的 home。** 每个子进程通过 `homeEnv` 得到 `$DSH_HOME/mcp-homes/<serverName>/<hash(wsKey)>/`（引导子进程使用 `_bootstrap`）。这些 home 跨会话保留，用于存放记忆与日志。`configSource` 指定的操作者配置会被复制——绝不使用符号链接——到每个 home 中，文件名为 `configName`（默认取 basename），并施加 serena 规范化：`projects: []`、`trusted_project_path_patterns: []`、`language_backend: LSP`、`project_serena_folder_location: $projectDir/.serena`。每次启动子进程都读取当时的操作者配置：两次启动之间对配置的修改会落到下一个子进程，绝不会改动存活条目的副本。`homeLinks` 只允许只读附加项（`modes`、`prompt_templates`）；`contexts` 与可写的 `memories` 永远不做链接。
+
+**仪表盘端口。** 每个子进程各自运行一份仪表盘后端；配置固定的监听端口会在多个子进程间冲突——推荐配置不启用仪表盘。
+
+**TUI 选择启用后的差异。** TUI 服务器启用隔离后，只有四处可见变化：挂载时出现一个瞬时的引导子进程；`query_project`、`list_queryable_projects`、`serena_repl` 三项从工具表面消失；按 home 隔离的记忆初始为空（不再共享操作者的全局记忆）；首次调用才懒启动子进程所带来的延迟。未选择启用的配置保持原样：在启动目录下运行单个子进程，逐位不变。
+
+**上游遗留项。** `rename_symbol` 的 LSP workspace edit 不会重新校验返回的每个编辑目标是否都留在项目根目录内（这是需要上游 serena 补上的约束）。配置驱动的通道已经关闭；在上游检查落地之前，需要更严格边界的操作者可以把 `rename_symbol` 加入 `denyTools`。
 
 ## 工具命名
 

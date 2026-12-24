@@ -33,6 +33,7 @@ import type { HooksSeam } from '@dsh-cc/plugin-loader'
 import { failedStatus, loadedStatus } from './status.ts'
 import { registerEvents } from './register-events.ts'
 import { createLateInjectGuard } from './late-inject.ts'
+import { createFilteredEnvLookup } from './hook-env.ts'
 
 export type { HookBridgeStatus } from './status.ts'
 import { createRunPoint } from './run-point.ts'
@@ -78,9 +79,10 @@ export interface Config {
   /**
    * Replaces `${CLAUDE_PROJECT_DIR}` in command strings AND is exported as the
    * `CLAUDE_PROJECT_DIR` env var for hook processes. When omitted, the env var
-   * defaults per-run to the agent's session workspace (`session.header.cwd`, the
-   * same dir the hook runs in) — Claude Code always exports this var, and common
-   * unmodified hooks reference `$CLAUDE_PROJECT_DIR` for project-relative paths.
+   * defaults per-run to the agent's session workspace (the live
+   * working-directory projection, the same dir the hook runs in) — Claude Code
+   * always exports this var, and common unmodified hooks reference
+   * `$CLAUDE_PROJECT_DIR` for project-relative paths.
    */
   projectDir?: string
   /** Default per-hook timeout in ms when a hook sets none (CC default: 600000). */
@@ -209,11 +211,16 @@ export function apply(ctx: Context, config: Config): void {
   const lateInject = createLateInjectGuard({ ctx, liveSubagentIds })
   ctx.effect(() => () => detached.drain(), 'hooks-claude-code: drain detached hook runs')
 
+  // The one provenance-filtered env lookup (§2 items 7+8, the §4 contract):
+  // every ambient read below — behavioral caps and the constructed hook child
+  // environment — resolves through it, so a launch-`.env` value never steers
+  // the bridge or reaches a spawned hook.
+  const filteredEnv = createFilteredEnvLookup(ctx)
   // The http-hook header interpolation policy: the effective allowlist is the
   // configured names resolved once (a deployment's fixed allowlist, not a
   // per-run knob).
   const httpAllowedEnvVars = (): ReadonlySet<string> => new Set(config.httpAllowedEnvVars ?? [])
-  const runPoint = createRunPoint({ ctx, parsed, config, defaultTimeoutMs, stderrSummaryMaxChars, httpAllowedEnvVars, ...recordIssue !== undefined ? { recordIssue } : {} })
+  const runPoint = createRunPoint({ ctx, parsed, config, defaultTimeoutMs, stderrSummaryMaxChars, httpAllowedEnvVars, filteredEnv, ...recordIssue !== undefined ? { recordIssue } : {} })
 
   // WS-6 invoke seam: other plugins (tool-git-worktree's WorktreeCreate/
   // WorktreeRemove, subagent isolation) fire bridge-configured hooks through
@@ -294,12 +301,12 @@ export function apply(ctx: Context, config: Config): void {
 
   // F1/F2/F3 turn-safety cluster (stop-block counters, cap override, halt and
   // notice shaping), built once like the run point.
-  const turnSafety = createTurnSafety({ ctx, ...recordIssue !== undefined ? { recordIssue } : {} })
+  const turnSafety = createTurnSafety({ ctx, env: filteredEnv, ...recordIssue !== undefined ? { recordIssue } : {} })
 
   // A2/A3 error-recovery state (streak breaker + output-token continuation),
   // built once like the turn-safety cluster; the notice seam is F3.
-  const errorStreak = createErrorStreak({ ctx, surfaceNotices: turnSafety.surfaceNotices })
-  const continuation = createContinuation({ ctx })
+  const errorStreak = createErrorStreak({ ctx, env: filteredEnv, surfaceNotices: turnSafety.surfaceNotices })
+  const continuation = createContinuation({ ctx, env: filteredEnv })
 
   // agent/created (rc.2: SessionStart folded into agent creation — `source`
   // lives on the payload and listeners may return a promise; the SessionStart

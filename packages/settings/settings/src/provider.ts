@@ -22,34 +22,30 @@ import type { Fiber } from '@deepseek-ai/cordis'
 import type z from '@deepseek-ai/schemastery'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type { SettingsNamespace, SettingsUpdateSource } from './types.ts'
-import { duplicateRegistrationMessage, parseSettingsNamespace } from './namespace.ts'
+import { parseSettingsNamespace } from './namespace.ts'
 import type { SettingsNamespaceInput } from './namespace.ts'
-import { redactSecrets } from './redact.ts'
+import { isPlainObject } from './contract.ts'
+import { configureFacade } from './configure.ts'
 import { resolveValue } from './contract.ts'
+import { describeRegistrations } from './describe.ts'
+import { mutateSettings, replaceSettings, updateSettings, type WriteDeps } from './write.ts'
+import { installSectionOn, registerNamespace, type RegisterDeps, type SectionInstallDeps } from './register.ts'
 import {
-  SettingsConflictError,
-  applyPathOp,
-  cloneJsonShaped,
-  isPlainObject,
-  isUnloading,
-  mergeLayers,
-} from './contract.ts'
+  acquireVolatile,
+  createVolatileStore,
+  relocateCollidedVolatile,
+} from './volatile.ts'
+import type { VolatileDeps, VolatileOptions, VolatileStore } from './volatile.ts'
 import type { SettingsDescribeOptions, SettingsDescriptor, SettingsRegisterOptions, SettingsScope, SettingsSectionHooks } from './contract.ts'
 import type { SettingsPathOp } from './contract.ts'
 import { bumpRevision, commit } from './events.ts'
-import type { CommitDeps, SettingsRegistration, SettingsWatcher } from './events.ts'
+import type { CommitDeps, SettingsRegistration } from './events.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
     settings: SettingsProvider
   }
 }
-
-/**
- * One-shot debug flag for the {@link SettingsProvider.configure} facade: the
- * semantic-gap note is logged once per process, not once per caller boot.
- */
-let configureNoted = false
 
 export abstract class SettingsProvider extends Service {
   private readonly registrations = new Map<SettingsNamespace, SettingsRegistration>()
@@ -61,6 +57,15 @@ export abstract class SettingsProvider extends Service {
   private readonly pendingTails = new Set<Promise<void>>()
   /** Set at service dispose: refuse new writes while queued ones drain. */
   private stopped = false
+  /** Volatile plugin-overlay stacks (stored outside the durable document). */
+  private readonly volatileStore: VolatileStore = createVolatileStore()
+  /**
+   * Namespace keys reserved by an in-flight durable write (start → settle):
+   * volatile allocation suffixes away, so a persist that outlives its owner
+   * cannot land a durable section on a key an overlay just claimed. Writes on
+   * a namespace serialize, so membership never refcounts.
+   */
+  private readonly writeReservations = new Set<SettingsNamespace>()
 
   /** Opaque read of {@link stopped}: control flow cannot narrow it across awaits. */
   private isStopped(): boolean {
@@ -128,30 +133,18 @@ export abstract class SettingsProvider extends Service {
 
   /**
    * NO-OP COMPATIBILITY FACADE (Q3 step 4 / G16 — the one deliberate addition
-   * to the vendored surface). Signature-compatible with the rc.2 harness
+   * to the vendored surface; see ./configure.ts for the full account).
+   * Signature-compatible with the rc.2 harness
    * `SettingsForms.configure(presentation, owner)` so the harness base rows
-   * that call `ctx.settings.configure({ auto }, fiber)` at boot
-   * (`agent-default-model`, `permission-presets`, `agent-preset-registry`)
-   * mount unchanged. INTENTIONAL SEMANTIC GAP: dsh-cc settings are the Claude
-   * Code JSON cascade, not rc.2 profile-patch forms — there are no
-   * auto-generated form pages, so a "presentation policy" has nothing to
-   * attach to. The facade accepts and ignores both arguments, returns a
-   * disposer, and logs once at debug. A harness surface needing the fuller
-   * `SettingsForms` API is a flagged integration item (plan Q3 step 6).
+   * that call `ctx.settings.configure({ auto }, fiber)` at boot mount
+   * unchanged; dsh-cc settings are the CC JSON cascade, not profile-patch
+   * forms, so a "presentation policy" has nothing to attach to.
    * @param presentation - rc.2 presentation policy; accepted and ignored.
    * @param owner - fiber the policy would belong to; accepted and ignored.
    * @returns a disposer (no-op), matching the rc.2 return shape.
    */
   configure(presentation: { auto?: boolean }, owner: Fiber = this.ctx.fiber): () => void {
-    void owner
-    if (!configureNoted) {
-      configureNoted = true
-      this.ctx.logger.debug(
-        'settings: configure({ auto: %s }) is a no-op — dsh-cc settings are the CC JSON cascade, not profile-patch forms',
-        String(presentation?.auto ?? true),
-      )
-    }
-    return () => undefined
+    return configureFacade(this.ctx, presentation, owner)
   }
 
   /**
@@ -159,6 +152,8 @@ export abstract class SettingsProvider extends Service {
    * is an effect on the calling plugin's fiber: disposing that fiber removes
    * the namespace and its observers. An invalid stored section fails the
    * registration itself — the earliest point where the schema can judge it.
+   * A namespace an entry route serves (see {@link isEntryRouted}) registers
+   * inert and its scope throws on use.
    * @param ns - unique namespace; duplicate registration fails loud.
    * @param schema - schemastery schema resolving this namespace's value.
    * @param options - composition `base` layer and effect timing.
@@ -170,53 +165,15 @@ export abstract class SettingsProvider extends Service {
     schema: z<T>,
     options?: SettingsRegisterOptions<T>,
   ): SettingsScope<T> {
-    const parsedNs = parseSettingsNamespace(ns)
-    if (typeof schema !== 'function') {
-      // dsh-cc hardening (not upstream-verbatim): duck-typed callers once
-      // passed a toJSON-only impostor here; fail readably instead of surfacing
-      // "schema is not a function" from inside resolveValue.
-      throw new TypeError('settings.register: schema must be a callable schemastery Schema')
-    }
-    if (this.registrations.has(parsedNs)) {
-      throw new Error(duplicateRegistrationMessage(parsedNs))
-    }
-    const registration: SettingsRegistration = {
-      ns: parsedNs,
-      schema: schema as z<unknown>,
-      base: options?.base,
-      applies: options?.applies ?? 'live',
-      ...options?.validate === undefined
-        ? {}
-        : { validate: options.validate as (value: unknown) => void },
-      resolved: deepFreeze(resolveValue(schema, options?.base, this.section(parsedNs), options?.validate)),
-      revision: 0,
-      watchers: new Set(),
-    }
-    this.ctx.effect(() => {
-      this.registrations.set(parsedNs, registration)
-      // TODO(settings-registration-quiescence): Deactivate every watcher and await
-      // its tail on disposal so callbacks cannot outlive the registrant fiber.
-      return () => this.registrations.delete(parsedNs)
-    }, `settings.register(${JSON.stringify(String(parsedNs))})`)
-    return {
-      get: () => registration.resolved as T,
-      watch: (callback) => {
-        const watcher: SettingsWatcher = { callback: callback, tail: Promise.resolve(), active: true }
-        registration.watchers.add(watcher)
-        return () => {
-          watcher.active = false
-          registration.watchers.delete(watcher)
-        }
-      },
-      update: patch => this.update(parsedNs, patch),
-      replace: section => this.replace(parsedNs, section),
-    }
+    return registerNamespace<Namespace, T>(this.registerDeps(), ns, schema, options)
   }
 
   /**
    * Attach one optional-settings consumer to this provider. The consumer
    * registers its composition entry as the base layer while this provider is
-   * present, then falls back to that entry if the provider detaches.
+   * present, then falls back to that entry if the provider detaches. A routed
+   * namespace (see {@link isEntryRouted}) is treated as unregistered: the
+   * consumer serves its composition entry directly.
    * @param owner - consumer context whose unload suppresses fallback work.
    * @param ns - consumer-owned settings namespace.
    * @param schema - schema resolving the namespace.
@@ -231,65 +188,20 @@ export abstract class SettingsProvider extends Service {
     entry: T,
     hooks: SettingsSectionHooks<T>,
   ): void {
-    const scope = this.register<Namespace, T>(ns, schema, {
-      base: entry,
-      ...hooks.validate === undefined ? {} : { validate: hooks.validate },
-    })
-    hooks.setSource(() => scope.get())
-    this.ctx.effect(() => () => {
-      // Losing the provider leaves the consumer running; unloading the
-      // consumer does not, so only the former needs fallback work.
-      if (isUnloading(owner)) return
-      hooks.setSource(() => entry)
-      hooks.onChange()
-    })
-    hooks.onChange()
-    scope.watch(() => {
-      if (isUnloading(owner)) return
-      hooks.onChange()
-    })
+    installSectionOn(this.sectionDeps(), owner, parseSettingsNamespace(ns), schema, entry, hooks)
   }
 
   /**
    * Describe every registered namespace for configuration surfaces, including
    * the composition `base` and raw user layers so a form can mark which fields
    * the user overrode (presence in `user`) and what a reset returns to.
+   * Volatile overlay namespaces describe with their passthrough schema and
+   * overlay value only — never durable-file data.
    * @param options - redaction switch; wire surfaces must redact.
    * @returns one descriptor per registered namespace, in registration order.
    */
   describe(options?: SettingsDescribeOptions): SettingsDescriptor[] {
-    return [...this.registrations.values()].map((registration) => {
-      let user: Record<string, unknown> | undefined
-      try {
-        user = this.section(registration.ns)
-      } catch {
-        // A malformed stored section already warned at publish and kept the
-        // last good resolved value; only that malformed shape can throw here,
-        // and describing it as "no user layer" keeps this read total.
-        user = undefined
-      }
-      const base = registration.base === undefined ? undefined : structuredClone(registration.base)
-      const detachedUser = user === undefined ? undefined : structuredClone(user)
-      const descriptor: SettingsDescriptor = {
-        ns: registration.ns,
-        schema: registration.schema.toJSON(),
-        value: registration.resolved,
-        revision: registration.revision,
-        ...base === undefined ? {} : { base },
-        ...detachedUser === undefined ? {} : { user: detachedUser },
-        applies: registration.applies,
-      }
-      if (options?.redactSecrets !== true) return descriptor
-      const schema = registration.schema as z<never>
-      const redacted = redactSecrets(schema, registration.resolved)
-      return {
-        ...descriptor,
-        value: redacted.value,
-        ...base === undefined ? {} : { base: redactSecrets(schema, base).value },
-        ...detachedUser === undefined ? {} : { user: redactSecrets(schema, detachedUser).value },
-        secrets: redacted.secrets,
-      }
-    })
+    return describeRegistrations(this.registrations, ns => this.section(ns), options)
   }
 
   /**
@@ -303,11 +215,73 @@ export abstract class SettingsProvider extends Service {
   }
 
   /**
+   * Durable-only read sibling of {@link get}: the resolved value of a
+   * DURABLE registration, skipping volatile plugin-overlay registrations.
+   * Every durable consumer read (memoized readers, fallback sources,
+   * reacquisition) resolves through this lookup so a surviving reader never
+   * adopts an overlay's value after its owner died. An entry-routed namespace
+   * (see {@link isEntryRouted}) is treated as unregistered.
+   * @param ns - the namespace to read.
+   * @returns the durable resolved value, or `undefined`.
+   * @throws {TypeError} when `ns` is not a lowercase hyphenated identifier.
+   */
+  getDurable<const Namespace extends string>(ns: Namespace & SettingsNamespaceInput<Namespace>): unknown {
+    const parsedNs = parseSettingsNamespace(ns)
+    if (this.isEntryRouted(parsedNs)) return undefined
+    const registration = this.registrations.get(parsedNs)
+    return registration === undefined || registration.volatile !== undefined ? undefined : registration.resolved
+  }
+
+  /**
+   * Whether `ns` is served by an entry-config route instead of this provider's
+   * durable document (design
+   * docs/plans/2026-12-22-web-model-config-entry-routing.md D1). A routed
+   * namespace is skipped by {@link publish} (no re-resolution, revision bump,
+   * or `settings/updated`), reads as unregistered through {@link getDurable},
+   * and is treated as unregistered by {@link installSection}; a
+   * {@link register} call still SUCCEEDS but returns a scope that throws on
+   * use. Default `false`: compositions with no routes behave identically.
+   * @param _ns - the namespace to test.
+   * @returns whether an entry route serves `ns`.
+   */
+  protected isEntryRouted(_ns: SettingsNamespace): boolean {
+    return false
+  }
+
+  /**
+   * Whether a live volatile plugin-overlay registration holds `ns` (the
+   * explicit volatile marker, so durable consumers can treat the key as
+   * unowned and never throw on a hot read path).
+   * @param ns - the namespace to test.
+   * @throws {TypeError} when `ns` is not a lowercase hyphenated identifier.
+   */
+  hasVolatileRegistration<const Namespace extends string>(ns: Namespace & SettingsNamespaceInput<Namespace>): boolean {
+    return this.registrations.get(parseSettingsNamespace(ns))?.volatile !== undefined
+  }
+
+  /**
+   * Acquire one volatile plugin-overlay ownership, synchronously (design
+   * docs/plans/2026-12-20-web-cc-plugin-layer.md § Component fixes 1). The
+   * bare plugin name keys to `plugin-<sanitized>`; ownership stacks
+   * reference-counted per identity, foreign owners (another identity, a
+   * durable section, an in-flight durable write) suffix deterministically
+   * (`-2`, `-3`, … first free). Overlay data lives outside the durable
+   * document: readable through `describe()`/`get()`, write-rejected, absent
+   * from the cascade's trusted view, and excluded from durable re-resolution.
+   * @returns the identity-checked synchronous disposer removing only this
+   *   contribution; a stale disposer is a no-op.
+   */
+  set(name: string, value: Record<string, unknown>, options?: VolatileOptions): () => void {
+    return acquireVolatile(this.volatileDeps(), this.volatileStore, name, value, options)
+  }
+
+  /**
    * Merge a patch into one registered namespace's user layer, validate the
    * resolved candidate, persist through the provider, then commit and emit.
    * A validation failure rejects before anything is persisted. Writes to one
    * namespace are serialized: concurrent updates apply in call order, each
-   * merging over the previous write's committed section.
+   * merging over the previous write's committed section. A live plugin
+   * overlay namespace rejects every write mode with the read-only reason.
    * @param ns - the registered namespace to update.
    * @param patch - plain-object patch over the user section.
    * @param expectedRevision - the descriptor `revision` the caller read; a
@@ -319,7 +293,7 @@ export abstract class SettingsProvider extends Service {
     patch: object,
     expectedRevision?: number,
   ): Promise<void> {
-    return this.write(parseSettingsNamespace(ns), patch, 'merge', expectedRevision)
+    return updateSettings(this.writeDeps(), ns, patch, expectedRevision)
   }
 
   /**
@@ -338,7 +312,7 @@ export abstract class SettingsProvider extends Service {
     section: object,
     expectedRevision?: number,
   ): Promise<void> {
-    return this.write(parseSettingsNamespace(ns), section, 'replace', expectedRevision)
+    return replaceSettings(this.writeDeps(), ns, section, expectedRevision)
   }
 
   /**
@@ -359,105 +333,28 @@ export abstract class SettingsProvider extends Service {
     ops: readonly SettingsPathOp[],
     expectedRevision?: number,
   ): Promise<void> {
-    const parsedNs = parseSettingsNamespace(ns)
-    if (!Array.isArray(ops)) throw new TypeError(`settings mutate for "${parsedNs}" must be an array of path ops`)
-    for (const op of ops) {
-      if (!isPlainObject(op) || (op['op'] !== 'set' && op['op'] !== 'unset')) {
-        throw new TypeError(`settings mutate for "${parsedNs}" ops must be {op:'set'|'unset', path}`)
-      }
-      if (!Array.isArray(op['path']) || (op['path'] as unknown[]).some(part => typeof part !== 'string')) {
-        throw new TypeError(`settings mutate for "${parsedNs}" op paths must be arrays of strings`)
-      }
-    }
-    return this.write(parsedNs, ops, 'mutate', expectedRevision)
-  }
-
-  /** Validate a write, then queue it on the namespace's serialized write chain. */
-  private write(
-    ns: SettingsNamespace,
-    input: object,
-    mode: 'merge' | 'replace' | 'mutate',
-    expectedRevision?: number,
-  ): Promise<void> {
-    const verb = mode === 'merge' ? 'update' : mode === 'replace' ? 'replace' : 'mutate'
-    const registration = this.registrations.get(ns)
-    if (registration === undefined) {
-      throw new Error(`settings namespace "${ns}" is not registered`)
-    }
-    if (this.isStopped()) {
-      throw new Error(`settings service is disposed: "${ns}" cannot be written`)
-    }
-    if (!this.writable) {
-      throw new Error(`settings provider is read-only: "${ns}" cannot be updated in-process`)
-    }
-    // A mutate's ops array is wrapped so one JSON-shape walk covers both
-    // shapes; merge/replace carry the section itself.
-    let payload: Record<string, unknown>
-    if (mode === 'mutate') {
-      payload = { ops: input }
-    } else {
-      if (!isPlainObject(input)) throw new TypeError(`settings ${verb} for "${ns}" must be a plain object`)
-      payload = input
-    }
-    // Snapshot at call time: the queue must never read a caller-owned object
-    // the caller may keep mutating while the write waits its turn. The same
-    // walk rejects values that JSON cannot preserve (see cloneJsonShaped).
-    const snapshot = cloneJsonShaped(payload, (label, path) =>
-      new TypeError(`settings ${verb} for "${ns}" must contain only JSON-compatible data (found ${label} at ${path})`))
-    const previous = this.writeQueues.get(ns) ?? Promise.resolve()
-    // Chain past a failed predecessor: one rejected write must not poison the
-    // namespace queue for every later caller.
-    const run = previous.catch(() => undefined).then(async () => {
-      if (this.isStopped()) {
-        throw new Error(`settings service was disposed before the queued "${ns}" ${verb} ran`)
-      }
-      if (this.registrations.get(ns) !== registration) {
-        throw new Error(`settings namespace "${ns}" registration was disposed before the queued ${verb} ran`)
-      }
-      // Every mode derives from the section as it stands NOW, at the front of
-      // the queue — never from whatever the caller last saw.
-      const current = this.section(ns) ?? {}
-      // The revision check belongs HERE, not at call time: the queue orders
-      // writes but cannot tell a fresh writer from one holding a snapshot
-      // that a predecessor already superseded.
-      if (expectedRevision !== undefined && expectedRevision !== registration.revision) {
-        throw new SettingsConflictError(ns, expectedRevision, registration.revision)
-      }
-      const section = mode === 'merge'
-        ? mergeLayers(current, snapshot) as Record<string, unknown>
-        : mode === 'replace'
-          ? snapshot
-          : (snapshot['ops'] as SettingsPathOp[]).reduce(applyPathOp, current)
-      const next = deepFreeze(resolveValue(registration.schema, registration.base, section, registration.validate))
-      await this.persist(ns, section)
-      // The write reached storage either way; the cache must say so. Commit
-      // only when this registration is still the namespace owner — a fiber
-      // disposed (or replaced) mid-persist must not receive the notification.
-      this.document[ns] = section
-      // TODO(settings-replacement-resync): Re-resolve any replacement registration
-      // from this persisted section so an old in-flight write cannot leave it stale.
-      if (this.registrations.get(ns) === registration && !this.isStopped()) {
-        bumpRevision(this.commitDeps(), registration, current, section)
-        commit(this.commitDeps(), registration, next, 'update')
-      }
-    })
-    this.writeQueues.set(ns, run)
-    return run
+    return mutateSettings(this.writeDeps(), ns, ops, expectedRevision)
   }
 
   /**
    * Provider hook: commit a complete raw document observed in storage. Each
    * registered namespace re-resolves; an invalid section keeps that
    * namespace's last good value and warns, other namespaces still commit.
+   * Volatile overlay registrations are excluded from durable re-resolution:
+   * any live stack whose key the incoming document durably occupies relocates
+   * atomically (whole stack, with a warning) BEFORE any observable state
+   * commits — on this queue turn, never in a post-pass.
    * @param doc - the detached raw document (unregistered sections preserved).
    * @param source - change origin; defaults to `provider`.
    */
   protected publish(doc: Record<string, unknown>, source: SettingsUpdateSource = 'provider'): void {
+    relocateCollidedVolatile(this.volatileDeps(), this.volatileStore, key => this.volatileLateCollision(doc, key))
     // Read every raw section BEFORE swapping the document, so the revision
     // bump below compares what was stored with what now is — an external edit
     // moves the revision exactly like an in-process write.
     const before = new Map<SettingsNamespace, unknown>()
     for (const registration of this.registrations.values()) {
+      if (registration.volatile !== undefined || this.isEntryRouted(registration.ns)) continue
       try {
         before.set(registration.ns, this.section(registration.ns))
       } catch {
@@ -468,6 +365,7 @@ export abstract class SettingsProvider extends Service {
     }
     this.document = doc
     for (const registration of this.registrations.values()) {
+      if (registration.volatile !== undefined || this.isEntryRouted(registration.ns)) continue
       let next: unknown
       try {
         next = deepFreeze(resolveValue(registration.schema, registration.base, this.section(registration.ns), registration.validate))
@@ -491,8 +389,90 @@ export abstract class SettingsProvider extends Service {
     return section
   }
 
+  /**
+   * Scope-external occupancy of a key for volatile allocation and relocation:
+   * the flat provider's durable layer IS the whole raw document. The cascade
+   * overrides this with the single scope-aware predicate — user-file + flag +
+   * policy layers plus the raw-user occupancy set, never project/local layers.
+   */
+  protected volatileOccupied(key: SettingsNamespace): boolean {
+    return Object.hasOwn(this.document, key)
+  }
+
+  /**
+   * Whether the ABOUT-TO-BE-PUBLISHED document durably occupies a live
+   * overlay's key (late durable collision). The flat provider checks the
+   * incoming document; the cascade overrides to judge the freshly loaded
+   * trusted layers through {@link volatileOccupied}.
+   */
+  protected volatileLateCollision(doc: Record<string, unknown>, key: SettingsNamespace): boolean {
+    return Object.hasOwn(doc, key)
+  }
+
+  /** The volatile machinery's view of this provider's private state. */
+  private volatileDeps(): VolatileDeps {
+    return {
+      registrations: this.registrations,
+      hasWriteReservation: key => this.writeReservations.has(key),
+      occupiesDurable: key => this.volatileOccupied(key),
+      warn: (message, ...args) => this.ctx.logger.warn(message, ...args),
+      commitDeps: () => this.commitDeps(),
+    }
+  }
+
+  /** The registration machinery's view of this provider's private state. */
+  private registerDeps(): RegisterDeps {
+    return {
+      ctx: this.ctx,
+      registrations: this.registrations,
+      isEntryRouted: ns => this.isEntryRouted(ns),
+      section: ns => this.section(ns),
+      update: (ns, patch) => this.update(ns as SettingsNamespace, patch),
+      replace: (ns, section) => this.replace(ns as SettingsNamespace, section),
+    }
+  }
+
+  /** The optional-settings install path's view of this provider's state. */
+  private sectionDeps(): SectionInstallDeps {
+    return {
+      ctx: this.ctx,
+      isEntryRouted: ns => this.isEntryRouted(ns),
+      register: (ns, schema, options) => this.register(ns as SettingsNamespace, schema, options),
+    }
+  }
+
+  /** The write pipeline's view of this provider's private state. */
+  private writeDeps(): WriteDeps {
+    return {
+      registrations: this.registrations,
+      writeQueues: this.writeQueues,
+      writeReservations: this.writeReservations,
+      writable: this.writable,
+      isStopped: () => this.isStopped(),
+      section: ns => this.section(ns),
+      persist: (ns, section) => this.persist(ns, section),
+      assignDocument: (ns, section) => { this.document[ns] = section },
+      commitDeps: () => this.commitDeps(),
+    }
+  }
+
+  /**
+   * Reserve a namespace against volatile allocation for the span of one
+   * in-flight durable write; the returned release is idempotent. The
+   * provider's own write path reserves on the same set (see ./write.ts).
+   */
+  protected reserveDurableWrite(ns: SettingsNamespace): () => void {
+    this.writeReservations.add(ns)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      this.writeReservations.delete(ns)
+    }
+  }
+
   /** The commit machinery's view of this provider's private state. */
-  private commitDeps(): CommitDeps {
+  protected commitDeps(): CommitDeps {
     return { ctx: this.ctx, isStopped: () => this.isStopped(), pendingTails: this.pendingTails }
   }
 }

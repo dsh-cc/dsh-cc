@@ -101,7 +101,9 @@ describe('dsh-cc-agents install round-trip (marketplace → cache → mount)', (
     // (State files were written by install; the loader's discovery contract
     // is pinned in cc-plugin-loader's own specs — here we mount the cache.)
 
-    // 5. Mount the CACHED copy: both scoped providers register from the cache.
+    // 5. Mount the CACHED copy: the three scoped agent definitions land in the
+    // catalog (the Task tool's definition source) and NO provider registers —
+    // design 2026-12-20-web-cc-mode-preset §3 dropped the provider face.
     const { mountCcPlugin } = await import('@dsh-cc/plugin-loader')
     const { Context } = await import('@deepseek-ai/cordis')
     const ctx = new Context()
@@ -134,7 +136,14 @@ describe('dsh-cc-agents install round-trip (marketplace → cache → mount)', (
     })
     try {
       expect(mount.report.name).toBe('dsh-cc-agents')
-      expect(names.sort()).toEqual([
+      // The provider face is GONE (the §3 fix): nothing registers on the seam.
+      expect(names).toEqual([])
+      // The definitions are catalogued instead, under their scoped ids.
+      const catalog = ctx[Context.root].get('ccPluginAgents') as
+        | { knownIds(): string[] }
+        | undefined
+      expect(catalog, 'the catalog publication is mounted on the root').toBeTruthy()
+      expect(catalog!.knownIds().sort()).toEqual([
         'dsh-cc-agents:critic',
         'dsh-cc-agents:executor',
         'dsh-cc-agents:marathon',

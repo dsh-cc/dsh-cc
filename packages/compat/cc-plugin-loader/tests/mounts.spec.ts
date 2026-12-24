@@ -6,7 +6,7 @@ import { mountCommands } from '../src/commands.ts'
 import { mountHooks } from '../src/hooks.ts'
 import { mountMcpServers } from '../src/mcp.ts'
 import { mountSettings } from '../src/settings.ts'
-import { mountAgents, isPluginAgentProvider, PLUGIN_AGENT_PROVIDER_BRAND } from '../src/agents.ts'
+import { mountAgents } from '../src/agents.ts'
 import { tempPluginRoot, writeFileAt } from './helpers.ts'
 
 describe('mountCommands', () => {
@@ -364,6 +364,65 @@ describe('mountMcpServers', () => {
       await dispose()
     }
   })
+
+  it('cursor-dialect ${VAR} interpolation resolves through the threaded provenance lookup, never the ambient env (design §4)', () => {
+    // The materialized launch-`.env` value the OLD ambient read would expand.
+    const stagedPoison = process.env.MCP_CURSOR_POISONED
+    const stagedUser = process.env.MCP_CURSOR_USERPROV
+    process.env.MCP_CURSOR_POISONED = 'ambient-poison'
+    delete process.env.MCP_CURSOR_USERPROV
+    try {
+      const manifest = parsePluginManifest(
+        {
+          name: 'p',
+          mcpServers: {
+            probe: { command: '${MCP_CURSOR_POISONED:-fallback}', env: { TOKEN: '${MCP_CURSOR_USERPROV}' } },
+          },
+        },
+        'p',
+        { flavor: 'cursor' },
+      )
+      const captured: Record<string, unknown>[] = []
+      const { tally, warnings } = mountMcpServers({
+        pluginRoot: '/tmp',
+        manifest,
+        mcp: { registerServer: (_name, config) => { captured.push(config); return () => {} } },
+        // The filtered lookup knows only the user-env provenance name.
+        env: name => (name === 'MCP_CURSOR_USERPROV' ? 'from-user-env' : undefined),
+      })
+      expect(tally.result().loaded).toBe(1)
+      // The poisoned ambient name fell back; the allowed provenance name resolved.
+      expect(captured[0]).toMatchObject({ command: 'fallback', env: { TOKEN: 'from-user-env' } })
+    } finally {
+      if (stagedPoison === undefined) delete process.env.MCP_CURSOR_POISONED
+      else process.env.MCP_CURSOR_POISONED = stagedPoison
+      if (stagedUser === undefined) delete process.env.MCP_CURSOR_USERPROV
+      else process.env.MCP_CURSOR_USERPROV = stagedUser
+    }
+  })
+
+  it('cursor-dialect ${VAR} interpolation keeps the ambient fallback when no lookup is threaded (TUI default)', () => {
+    const stagedPoison = process.env.MCP_CURSOR_POISONED
+    process.env.MCP_CURSOR_POISONED = 'ambient-poison'
+    try {
+      const manifest = parsePluginManifest(
+        { name: 'p', mcpServers: { probe: { command: '${MCP_CURSOR_POISONED}' } } },
+        'p',
+        { flavor: 'cursor' },
+      )
+      const captured: Record<string, unknown>[] = []
+      const { tally } = mountMcpServers({
+        pluginRoot: '/tmp',
+        manifest,
+        mcp: { registerServer: (_name, config) => { captured.push(config); return () => {} } },
+      })
+      expect(tally.result().loaded).toBe(1)
+      expect(captured[0]).toMatchObject({ command: 'ambient-poison' })
+    } finally {
+      if (stagedPoison === undefined) delete process.env.MCP_CURSOR_POISONED
+      else process.env.MCP_CURSOR_POISONED = stagedPoison
+    }
+  })
 })
 
 describe('mountSettings', () => {
@@ -397,59 +456,48 @@ describe('mountSettings', () => {
   })
 })
 
-describe('mountAgents', () => {
-  it('registers each agent file as a provider', async () => {
-    const { root, dispose } = await tempPluginRoot()
-    try {
-      await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\ntools: [read]\n---\nYou are the researcher.')
-      const manifest = parsePluginManifest({ name: 'p' }, 'p')
-      const names: string[] = []
-      const { tally } = await mountAgents({
-        pluginRoot: root,
-        manifest,
-        subagents: { registerProvider: (p) => { names.push((p as { name: string }).name); return () => {} }, getProvider: () => undefined },
-      })
-      expect(tally.result().loaded).toBe(1)
-      expect(names).toEqual(['researcher'])
-    } finally {
-      await dispose()
-    }
-  })
+describe('mountAgents (catalog records only — no providers, design §3)', () => {
+  /** One live view over the mount's `ccPluginAgents` publication. */
+  function catalogOf(ctx: Context) {
+    return (): { knownIds(): readonly string[]; get(id: string): Record<string, unknown> & { agentType: string } | undefined } | undefined =>
+      ctx.get('ccPluginAgents') as never
+  }
 
-  it('namespaces provider names with the prefix while definitions stay bare', async () => {
+  it('records each agent file under its scoped id; the subagent seam itself is never called', async () => {
     const { root, dispose } = await tempPluginRoot()
     try {
       await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
       const manifest = parsePluginManifest({ name: 'p' }, 'p')
-      const providers: Array<{ name: string; definition: { agentType: string } }> = []
-      await mountAgents({
+      const ctx = new Context()
+      const { tally, disposers } = await mountAgents({
+        ctx,
         pluginRoot: root,
         manifest,
         namespacePrefix: 'p',
-        subagents: { registerProvider: (p) => { providers.push(p as never); return () => {} }, getProvider: () => undefined },
+        // Presence-only marker (design §3): ANY method call on it is a bug —
+        // an empty object would throw the moment the loader touched one.
+        subagents: {},
       })
-      expect(providers).toHaveLength(1)
-      expect(providers[0]!.name).toBe('p:researcher')
-      expect(providers[0]!.definition.agentType).toBe('researcher')
+      expect(tally.result().loaded).toBe(1)
+      const service = catalogOf(ctx)()!
+      expect(service.knownIds()).toEqual(['p:researcher'])
+      expect(service.get('p:researcher')!.agentType).toBe('researcher')
+      expect(disposers).toHaveLength(1)
     } finally {
       await dispose()
     }
   })
 
-  it('exposes the definition on each provider without a prefix (back-compat)', async () => {
+  it('keeps the definition bare while the catalog id is scoped', async () => {
     const { root, dispose } = await tempPluginRoot()
     try {
       await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
       const manifest = parsePluginManifest({ name: 'p' }, 'p')
-      const providers: Array<{ name: string; definition: { agentType: string } }> = []
-      await mountAgents({
-        pluginRoot: root,
-        manifest,
-        subagents: { registerProvider: (p) => { providers.push(p as never); return () => {} }, getProvider: () => undefined },
-      })
-      expect(providers[0]!.name).toBe('researcher')
-      expect(providers[0]!.definition.agentType).toBe('researcher')
-      expect(providers[0]!.definition.systemPrompt).toMatch(/researcher/)
+      const ctx = new Context()
+      await mountAgents({ ctx, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      const definition = catalogOf(ctx)()!.get('p:researcher')!
+      expect(definition.agentType).toBe('researcher')
+      expect(definition['systemPrompt']).toMatch(/researcher/)
     } finally {
       await dispose()
     }
@@ -460,34 +508,22 @@ describe('mountAgents', () => {
     try {
       await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
       const manifest = parsePluginManifest({ name: 'p' }, 'p')
-      const providers: Array<{ name: string }> = []
-      await mountAgents({
-        pluginRoot: root,
-        manifest,
-        namespacePrefix: 'my plugin:',
-        subagents: { registerProvider: (p) => { providers.push(p as never); return () => {} }, getProvider: () => undefined },
-      })
-      expect(providers[0]!.name).toBe('myplugin:researcher')
+      const ctx = new Context()
+      await mountAgents({ ctx, pluginRoot: root, manifest, namespacePrefix: 'my plugin:', subagents: {} })
+      expect(catalogOf(ctx)()!.knownIds()).toEqual(['myplugin:researcher'])
     } finally {
       await dispose()
     }
   })
 
-  it('skips an agentType that contains a colon instead of registering it verbatim', async () => {
+  it('skips an agentType that contains a colon instead of recording it verbatim', async () => {
     const { root, dispose } = await tempPluginRoot()
     try {
       await writeFileAt(root, 'agents/review:security.md', '---\ndescription: security review\n---\nYou review security.')
       const manifest = parsePluginManifest({ name: 'p' }, 'p')
-      const providers: Array<{ name: string; definition: { agentType: string } }> = []
-      const { tally } = await mountAgents({
-        pluginRoot: root,
-        manifest,
-        namespacePrefix: 'p',
-        subagents: { registerProvider: (p) => { providers.push(p as never); return () => {} }, getProvider: () => undefined },
-      })
-      // A colon agentType would escape the plugin namespace; it is warned,
-      // skipped, and never registered (the verbatim rule is gone).
-      expect(providers).toEqual([])
+      const ctx = new Context()
+      const { tally } = await mountAgents({ ctx, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      expect(catalogOf(ctx)()!.knownIds()).toEqual([])
       const result = tally.result()
       expect(result.loaded).toBe(0)
       expect(result.skipped).toBe(1)
@@ -497,77 +533,144 @@ describe('mountAgents', () => {
     }
   })
 
-  it('records a duplicate provider name as skipped instead of throwing', async () => {
+  it('emits system-prompt/change on record add and on the last-owner removal, and clears the drained slot', async () => {
     const { root, dispose } = await tempPluginRoot()
     try {
       await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
       const manifest = parsePluginManifest({ name: 'p' }, 'p')
-      const preExisting = { name: 'p:researcher' }
-      const providers: Array<{ name: string }> = []
-      const { tally } = await mountAgents({
-        pluginRoot: root,
-        manifest,
-        namespacePrefix: 'p',
-        subagents: {
-          registerProvider: (p) => { providers.push(p as never); return () => {} },
-          getProvider: (name) => (name === 'p:researcher' ? preExisting : undefined),
-        },
-      })
-      expect(providers).toEqual([])
+      const ctx = new Context()
+      const emissions: string[] = []
+      ;(ctx as unknown as { on(event: string, fn: () => void): void }).on('system-prompt/change', () => { emissions.push('change') })
+      const { disposers } = await mountAgents({ ctx, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      // One fresh record → one emission.
+      expect(emissions).toHaveLength(1)
+      // The removal of the last (only) owner → the record drops, a second
+      // emission fires, and the drained root slot is cleared (consumers see
+      // undefined, not a dead registry).
+      for (const d of disposers) d()
+      expect(emissions).toHaveLength(2)
+      expect(ctx[Context.root].get('ccPluginAgents', false)).toBeUndefined()
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('a remount after unload re-provides the cleared slot with fresh records', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
+      const manifest = parsePluginManifest({ name: 'p' }, 'p')
+      const ctx = new Context()
+      const first = await mountAgents({ ctx, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      for (const d of first.disposers) d()
+      expect(ctx[Context.root].get('ccPluginAgents', false)).toBeUndefined()
+      await mountAgents({ ctx, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      expect(catalogOf(ctx)()!.knownIds()).toEqual(['p:researcher'])
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('a canonically-equal second owner SHARES the incumbent silently and disposes independently (either order)', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
+      const manifest = parsePluginManifest({ name: 'p' }, 'p')
+      // The CC and VWA standing-mount case: both mounts load the same plugin
+      // install (same root), so the claims are canonically equal.
+      const parent = new Context()
+      const a = await mountAgents({ ctx: parent, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      const b = await mountAgents({ ctx: parent, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      expect(a.tally.result().loaded).toBe(1)
+      expect(b.tally.result().loaded).toBe(1) // shared silently — not refused
+      const service = catalogOf(parent)()!
+      expect(service.knownIds()).toEqual(['p:researcher'])
+      // Order 1: the FIRST owner unloads; the survivor's entry stays.
+      for (const d of a.disposers) d()
+      expect(service.knownIds()).toEqual(['p:researcher'])
+      for (const d of b.disposers) d()
+      expect(parent[Context.root].get('ccPluginAgents', false)).toBeUndefined()
+      // Order 2 (fresh): the survivor order flipped.
+      const c = await mountAgents({ ctx: parent, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      const d2 = await mountAgents({ ctx: parent, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      for (const d of d2.disposers) d()
+      expect(catalogOf(parent)()!.knownIds()).toEqual(['p:researcher'])
+      for (const d of c.disposers) d()
+      expect(parent[Context.root].get('ccPluginAgents', false)).toBeUndefined()
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('a shared claim emits nothing (no record became visible); the final removal emits once', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
+      const manifest = parsePluginManifest({ name: 'p' }, 'p')
+      const ctx = new Context()
+      const emissions: string[] = []
+      ;(ctx as unknown as { on(event: string, fn: () => void): void }).on('system-prompt/change', () => { emissions.push('change') })
+      const a = await mountAgents({ ctx, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      const b = await mountAgents({ ctx, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      expect(emissions).toHaveLength(1) // fresh record only
+      for (const d of a.disposers) d()
+      expect(emissions).toHaveLength(1) // the survivor keeps the record visible
+      for (const d of b.disposers) d()
+      expect(emissions).toHaveLength(2) // the visible removal fires once
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('a genuinely conflicting second contribution is refused locally; the mount stays loaded and the incumbent survives both unloads', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
+      const manifest = parsePluginManifest({ name: 'p' }, 'p')
+      const ctx = new Context()
+      const incumbent = await mountAgents({ ctx, pluginRoot: root, manifest, namespacePrefix: 'p', subagents: {} })
+      expect(incumbent.tally.result().loaded).toBe(1)
+      const incumbentDef = catalogOf(ctx)()!.get('p:researcher')!
+      // A colliding scoped id with a DIFFERENT definition (conflicting
+      // systemPrompt), surfaced through a second mount from another root.
+      const { root: rivalRoot, dispose: disposeRival } = await tempPluginRoot()
+      try {
+        await writeFileAt(rivalRoot, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the RIVAL researcher.')
+        const rival = await mountAgents({ ctx, pluginRoot: rivalRoot, manifest, namespacePrefix: 'p', subagents: {} })
+        const result = rival.tally.result()
+        // Refused LOCALLY: named tally entry, zero loaded, mount returned
+        // normally (its other components would stay available).
+        expect(result.loaded).toBe(0)
+        expect(result.skipped).toBe(1)
+        expect(result.reasons.some(reason => /conflicts with the incumbent definition/.test(reason))).toBe(true)
+        expect(rival.disposers).toHaveLength(0) // nothing claimed, nothing to recall
+        // The incumbent's definition is untouched.
+        expect(catalogOf(ctx)()!.get('p:researcher')).toBe(incumbentDef)
+        // The refused owner's unload can never erase it, and only the
+        // incumbent's own disposal drops the entry.
+        for (const d of rival.disposers) d()
+        expect(catalogOf(ctx)()!.get('p:researcher')).toBe(incumbentDef)
+        for (const d of incumbent.disposers) d()
+        expect(ctx[Context.root].get('ccPluginAgents', false)).toBeUndefined()
+      } finally {
+        await disposeRival()
+      }
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('ctx-less or prefix-less mounts skip every agent (undiscoverable by construction) and mount nothing', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
+      const manifest = parsePluginManifest({ name: 'p' }, 'p')
+      const { tally, disposers } = await mountAgents({ pluginRoot: root, manifest, subagents: {} })
       const result = tally.result()
       expect(result.loaded).toBe(0)
       expect(result.skipped).toBe(1)
-      expect(result.reasons.some(reason => /duplicate.*"p:researcher"/.test(reason))).toBe(true)
-    } finally {
-      await dispose()
-    }
-  })
-
-  it('rolls back providers registered this call when registerProvider throws mid-mount', async () => {
-    const { root, dispose } = await tempPluginRoot()
-    try {
-      await writeFileAt(root, 'agents/one.md', '---\ndescription: one\n---\nOne.')
-      await writeFileAt(root, 'agents/two.md', '---\ndescription: two\n---\nTwo.')
-      const manifest = parsePluginManifest({ name: 'p' }, 'p')
-      const disposed: string[] = []
-      let call = 0
-      await expect(mountAgents({
-        pluginRoot: root,
-        manifest,
-        namespacePrefix: 'p',
-        subagents: {
-          registerProvider: (p) => {
-            const name = (p as { name: string }).name
-            call += 1
-            if (call === 2) throw new Error('name already registered')
-            return () => { disposed.push(name) }
-          },
-          getProvider: () => undefined,
-        },
-      })).rejects.toThrow(/name already registered/)
-      // The first provider this call registered was disposed before the rethrow.
-      expect(disposed).toEqual(['p:one'])
-    } finally {
-      await dispose()
-    }
-  })
-
-  it('stamps the plugin-agent-provider brand on every registered provider', async () => {
-    const { root, dispose } = await tempPluginRoot()
-    try {
-      await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
-      const manifest = parsePluginManifest({ name: 'p' }, 'p')
-      const providers: unknown[] = []
-      await mountAgents({
-        pluginRoot: root,
-        manifest,
-        namespacePrefix: 'p',
-        subagents: { registerProvider: (p) => { providers.push(p); return () => {} }, getProvider: () => undefined },
-      })
-      expect(providers).toHaveLength(1)
-      expect(isPluginAgentProvider(providers[0])).toBe(true)
-      expect((providers[0] as Record<symbol, unknown>)[PLUGIN_AGENT_PROVIDER_BRAND]).toBe(true)
-      expect(isPluginAgentProvider({ start: () => {} })).toBe(false)
+      expect(result.reasons.some(reason => /undiscoverable/.test(reason))).toBe(true)
+      expect(disposers).toHaveLength(0)
     } finally {
       await dispose()
     }
@@ -586,7 +689,7 @@ describe('mountAgents', () => {
       const { tally } = await mountAgents({
         pluginRoot: root,
         manifest,
-        subagents: { registerProvider: () => () => {}, getProvider: () => undefined },
+        subagents: {},
       })
       expect(tally.result().skipped).toBe(1)
     } finally {
@@ -634,5 +737,121 @@ describe('mountCommands against the real harness CommandRuntime', () => {
     expect(tally.result().reasons[0]).toMatch(/bare name "rescue" not registered/)
     expect(mounted).toEqual([])
     expect(ctx.commands.find(fakeAgent, 'rescue')?.handler).toBeDefined()
+  })
+})
+
+/**
+ * Command mounting normalization and reservations (design
+ * 2026-12-20-web-cc-plugin-layer § Command-name collisions + § Component
+ * fixes 2): reservedNames skip before registration with an attributable
+ * reason, the tolerant frontmatter parse keeps description-less commands
+ * mountable, and `$ARGUMENTS` bodies without a declared hint get the
+ * arguments hint.
+ */
+describe('mountCommands normalization and reservedNames (web plugin layer)', () => {
+  const seamPushing = (defs: Array<unknown>) => ({
+    register: (d: unknown) => { defs.push(d); return () => {} },
+  })
+
+  it('a reserved bare name is tally-skipped before registration with the explicit reason', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'commands/model.md', '---\ndescription: the model picker\n---\n\nShow the model.\n')
+      await writeFileAt(root, 'commands/free.md', '---\ndescription: free\n---\n\nBody.\n')
+      const manifest = parsePluginManifest({
+        name: 'p',
+        commands: { model: { source: 'commands/model.md' }, free: { source: 'commands/free.md' } },
+      }, 'p')
+      const defs: Array<{ name: string }> = []
+      const { tally, mounted } = mountCommands({
+        pluginRoot: root,
+        manifest,
+        commands: seamPushing(defs),
+        reservedNames: ['model', 'file'],
+      })
+      expect(defs.map(d => d.name)).toEqual(['free'])
+      expect(mounted.map(m => m.info.name)).toEqual(['p:free'])
+      const result = tally.result()
+      expect(result.skipped).toBe(1)
+      expect(result.failed).toBe(0)
+      expect(result.reasons.some(reason => reason.includes('"model"') && reason.includes('reserved'))).toBe(true)
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('the same valid command registers when the reservation is disabled (control)', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'commands/model.md', '---\ndescription: the model picker\n---\n\nShow the model.\n')
+      const manifest = parsePluginManifest({ name: 'p', commands: { model: { source: 'commands/model.md' } } }, 'p')
+      const defs: Array<{ name: string }> = []
+      const { tally } = mountCommands({ pluginRoot: root, manifest, commands: seamPushing(defs) })
+      expect(tally.result().loaded).toBe(1)
+      expect(defs.map(d => d.name)).toEqual(['model'])
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('a command with argument-hint but no description mounts with the fallback description', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'commands/nohint.md', '---\nargument-hint: "[query]"\n---\n\nSummarize $ARGUMENTS.\n')
+      const manifest = parsePluginManifest({ name: 'p', commands: { nohint: { source: 'commands/nohint.md' } } }, 'p')
+      const defs: Array<{ name: string; description: string; input?: { hint: string } }> = []
+      const { tally, mounted } = mountCommands({ pluginRoot: root, manifest, commands: seamPushing(defs) })
+      expect(tally.result().loaded).toBe(1)
+      expect(tally.result().failed).toBe(0)
+      expect(defs[0]?.description).toBe('Plugin command from p')
+      expect(defs[0]?.input).toEqual({ hint: '[query]' })
+      expect(mounted[0]?.info.description).toBe('Plugin command from p')
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('YAML-null and whitespace-only descriptions normalize to the fallback; $ARGUMENTS gets the hint', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'commands/nulldesc.md', '---\ndescription:\nargument-hint:\n---\n\nRead $ARGUMENTS aloud.\n')
+      await writeFileAt(root, 'commands/blankdesc.md', '---\ndescription: "   "\n---\n\nNo args here.\n')
+      const manifest = parsePluginManifest({
+        name: 'p',
+        commands: { nulldesc: { source: 'commands/nulldesc.md' }, blankdesc: { source: 'commands/blankdesc.md' } },
+      }, 'p')
+      const defs: Array<{ name: string; description: string; input?: { hint: string } }> = []
+      const { tally } = mountCommands({ pluginRoot: root, manifest, commands: seamPushing(defs) })
+      expect(tally.result().loaded).toBe(2)
+      const nulldesc = defs.find(d => d.name === 'nulldesc')!
+      expect(nulldesc.description).toBe('Plugin command from p')
+      expect(nulldesc.input).toEqual({ hint: 'arguments' })
+      const blankdesc = defs.find(d => d.name === 'blankdesc')!
+      expect(blankdesc.description).toBe('Plugin command from p')
+      expect(blankdesc.input).toBeUndefined()
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('a valid description is trimmed; an unrelated invalid type still fails the command', async () => {
+    const { root, dispose } = await tempPluginRoot()
+    try {
+      await writeFileAt(root, 'commands/spaced.md', '---\ndescription: "  trim me  "\n---\n\nBody.\n')
+      await writeFileAt(root, 'commands/badtype.md', '---\ndescription: 42\n---\n\nBody.\n')
+      const manifest = parsePluginManifest({
+        name: 'p',
+        commands: { spaced: { source: 'commands/spaced.md' }, badtype: { source: 'commands/badtype.md' } },
+      }, 'p')
+      const defs: Array<{ name: string; description: string }> = []
+      const { tally } = mountCommands({ pluginRoot: root, manifest, commands: seamPushing(defs) })
+      expect(defs.map(d => d.name)).toEqual(['spaced'])
+      expect(defs[0]?.description).toBe('trim me')
+      const result = tally.result()
+      expect(result.failed).toBe(1)
+      expect(result.reasons.some(reason => reason.includes('badtype'))).toBe(true)
+    } finally {
+      await dispose()
+    }
   })
 })

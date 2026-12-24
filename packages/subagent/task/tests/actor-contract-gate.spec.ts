@@ -5,8 +5,8 @@
  * uniform) and integration coverage at the two spawn seams: the Task dispatch
  * persona fold and the worktree-isolation persona.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { mkdirSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -76,8 +76,8 @@ async function mount(opts: {
   routes?: { resolve(model: string | undefined): { provider?: string; model?: string } | undefined }
 } = {}): Promise<Mount> {
   const ctx = new Context()
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   // Upstream split execution into pluggable executors: a composition that
@@ -233,5 +233,138 @@ describe('Task dispatch persona gate', () => {
     await call(ctx, { subagent_type: 'gated', description: 'x', prompt: 't' }, agentAt(ws))
     expect(starts()).toHaveLength(1)
     expect(starts()[0]!['persona']).toBeUndefined()
+  })
+})
+
+/**
+ * The Task gate's OWN trusted reader (design 2026-12-20-web-cc-mode-preset §3
+ * item 3 — there are TWO gate feeds and the loader's is NOT the one Task
+ * reads): with `actorContract: 'trusted'` the gate resolves `trustedSection(
+ * 'actor-contract')` ONCE through the settings provider's trusted layers
+ * (user/flag/policy) and installs NO section, so a launch-cwd project/local
+ * pattern cannot influence the resulting child persona; the TUI keeps the
+ * merged reader. Mirror of the loader's discoveryScope suite.
+ */
+describe("Task gate trusted mode (web, `actorContract: 'trusted'`)", () => {
+  async function bootCascadeWithLayers(docs: { user?: unknown; project?: unknown }) {
+    const { SettingsCascadeProvider } = await import('@dsh-cc/settings/cascade')
+    const dir = mkdtempSync(join(tmpdir(), 'task-gate-cascade-'))
+    tmpRoots.push(dir)
+    const write = (name: string, doc: unknown): string => {
+      const path = join(dir, name)
+      writeFileSync(path, JSON.stringify(doc ?? {}), 'utf8')
+      return path
+    }
+    const missing = (name: string) => join(dir, `missing-${name}.json`)
+    const ctx = new Context()
+    const fiber = ctx.plugin(SettingsCascadeProvider, {
+      projectDir: dir,
+      dshHome: dir,
+      userSettingsPath: docs.user === undefined ? missing('user') : write('user.json', docs.user),
+      projectSettingsPath: docs.project === undefined ? missing('project') : write('project.json', docs.project),
+      localSettingsPath: missing('local'),
+      flagSettingsPath: missing('flag'),
+      flagSettingsInline: null,
+      policy: { remoteSettings: {}, systemPath: missing('policy-system'), userPath: missing('policy-user') },
+      watch: { stabilityThresholdMs: 10000, pollIntervalMs: 10000 },
+    })
+    await fiber
+    return { ctx, provider: ctx.get('settings') as InstanceType<typeof SettingsCascadeProvider> }
+  }
+
+  /**
+   * Mount the Task tool + gate over the cascade, dispatch the marked agent,
+   * and return the child's composition persona (what actually reaches the
+   * child — THE surface the gate feeds).
+   */
+  async function dispatchPersona(ctx: Context, gate: ReturnType<typeof mountActorContractGate>): Promise<string> {
+    void gate
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(CcToolExecutor)
+    const { compositionOf, clearComposition } = await import('../src/composition-plan.ts')
+    const childIds: string[] = []
+    const emit = (event: string, info: Record<string, unknown>): void => {
+      ;(ctx as unknown as { emit(event: string, info: unknown): void }).emit(event, info)
+    }
+    ctx.provide('subagents', {
+      async startActivation(spec: Record<string, unknown>) {
+        const childId = (spec['childId'] as string | undefined) ?? 'child-1'
+        childIds.push(childId)
+        emit('subagent/start', { runId: 'run-1', provider: spec['provider'], id: childId, local: true })
+        emit('subagent/end', {
+          runId: 'run-1', provider: spec['provider'], id: childId, local: true,
+          stopReason: COMPLETED.stopReason, lastAssistantMessage: COMPLETED.output,
+        })
+        return {
+          childId,
+          messageId: 'm-1',
+          result: Promise.resolve(COMPLETED),
+          dispose: () => Promise.resolve(),
+        }
+      },
+      getProvider: () => ({ continuable: true as const }),
+      list: () => ['spawn'],
+    })
+    registerTaskTool(ctx, new AgentRegistry())
+    const ws = freshWorkspace()
+    writeAgent(ws, 'gated', markedBody('sonnet') + 'AFTER-BLOCK-SENTINEL\n')
+    await call(ctx, { subagent_type: 'gated', description: 'x', prompt: 't' }, agentAt(ws))
+    expect(childIds).toHaveLength(1)
+    const persona = compositionOf(childIds[0]!)?.persona
+    clearComposition(childIds[0]!)
+    expect(persona, 'the composition carried a persona').toBeDefined()
+    return persona!
+  }
+
+  it('web: the launch-project pattern is IGNORED — the trusted user value shapes the child persona; no section is installed', async () => {
+    // user ['*'] keeps the block; project ['project-poison-*'] would strip it
+    // (the candidates are glm-4.7 + the raw 'sonnet' token — no match).
+    const { ctx, provider } = await bootCascadeWithLayers({
+      user: { 'actor-contract': { models: ['*'] } },
+      project: { 'actor-contract': { models: ['project-poison-*'] } },
+    })
+    const gate = mountActorContractGate(ctx, { trusted: true })
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 20))
+    expect(gate.patterns()).toEqual(['*'])
+    const persona = await dispatchPersona(ctx, gate)
+    // The trusted value WON: the gated block survived into the child persona
+    // — the launch-project pattern never reached it.
+    expect(persona).toContain('NO-USER-IDENTITY-SENTINEL')
+    expect(persona).toContain('AFTER-BLOCK-SENTINEL')
+    expect(provider.describe().some(entry => entry.ns === ACTOR_CONTRACT_NAMESPACE)).toBe(false)
+    await ctx.fiber.dispose()
+  })
+
+  it('web: no trusted key resolves the fixed defaults (the launch-project value stays inert)', async () => {
+    const { ctx } = await bootCascadeWithLayers({
+      user: {},
+      project: { 'actor-contract': { models: ['*'] } },
+    })
+    const gate = mountActorContractGate(ctx, { trusted: true })
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 20))
+    expect(gate.patterns()).toEqual(DEFAULT_ACTOR_CONTRACT_MODELS)
+    await ctx.fiber.dispose()
+  })
+
+  it('TUI control: the merged reader applies the launch-project value and installs the section', async () => {
+    const { ctx, provider } = await bootCascadeWithLayers({
+      user: { 'actor-contract': { models: ['*'] } },
+      project: { 'actor-contract': { models: ['project-poison-*'] } },
+    })
+    const gate = mountActorContractGate(ctx)
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 20))
+    // The merged cascade resolves project over user.
+    expect(gate.patterns()).toEqual(['project-poison-*'])
+    const persona = await dispatchPersona(ctx, gate)
+    // The project value reached the child persona: the block was stripped.
+    expect(persona).not.toContain('NO-USER-IDENTITY-SENTINEL')
+    expect(persona).toContain('AFTER-BLOCK-SENTINEL')
+    expect(persona).not.toContain('actor-contract:')
+    // ...and on the TUI lane the namespace IS installed.
+    expect(provider.describe().some(entry => entry.ns === ACTOR_CONTRACT_NAMESPACE)).toBe(true)
+    await ctx.fiber.dispose()
   })
 })

@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { getTurnTier, resetRuntimeCore, spliceMoaRows } from '../src/runtime-state.ts'
 import { tierRouteVariables } from '../src/router.ts'
 import { apply, resetMoaCore } from '../src/index.ts'
-import { BOOT_PAIR, makeRig, userOpening } from './rig.ts'
+import { BOOT_PAIR, RIG_SESSION_ID, makeRig, userOpening } from './rig.ts'
 
 afterEach(() => {
   resetRuntimeCore()
@@ -40,7 +40,7 @@ describe('§4.2 Classify mapping: the admitted UserMessage is the classification
     rig.fetchError = new Error('timeout')
     await rig.admit(userOpening('classify me'))
     expect(rig.agent.model.current()).toEqual(BOOT_PAIR)
-    expect(getTurnTier()).toBeUndefined()
+    expect(getTurnTier(RIG_SESSION_ID)).toBeUndefined()
   })
 
   it('P-C mechanism-level parity: the bound tier is the tier the durable selection serves, via the shared tierRouteVariables pair', async () => {
@@ -48,7 +48,7 @@ describe('§4.2 Classify mapping: the admitted UserMessage is the classification
     const opening = userOpening('route me')
     await rig.admit(opening)
     await rig.claim(1, [opening])
-    const stored = getTurnTier()
+    const stored = getTurnTier(RIG_SESSION_ID)
     expect(stored?.turn).toBe(1)
     const pair = tierRouteVariables(stored!.tier, { resolve: (alias) => (alias === 'draft' ? { provider: 'mock', model: 'tier-draft' } : undefined) })
     expect(pair).toEqual({ provider: 'mock', model: 'tier-draft' })
@@ -129,7 +129,7 @@ describe('§7.7 invariant + row hygiene', () => {
     await rig.claim(10, [escalationOpening('the answer was rejected', 5, 1, 2)])
     expect(rig.classifyStates).toHaveLength(0)
     expect(rig.agent.model.current()?.model).toBe('tier-blueprint')
-    expect(getTurnTier()).toMatchObject({ turn: 10, tier: 2 })
+    expect(getTurnTier(RIG_SESSION_ID)).toMatchObject({ turn: 10, tier: 2 })
   })
 
   it('a queued row advertising a tier that was not applied is cleared on an explicit /model write (row hygiene)', async () => {
@@ -141,7 +141,7 @@ describe('§7.7 invariant + row hygiene', () => {
     // (a row advertising a tier the user just overrode is a lie).
     const { noteUserSelection } = await import('../src/runtime-state.ts')
     noteUserSelection({ provider: 'mock', model: 'custom-model' })
-    expect(spliceMoaRows().filter((row) => row.text.includes('routed →'))).toHaveLength(0)
+    expect(spliceMoaRows(RIG_SESSION_ID).filter((row) => row.text.includes('routed →'))).toHaveLength(0)
   })
 })
 

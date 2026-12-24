@@ -40,7 +40,7 @@ import { ccPathMatcher } from './translate.ts'
 import type { CcInvocationPolicy, CcSkillMetadata } from './types.ts'
 
 export type { CcSkillMetadata, CcInvocationPolicy } from './types.ts'
-export { parseCcFrontmatter, parseCcFrontmatterDocument, type ParsedCcFrontmatter } from './frontmatter.ts'
+export { parseCcFrontmatter, parseCcFrontmatterDocument, type ParseCcFrontmatterOptions, type ParsedCcFrontmatter, type ParsedCcFrontmatterTolerant } from './frontmatter.ts'
 export { ccRestriction, ccPathMatcher, registerPathActivator } from './translate.ts'
 export { discoverCcRoots, discoverCcSkills, type CcSkillFile, type CcRoot, type CcSkillSource } from './discovery.ts'
 export { discoverBundledSkills, type BundledSkillFile } from './bundled/index.ts'

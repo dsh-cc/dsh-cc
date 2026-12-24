@@ -870,7 +870,34 @@ function freshFixtureDir(name) {
   mkdirSync(join(dir, 'home'), { recursive: true })
   mkdirSync(join(dir, 'store'), { recursive: true })
   mkdirSync(join(dir, 'cache'), { recursive: true })
+  seedProfilePolicy(dir)
   return dir
+}
+
+/**
+ * Pre-approve the profile's native build scripts.
+ *
+ * The web aggregate now carries `@dsh-cc/bundle-shell`, whose closure includes
+ * `@deepseek-ai/dsh-session-persistence-sqlite` and therefore the `koffi`
+ * native addon. pnpm requires an explicit decision for that script; in an
+ * interactive install the plugin manager records and prompts for it, but this
+ * gate runs non-interactively, so the policy is seeded the same way the
+ * workspace root declares it (`allowBuilds: koffi: true`). The harness never
+ * overwrites an existing profile `pnpm-workspace.yaml`, so the seed survives
+ * initialization.
+ */
+function seedProfilePolicy(fixtureDir) {
+  const dir = join(fixtureDir, 'home', 'profiles', 'web')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'pnpm-workspace.yaml'), `packages:
+  - .
+
+nodeLinker: hoisted
+autoInstallPeers: false
+
+allowBuilds:
+  koffi: true
+`)
 }
 
 /** Append one section to a fixture log (the file T-P4 quotes from). */

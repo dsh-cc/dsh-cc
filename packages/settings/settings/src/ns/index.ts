@@ -12,6 +12,7 @@
  * @module @dsh-cc/settings/ns
  */
 
+import { readFileSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { isDuplicateRegistration } from '../index.ts'
@@ -83,6 +84,33 @@ function isInactive(error: unknown): boolean {
 }
 
 /**
+ * Duck-typed volatile-overlay face of the vendored provider (design
+ * 2026-12-20-web-cc-plugin-layer § Component fixes 1, durable-consumer
+ * isolation). Legacy provider shapes lack both methods and answer as
+ * "no overlay" — which is exactly true of a provider that cannot host one.
+ */
+type VolatileFace = {
+  hasVolatileRegistration?: (ns: SettingsNamespace) => boolean
+  getDurable?: (ns: SettingsNamespace) => unknown
+}
+
+/** Whether a live volatile plugin-overlay registration holds `ns`. */
+function volatileHeld(settings: VolatileFace, ns: SettingsNamespace): boolean {
+  return typeof settings.hasVolatileRegistration === 'function' && settings.hasVolatileRegistration(ns)
+}
+
+/**
+ * The durable-only lookup every durable consumer read resolves through: it
+ * skips volatile registrations so a surviving durable reader never ADOPTS an
+ * overlay's value after its owner died. Providers without the dedicated
+ * method cannot host overlays, so their regular read is already durable-only.
+ */
+function durableRead<T>(settings: VolatileFace, legacy: () => T | undefined, ns: SettingsNamespace): T | undefined {
+  if (typeof settings.getDurable === 'function') return settings.getDurable(ns) as T | undefined
+  return legacy()
+}
+
+/**
  * Memoized readers per settings-provider shadow, module-level. Bounds the
  * churn to one register/unregister pair per lost owner within one module
  * copy; the try/catch — not this WeakMap — is the cross-module-copy
@@ -151,15 +179,30 @@ export function registerNamespaceSafe<T>(
   // Scope fallback: some test doubles (and legacy provider shapes) return the
   // namespace scope from `register` and expose no provider-level `get`. Prefer
   // the provider read-through; only when `settings.get` is unavailable fall
-  // back to the most recently obtained scope object.
-  const providerGet = typeof settings.get === 'function' ? () => settings.get(ns) as T | undefined : undefined
+  // back to the most recently obtained scope object. Every provider read is
+  // DURABLE-ONLY: the memoized reader must never adopt a plugin overlay's
+  // value when its durable owner is gone (durable-consumer isolation).
+  const providerGet = typeof settings.get === 'function'
+    ? () => durableRead<T>(settings, () => settings.get(ns) as T | undefined, ns)
+    : undefined
   let scope: { get?: () => unknown } | undefined
-  try {
-    scope = settings.register(ns, schema, registerOptions) as { get?: () => unknown } | undefined
-  } catch (error) {
-    // A duplicate means another mount or module copy owns the namespace;
-    // degrade to live reads and let self-healing retry when it disappears.
-    if (!isDuplicateRegistration(error, ns)) throw error
+  if (volatileHeld(settings, ns)) {
+    // A live plugin overlay holds the key: durable consumers must treat it as
+    // unowned. Skip the durable registration with a warn — the provider would
+    // throw the distinct read-only error — and leave reads to recover
+    // automatically once the overlay is disposed (the reader below retries).
+    ctx.logger.warn(
+      'settings-ns: namespace "%s" is a live volatile plugin overlay; skipping durable registration for now',
+      String(ns),
+    )
+  } else {
+    try {
+      scope = settings.register(ns, schema, registerOptions) as { get?: () => unknown } | undefined
+    } catch (error) {
+      // A duplicate means another mount or module copy owns the namespace;
+      // degrade to live reads and let self-healing retry when it disappears.
+      if (!isDuplicateRegistration(error, ns)) throw error
+    }
   }
   const readValue = (): T | undefined =>
     providerGet !== undefined ? providerGet() : (scope?.get?.() as T | undefined)
@@ -167,7 +210,10 @@ export function registerNamespaceSafe<T>(
     const value = readValue()
     if (value !== undefined) return value
     let reacquired = false
-    if (!isUnloading(ctx)) {
+    // Reacquisition is suppressed while a volatile registration holds the
+    // key: the provider rejects a durable register with the distinct
+    // read-only error, which must never rethrow into this hot read path.
+    if (!isUnloading(ctx) && !volatileHeld(settings, ns)) {
       try {
         scope = settings.register(ns, schema, registerOptions) as { get?: () => unknown } | undefined
         reacquired = true
@@ -226,6 +272,83 @@ export function readUserSection(
 }
 
 /**
+ * Duck-typed file-backed provider face needed for a raw user-layer read: the
+ * user-layer document path ({@link SettingsProvider.documentPath}).
+ */
+export type RawUserFileFace = {
+  documentPath?: unknown
+}
+
+/** Terminal read result of one raw user-layer section (design 2026-12-22 D3). */
+export type RawUserSectionRead =
+  /** A valid document carrying a plain-object section for the namespace. */
+  | { readonly status: 'well-formed'; readonly section: Record<string, unknown> }
+  /** A valid document with no section for the namespace. */
+  | { readonly status: 'explicitly-absent' }
+  /** The document cannot be read or parsed, or its section is not an object. */
+  | { readonly status: 'malformed'; readonly reason: string }
+
+/**
+ * Read one namespace's section straight from the USER-LAYER settings FILE —
+ * never through the provider's `describe()` face. This is the migration's
+ * legacy-source read (design
+ * docs/plans/2026-12-22-web-model-config-entry-routing.md D3): with entry
+ * routing in place `describe().user` names the destination override, so a
+ * descriptor read would let the migration read what it is about to write.
+ *
+ * Taxonomy (pinned): an unreadable document or invalid JSON is `malformed`
+ * (the caller's warn-and-self-heal path — never a silent absent), a valid
+ * document without the section is `explicitly-absent`, and a present
+ * non-object section is `malformed`. Total: never throws.
+ * @param settings - the settings provider (only `documentPath` is consulted).
+ * @param ns - the settings namespace section to read.
+ * @returns the read classification and, when well-formed, a detached section.
+ */
+export function readRawUserSection(
+  settings: RawUserFileFace | undefined,
+  ns: string,
+): RawUserSectionRead {
+  let path: unknown
+  try {
+    path = settings?.documentPath
+  } catch {
+    // A provider whose documentPath getter throws (no configured document)
+    // is unreadable, not absent.
+    path = undefined
+  }
+  if (typeof path !== 'string' || path.length === 0) {
+    return { status: 'malformed', reason: 'the user settings document path is unavailable' }
+  }
+  let text: string
+  try {
+    text = readFileSync(path, 'utf8')
+  } catch (error) {
+    // A fresh install carries no user settings file at all — that is the
+    // normal legacy-absent case, not a broken one (the pre-routing reader
+    // classified it as absent through the empty merged document). Only a
+    // file that exists but cannot be read is malformed.
+    if ((error as { code?: unknown }).code === 'ENOENT') return { status: 'explicitly-absent' }
+    return { status: 'malformed', reason: `the user settings document at ${path} is unreadable (${String((error as { message?: unknown }).message ?? error)})` }
+  }
+  let root: unknown
+  try {
+    root = text.trim().length === 0 ? {} : JSON.parse(text)
+  } catch (error) {
+    return { status: 'malformed', reason: `the user settings document at ${path} is not valid JSON (${String((error as { message?: unknown }).message ?? error)})` }
+  }
+  if (root === null || typeof root !== 'object' || Array.isArray(root)) {
+    return { status: 'malformed', reason: `the user settings document at ${path} is not a JSON object` }
+  }
+  const document = root as Record<string, unknown>
+  if (!Object.hasOwn(document, ns)) return { status: 'explicitly-absent' }
+  const section = document[ns]
+  if (section === null || typeof section !== 'object' || Array.isArray(section)) {
+    return { status: 'malformed', reason: `the "${ns}" section of ${path} is not an object` }
+  }
+  return { status: 'well-formed', section: structuredClone(section as Record<string, unknown>) }
+}
+
+/**
  * Attach one optional-settings consumer idempotently, mirroring the harness
  * `SettingsProvider.installSection(owner, ns, schema, entry, hooks)` call
  * signature (plan §2.3).
@@ -274,14 +397,33 @@ export function installSectionSafe<T>(
     }
     return
   }
+  if (volatileHeld(settings, ns)) {
+    // A live plugin overlay holds the key: the durable attach is skipped
+    // with a warn (never an error — that would propagate into a mount path)
+    // and the consumer serves its own composition entry while the overlay
+    // lives. The caller's fallback contract applies from here on.
+    ctx.logger.warn(
+      'settings-ns: namespace "%s" is a live volatile plugin overlay; skipping durable attach, falling back to the caller entry',
+      String(ns),
+    )
+    hooks.setSource(() => entry)
+    hooks.onChange()
+    return
+  }
   if (settings.get(ns) === undefined) {
     settings.installSection(ctx, ns, schema, entry, hooks as never)
     return
   }
-  // Preflight: the namespace is already owned by another mount. Read live;
-  // notify on commits to this namespace only; never re-register (the
-  // installSection hook surface belongs to the first owner).
-  hooks.setSource(() => settings.get(ns) as T)
+  // Preflight: the namespace is already owned by another mount. Read live
+  // through the durable-only lookup so an overlay that appears LATER never
+  // resolves as this consumer's source: while a volatile registration holds
+  // the key the source serves the caller's own entry (and recovers the
+  // durable value automatically once the overlay is disposed).
+  hooks.setSource(() => {
+    const durable = durableRead<T>(settings, () => settings.get(ns) as T, ns)
+    if (durable !== undefined) return durable
+    return volatileHeld(settings, ns) ? entry : undefined as T
+  })
   ctx.effect(() => {
     const listener = (eventNs: SettingsNamespace) => {
       if (eventNs !== ns || isUnloading(ctx)) return

@@ -27,7 +27,6 @@ import { SpawnPinCapture } from '../src/resume-capture.ts'
 import { EPHEMERAL_TTL_KILL_COPY } from '../src/ephemeral-reaper.ts'
 import { BACKGROUND_SECTION_TEXT } from '../src/index.ts'
 import { collectorsForSession } from '../src/epoch-collector.ts'
-import { PLUGIN_AGENT_PROVIDER_BRAND } from '@dsh-cc/plugin-loader'
 import { sanitizeToolFilter } from '../src/sanitize-filter.ts'
 import * as CcToolExecutor from '@dsh-cc/tools/executor'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -44,8 +43,9 @@ interface FakeProvider {
   definition?: AgentDefinition
 }
 
-/** A plugin agent provider: the AgentProvider shape the seam carries (never started by Task).
- * Stamped with the loader brand so PluginAgentIndex adopts it (plan §9.4). */
+/** A plugin agent definition carrier: the shape the fake seam holds so the
+ * mount helper can mirror `mountAgents`' catalog records for it (scoped id +
+ * parsed definition; never started by Task — no providers exist, design §3). */
 function pluginProvider(
   id: string,
   def: { agentType?: string; systemPrompt: string; toolRestriction?: ToolRestriction; background?: boolean; model?: string },
@@ -53,8 +53,8 @@ function pluginProvider(
   return {
     name: id,
     capabilities: { outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-        start: async () => ({ result: Promise.resolve(COMPLETED) }),
-    [PLUGIN_AGENT_PROVIDER_BRAND]: true,
+    continuable: true as const,
+    start: async () => ({ result: Promise.resolve(COMPLETED) }),
     definition: {
       agentType: def.agentType ?? id.split(':').pop()!,
       whenToUse: `${id} when needed`,
@@ -292,15 +292,14 @@ async function mount(opts: {
   const { seam, runs, continuableStarts, startedChildIds, disposedChildIds, emitEnd } = makeSeam(opts.seamProviders ?? defaultProviders(), emit)
   if (opts.omitStartActivation === true) delete (seam as Record<string, unknown>)['startActivation']
   ctx.provide('subagents', seam)
-  // §3.4.1: plugin-agent discovery rides the loader-written `ccPluginAgents`
-  // snapshot (the seam has no enumeration at rc.5); mirror the writes
-  // `mountAgents` would publish for the fake plugin providers (branded,
-  // colon-scoped, definition-carrying).
+  // §3.4.1/design §3: plugin-agent discovery rides the loader-written
+  // `ccPluginAgents` snapshot (the seam has no enumeration and the provider
+  // face is gone); mirror the records `mountAgents` would publish for the
+  // fake plugin agents (scoped, definition-carrying).
   const pluginEntries = new Map(
     (opts.seamProviders ?? defaultProviders())
       .filter(provider =>
-        (provider as unknown as Record<symbol, unknown>)[PLUGIN_AGENT_PROVIDER_BRAND] === true
-        && provider.name.includes(':')
+        provider.name.includes(':')
         && provider.definition !== undefined)
       .map(provider => [provider.name, provider.definition as AgentDefinition] as const),
   )

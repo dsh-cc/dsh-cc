@@ -90,3 +90,62 @@ lie about which model is serving the session:
   misconfiguration is visible instead of hiding in a warn line. Arming
   success (or a routed notice) clears it. `moa disabled` — the default-off
   population — renders nothing.
+
+## Provider form (`moa` route)
+
+moa is also selectable as an LLM provider. A second preset row
+(`@dsh-cc/moa/provider`) registers the `moa` provider id with one advertised
+model (`moa (tiered routing)`), so every lane's model picker — including lanes
+that never call the admission seam — can select the route
+`{provider: 'moa', model: 'moa'}`. Picking the route turns the session over to
+provider form: the adapter classifies each turn at claim time, forwards it to
+the resolved tier route, runs the judge/escalation configuration as usual,
+and stamps the outer route (`{provider: 'moa',
+model: 'moa'}`) while the physical request carries the tier's own provider and
+model. Selecting the route disarms admission-mode routing, and admission
+routing never classifies provider-form sessions: `moa.enabled` gates admission
+mode only, while `moa.acceptance.*` governs the judge in both modes. A subagent
+session that inherits the moa route is still classified and served, but the
+judge and escalation never act for it. One process-level ownership slot guards the `moa`
+id: the first mounted preset tree registers and owns it, a surviving tree
+re-elects its own adapter when the owner unmounts, and a foreign copy already
+holding the id fails the mount loudly.
+
+| key | default | meaning |
+|---|---|---|
+| `provider.fallback-tier` | `blueprint` | tier served when no classification is usable, and the refusal floor (`sketch` / `draft` / `blueprint` / `masterplan`, else coerced with a warn-once) |
+
+Provider-form classification reuses `classify-budget-tokens` and
+`call-budget-ms` (one budget family, one clamp convention). A carried
+reasoning effort that the resolved tier does not advertise is removed at the
+forward boundary; the applied effort is recorded per serve row. Inner
+`replayState` is stripped before the outer finish chunk, so moa-routed history
+carries no replay state.
+
+**Purpose key.** Every inner forward carries `purpose: 'moa-forward'`. The
+per-stream accounting consumers skip that purpose, so one physical request is
+counted once — on the outer request.
+
+**Ledger (`routing.jsonl`).** Provider-form rows are additive over the
+admission ones:
+
+- `type: 'route'`: `sessionId` (a string, or `null` for sessionless calls),
+  `via: 'provider'` (absent on legacy/admission rows), `servedTier`,
+  `servedProvider`, `servedModel`, `effectiveEffort`, `cache`
+  (`claim` | `floor`), `originTurnId`, `bindOk`, and optionally
+  `fallbackReason` (`classify-failed` | `classify-timeout` | `unarmed` |
+  `tier-unresolvable` | `no-claim`), `failure` (refusal rows, e.g.
+  `MOA_FLOOR_UNRESTORABLE`) and `scope: 'child'`. Refusal rows serve nothing
+  and carry no `served*` fields.
+- `type: 'serve'`: one per forwarded request — `sessionId`, `turnId`, `tier`,
+  `provider`, `model`, optional `effectiveEffort`, `bindOk`, `reason`
+  (unbound, fallback, or `auxiliary`), `cache`, `originSeq`, `scope`.
+- Status rows (the queued `kind:'moa'` notices) carry the publication marker
+  `{via: 'provider', tier?, model?, originTurnId}`. Both the marker and a
+  well-formed numeric `originTurnId` are required for the row to stand in as
+  publication authority; admission-mode notices never carry the marker, and
+  readers of user selections skip `via:'provider'` rows.
+
+A provider-marked session activates the statusline channel even without an
+admission overlay. Its row lands at the next pre-step splice or expires with
+the turn — a turn that ends before a later pre-step simply shows no row.

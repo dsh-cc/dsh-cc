@@ -37,6 +37,20 @@ export const EPHEMERAL_WORKTREE_REJECT =
   + '`isolation: worktree` from the definition, or dispatch a continuable agent '
   + '(foreground or run_in_background) for isolated work.'
 
+/**
+ * Fail-fast copy (web lane, design 2026-12-20-web-cc-mode-preset §5 boundary
+ * item "The boundary covers Task's worktree isolation for EVERY resolved
+ * definition"): the `tool-task` row config `worktreeIsolation: 'refuse'`
+ * refuses ANY resolved definition declaring `isolation: worktree` (plugin,
+ * project and user sources alike) at dispatch, BEFORE tool preloading or any
+ * Git activity. Same wording class as {@linkcode EPHEMERAL_WORKTREE_REJECT};
+ * the ephemeral rejection above stays as-is on both lanes.
+ */
+export const WORKTREE_ISOLATION_REFUSED =
+  'agents cannot use `isolation: worktree` on this host: worktree isolation is refused '
+  + 'for every resolved definition (worktreeIsolation: refuse). Drop `isolation: worktree` '
+  + 'from the definition, or dispatch this agent on a host that allows isolated worktrees.'
+
 /** The one-line Ctrl+B note carried on every ephemeral result (§3.2). */
 export const EPHEMERAL_PROMOTION_NOTICE =
   '(ephemeral one-shot run: no durable child is created; Ctrl+B cannot promote this '

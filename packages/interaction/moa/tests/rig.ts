@@ -18,13 +18,16 @@ import type { BoundDecisionRunner } from '@dsh-cc/systemone'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { createUserMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ResolvedRoute } from '@dsh-cc/model-aliases'
-import { ArmingMachine, DEFAULT_MOA_SETTINGS, EscalationBookkeeping, type MoaCore, type MoaSettings } from '../src/index.ts'
+import { ArmingMachine, DEFAULT_MOA_SETTINGS, SessionEscalationBookkeeping, type EscalationBookkeeping, type MoaCore, type MoaSettings } from '../src/index.ts'
 import { DEFAULT_CONTEXT_ROUTING_SETTINGS } from '../src/context-settings.ts'
 import { resetRuntimeCore, setRuntimeCore } from '../src/runtime-state.ts'
 import { createRequestRouter, textOf, type ArmingValidation, type RouterDeps } from '../src/router.ts'
 
 /** Boot-default pair the rig's creation options carry. */
 export const BOOT_PAIR = { provider: 'mock', model: 'mock' }
+
+/** The rig agent's session id (§4.6 session-keyed stores are keyed by it). */
+export const RIG_SESSION_ID = 'rig-agent'
 
 /**
  * The fake `gauge` System One route the default judge alias resolves to. The
@@ -88,6 +91,8 @@ export interface Rig {
   core: MoaCore
   router: ReturnType<typeof createRequestRouter>
   agent: FakeAgent
+  /** The rig session's escalation bookkeeping ((sessionId, originSeq) keyed). */
+  bookkeeping: EscalationBookkeeping
   /** One entry per System One call: the parsed request state. */
   classifyStates: string[]
   /** One entry per System One call: the wire `model` field (gateway contract). */
@@ -140,7 +145,7 @@ export function makeRig(options: RigOptions = {}): Rig {
   }
   const core: MoaCore = {
     arming: new ArmingMachine(() => settings.enabled),
-    bookkeeping: new EscalationBookkeeping(),
+    bookkeeping: new SessionEscalationBookkeeping(),
     warnedReasons: new Set<string>(),
   }
   core.arming.arm()
@@ -214,7 +219,7 @@ export function makeRig(options: RigOptions = {}): Rig {
         return resumed ? { config: { ...resumedPair } } : undefined
       },
       snapshotEvents: () => [],
-      id: 'rig-agent',
+      id: RIG_SESSION_ID,
     },
     followups: [],
     followup(message: UserMessage): void {
@@ -226,6 +231,7 @@ export function makeRig(options: RigOptions = {}): Rig {
     core,
     router,
     agent,
+    bookkeeping: core.bookkeeping.forSession(RIG_SESSION_ID),
     classifyStates,
     classifyModels,
     get fetchError() {

@@ -3,8 +3,11 @@
  * 2026-09-21-subagent-actor-contract-prompts.md §3.2): the settings namespace
  * holding the model-pattern list that decides whether a marked actor-contract
  * block survives into a subagent persona. The section is installed at plugin
- * mount; `AgentProvider.start` reads the patterns live at spawn time so hot
- * reload and mid-session settings edits apply on the next spawn.
+ * mount. The spawn-time READ moved to the Task tool's own gate (same
+ * namespace): the `AgentProvider` that read this module's patterns at `start`
+ * time is removed (design 2026-12-20-web-cc-mode-preset §3), so this package
+ * now only OWNS the section mount and the local reader returned from
+ * `mountCcPlugin`.
  *
  * This package publishes NO cordis service: the task package owns
  * `ccActorContractGate`, and a duplicate provide would throw on co-mount.
@@ -78,16 +81,59 @@ export class ActorContractGate {
 }
 
 /**
+ * Options for {@link mountActorContractGate}.
+ */
+export interface MountActorContractGateOptions {
+  /**
+   * Discovery scope (design 2026-12-20-web-cc-plugin-layer § Trust boundary
+   * 4). `'user'` mounts NO settings section at all: the gate reads the
+   * `actor-contract` key once through the provider's TRUSTED layers
+   * (`trustedSection`, user/flag/policy — never launch-cwd project/local
+   * layers), falling back to the fixed trusted defaults when the provider
+   * lacks the reader or no trusted layer carries the key. The regular merged
+   * reader stays for scope-free (TUI-lane) mounts.
+   */
+  readonly discoveryScope?: 'user'
+}
+
+/**
+ * Resolve one trusted-read section through the section schema: valid shapes
+ * resolve with defaults filled; junk shapes and absent sections both fall
+ * back to the fixed trusted defaults (the gate never trusts a repo layer).
+ */
+function trustedActorContractSection(provider: { trustedSection?: (key: string) => Record<string, unknown> | undefined } | undefined): ActorContractSettings {
+  const section = provider?.trustedSection?.(ACTOR_CONTRACT_NAMESPACE)
+  if (section === undefined) return { models: [...DEFAULT_ACTOR_CONTRACT_MODELS] }
+  try {
+    return (actorContractSettingsSchema() as unknown as (value: unknown) => ActorContractSettings)(structuredClone(section))
+  } catch {
+    return { models: [...DEFAULT_ACTOR_CONTRACT_MODELS] }
+  }
+}
+
+/**
  * Install the `actor-contract` settings section when a settings provider
  * exists (absent provider → default patterns) and return the local live gate
  * the plugin's `AgentProvider`s read at spawn time. No cordis service is
  * provided — the task package owns `ccActorContractGate`.
+ *
+ * With `discoveryScope: 'user'` the section is NOT installed (it must not
+ * surface as a web-visible settings namespace); the gate keeps the trusted
+ * one-shot read instead.
  * @param ctx - the context the loader mounts on.
+ * @param options - the discovery-scope threading for the trusted-only reader.
  * @returns the live gate instance.
  */
-export function mountActorContractGate(ctx: Context): ActorContractGate {
+export function mountActorContractGate(ctx: Context, options?: MountActorContractGateOptions): ActorContractGate {
   const gate = new ActorContractGate()
   ctx.inject(['settings'], () => {
+    if (options?.discoveryScope === 'user') {
+      const provider = ctx.get('settings') as { trustedSection?: (key: string) => Record<string, unknown> | undefined } | undefined
+      const resolved = trustedActorContractSection(provider)
+      gate.setSource(() => resolved)
+      gate.onChange()
+      return
+    }
     installSectionSafe<ActorContractSettings>(ctx, ACTOR_CONTRACT_NAMESPACE, actorContractSettingsSchema(), {
       models: [...DEFAULT_ACTOR_CONTRACT_MODELS],
     }, {

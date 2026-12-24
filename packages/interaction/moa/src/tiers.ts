@@ -124,6 +124,18 @@ export function ladderSnapshot(snapshot: TierLadder | undefined, routes: ModelRo
   return resolved.ok ? resolved.tiers : undefined
 }
 
+/**
+ * The first ladder rung resolving to provider `moa` (index), or undefined
+ * (§4.10/§6): a self-referential ladder is rejected LOUD at ladder arming;
+ * the forward-time `MOA_SELF_ROUTE` terminal stays as the backstop.
+ */
+export function findSelfRouteRung(tiers: readonly ResolvedRoute[]): number | undefined {
+  for (const [index, route] of tiers.entries()) {
+    if (route.provider === 'moa') return index
+  }
+  return undefined
+}
+
 /** The tier alias at `index` (0-based), or undefined out of range. */
 export function tierAt(index: number): string | undefined {
   return TIER_ALIASES[index]

@@ -10,12 +10,13 @@ try, and the consolidated result arrives as exactly one completion delivery.
 
 ## Configuration
 
-`Config` (`src/index.ts:38-48`) has two keys:
+`Config` (`src/index.ts:38-51`) has three keys:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `toolName` | `'workflow'` | The model-facing tool name to register (`src/index.ts:105`). |
-| `maxResultChars` | `50000` | Consolidated-delivery ceiling in characters; a longer JSON value is truncated with a notice (`src/index.ts:106`). |
+| `toolName` | `'workflow'` | The model-facing tool name to register (`src/index.ts:54`). |
+| `maxResultChars` | `50000` | Consolidated-delivery ceiling in characters; a longer JSON value is truncated with a notice (`src/index.ts:55`). |
+| `projectDiscovery` | `'project-first'` | Which saved-workflow legs discovery consults (`src/index.ts:56`). `'project-first'` is the launch-relative project directory shadowing the user one; `'user-only'` suppresses the project/launch-directory leg entirely — the `/<name>` mount scan and the tool's `name` resolution both drop it, so a launch directory contributes nothing (`scriptPath` and inline `script` are unaffected). |
 
 ## Behavior
 

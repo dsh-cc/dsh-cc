@@ -206,17 +206,23 @@ export function defineCoverageCases(group: CoverageGroup): void {
       expect(events(agent).some(e => e.type === 'user/message' && e.data.source.kind !== 'user')).toBe(false)
     })
 
-    it('a PreToolUse hook fires for a no-agent direct tool call (no session/turn to record into)', async () => {
+    it('a PreToolUse hook skips with a warn for a no-agent direct tool call (no session to resolve a workspace from)', async () => {
+      // §2 items 3+4: a sessionless tool interception attests `session: null` —
+      // the configured deny hook never runs (before this fix it ran in the
+      // process launch dir), the tool proceeds, and the skip is warned.
       const d = dir()
       const s = sh(d, 'deny.sh', '#!/usr/bin/env bash\necho "no" >&2\nexit 2\n')
       const path = hooks(d, { PreToolUse: [{ hooks: [{ type: 'command', command: s }] }] })
       const ctx = await harness(path, new MockAdapter([]))
+      const warn = vi.fn()
+      ctx.logger.warn = warn as never
       let ran = false
       ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { ran = true; return [{ type: 'text', text: 'x' }] } }))
       const { ToolCallId } = await import('@deepseek-ai/dsh-llm')
       const result = await executeModelToolFixture(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name: 'echo', arguments: {} })
-      expect(ran).toBe(false)
-      expect(result.isError).toBe(true)
+      expect(ran).toBe(true)
+      expect(result.isError).toBe(false)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('PreToolUse hooks skipped: the dispatch holds no session'))
     })
 
     it('a long stderr is truncated in the hook/result summary', async () => {
@@ -261,10 +267,12 @@ export function defineCoverageCases(group: CoverageGroup): void {
 
   if (group === 'config') describe('hooks-claude-code coverage — CC canonical tool names (matchers + payloads)', () => {
     /**
-     * Drive a direct no-agent PreToolUse call for harness tool `name`. Hooks:
-     * a matcher-gated group (touches `marker` only when the matcher selects the
-     * tool, via its CC aliases) and an always-run no-matcher group that captures
-     * the payload. Returns whether the matcher fired and the captured payload.
+     * Drive a direct PreToolUse call for harness tool `name` under a real agent
+     * with a committed workspace (the production shape — an agentless call now
+     * skips its hooks, §2 item 3). Hooks: a matcher-gated group (touches
+     * `marker` only when the matcher selects the tool, via its CC aliases) and
+     * an always-run no-matcher group that captures the payload. Returns whether
+     * the matcher fired and the captured payload.
      */
     async function capturePreToolCall(name: string, matcher: string): Promise<{ fired: boolean; payload: Record<string, unknown> }> {
       const d = dir()
@@ -278,8 +286,9 @@ export function defineCoverageCases(group: CoverageGroup): void {
       })
       const ctx = await harness(path, new MockAdapter([]))
       ctx.tools.register(defineContentToolFixture({ name, description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'x' }] } }))
+      const agent = await ctx.agentLoop.create(SessionId(`capture-${name}`), { provider: 'mock', model: 'mock' }, { cwd: d })
       const { ToolCallId } = await import('@deepseek-ai/dsh-llm')
-      const result = await executeModelToolFixture(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name, arguments: {} })
+      const result = await executeModelToolFixture(ctx, { signal: testToolSignal, callId: ToolCallId('c1'), name, arguments: {}, agent })
       expect(result.isError).toBe(false)
       return {
         fired: existsSync(marker),
@@ -411,18 +420,23 @@ export function defineCoverageCases(group: CoverageGroup): void {
       expect(result?.type === 'tool/result' && result.data.message.content.some(b => b.type === 'text' && b.text.includes('blocked by PostToolUse hook'))).toBe(true)
     })
 
-    it('SubagentStop with no registered child runs the hook cleanly (fire-and-forget)', async () => {
+    it('SubagentStop with no registered child skips the hook with a warn (§2 item 3)', async () => {
       const d = dir()
       // The agents registry has no entry for the id, so the child lookup yields
-      // undefined and the payload falls back to base(undefined) — assert the
-      // observe-only SubagentStop run still executes the hook without crashing.
+      // undefined and the site attests `session: null` — the hook skips with a
+      // warn instead of running in the launch dir, and the dispatch settles
+      // without crashing.
       const marker = join(d, 'stopran')
       const s = sh(d, 'stop.sh', `#!/usr/bin/env bash\ntouch "${marker}"\n`)
       const path = hooks(d, { SubagentStop: [{ hooks: [{ type: 'command', command: s }] }] })
       const ctx = await harness(path, new MockAdapter([]))
+      const warn = vi.fn()
+      ctx.logger.warn = warn as never
       ctx.emit(subagentCarrier(ctx), 'subagent/end', { runId: SubagentRunId('run-z'), provider: 'p', id: SessionId('child-z'), local: false, stopReason: 'completed' })
-      await waitFor(() => existsSync(marker))
-      expect(existsSync(marker)).toBe(true)
+      await waitFor(() => warn.mock.calls.some(args => String(args[0]).includes('SubagentStop hooks skipped')))
+      await new Promise(r => setTimeout(r, 150))
+      expect(existsSync(marker)).toBe(false)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('SubagentStop hooks skipped: the dispatch holds no session'))
     })
   })
 

@@ -16,9 +16,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { AgentDefinition } from '@dsh-cc/claude-code-agents'
-import { AgentProvider } from '@dsh-cc/plugin-loader'
 import { AgentRegistry } from '../src/registry.ts'
-import { isPluginAgentProvider } from '../src/plugin-agents.ts'
 import {
   AgentCatalogSection,
   mountAgentCatalog,
@@ -76,63 +74,43 @@ async function mount(opts: { pluginAgents?: CcPluginAgentsLike } = {}) {
   return { ctx, registry, textOf }
 }
 
-/** A plugin agent provider fixture: a REAL loader `AgentProvider` (branded),
- * registered under its scoped id exactly as `mountAgents` does. */
-function pluginSeamEntry(id: string, whenToUse: string): AgentProvider {
+/** A plugin agent definition recorded under its scoped id, exactly what
+ * `mountAgents` stores into the root `ccPluginAgents` registry (a plain
+ * parsed definition — no providers exist anymore, design §3). */
+function pluginCatalogEntry(id: string, whenToUse: string): AgentDefinition {
   const bare = id.split(':').pop()!
-  const definition = {
+  return {
     agentType: bare,
     whenToUse,
     systemPrompt: `You are ${id}.`,
+    source: 'project',
+    baseDir: `/plugins/${id.split(':')[0]}/agents`,
+    filename: bare,
   } as AgentDefinition
-  return new AgentProvider(definition, () => undefined, undefined, id)
-}
-
-/** A brandless provider that fakes the AgentProvider shape (plan §9.4). */
-function brandlessSeamEntry(id: string, whenToUse: string): unknown {
-  const bare = id.split(':').pop()!
-  return {
-    name: id,
-    definition: { agentType: bare, whenToUse, systemPrompt: `You are ${id}.` },
-    start: async () => ({}),
-  }
 }
 
 /**
- * A mutable fake of the plugin-agent world (§3.4.1): a `ccPluginAgents`-shaped
- * snapshot (what `mountAgents` publishes — loader-branded registrations ONLY,
- * exactly like the real registry) plus lifecycle-event delivery. The provider
- * EVENTS can no longer satisfy the index (they only invalidate the catalog
- * listener), so every case here publishes the SERVICE.
+ * A mutable fake of the plugin-agent world: a `ccPluginAgents`-shaped
+ * snapshot written like the loader's registry, with direct record/remove
+ * levers. Catalog invalidation rides the LOADER's `system-prompt/change`
+ * emission (tests emit it themselves for a record+/remove pair); the
+ * harness's `subagent/provider-*` events have no producers or consumers
+ * left (design §3).
  */
 function fakePluginAgents(): {
   registry: CcPluginAgentsLike
-  register(entry: unknown): () => void
-  /** Wire lifecycle-event delivery to a host context (the real seam emits
-   * `subagent/provider-added` / `subagent/provider-removed` on its ctx). */
-  notify(fn: (event: string, arg: unknown) => void): void
+  record(id: string, definition: AgentDefinition): () => void
 } {
   const byId = new Map<string, AgentDefinition>()
-  let emit: ((event: string, arg: unknown) => void) | undefined
   return {
     registry: {
       knownIds: () => [...byId.keys()],
       get: (id: string) => byId.get(id),
     },
-    register(entry) {
-      const name = (entry as { name: string }).name
-      // The loader-written snapshot records only genuinely branded providers;
-      // a brandless shape-fake never reaches it (mountAgents owns the writes).
-      if (isPluginAgentProvider(entry)) {
-        byId.set(name, (entry as { definition: AgentDefinition }).definition)
-      }
-      emit?.('subagent/provider-added', entry)
-      return () => {
-        byId.delete(name)
-        emit?.('subagent/provider-removed', name)
-      }
+    record(id, definition) {
+      byId.set(id, definition)
+      return () => { byId.delete(id) }
     },
-    notify(fn) { emit = fn },
   }
 }
 
@@ -229,7 +207,7 @@ describe('AgentCatalog section', () => {
     const ws = freshDir('ws')
     writeAgent(ws, 'deep-reasoner', 'Review heavy work')
     const plugin = fakePluginAgents()
-    plugin.register(pluginSeamEntry('p:researcher', 'Plugin research'))
+    plugin.record('p:researcher', pluginCatalogEntry('p:researcher', 'Plugin research'))
     const { ctx, textOf } = await mount({ pluginAgents: plugin.registry })
     await vi.waitFor(async () => {
       const text = await textOf(agentAt(ws))
@@ -242,97 +220,69 @@ describe('AgentCatalog section', () => {
     await ctx.fiber.dispose()
   })
 
-  it('fires system-prompt/change from the lifecycle listener (never inside a render frame) when a branded provider registers after mount', async () => {
+  it('a record added after mount appears on the next assembly once the LOADER-side change event lands; render itself stays side-effect-free', async () => {
     const ws = freshDir('ws')
     const plugin = fakePluginAgents()
     const { ctx, textOf } = await mount({ pluginAgents: plugin.registry })
-    // Deliver the seam's lifecycle events on the same cordis bus the real
-    // harness seam uses (realm-delivery check: the listener must receive the
-    // event even for a provider registered AFTER the catalog mounted).
-    plugin.notify((event, arg) => ctx.emit(event as Parameters<typeof ctx.emit>[0], arg))
     const stacks: string[] = []
     ctx.on('system-prompt/change', () => { stacks.push(new Error().stack ?? '') })
 
-    plugin.register(pluginSeamEntry('p:researcher', 'Plugin research'))
-    await vi.waitFor(() => {
-      expect(stacks.length).toBeGreaterThan(0)
-    }, { timeout: 2000 })
-    // The change event came from the lifecycle listener, NEVER from inside a
-    // render frame (render is side-effect-free now).
+    // Mount-time steady state: nothing renders a record that does not exist.
+    expect(await textOf(agentAt(ws))).not.toContain('p:researcher')
+    // The loader's own channel (design §3): a `ccPluginAgents` record added,
+    // then `system-prompt/change` emitted — the catalog has NO provider
+    // subscriptions to fire for this; the change re-assembles the prompt.
+    plugin.record('p:researcher', pluginCatalogEntry('p:researcher', 'Plugin research'))
+    ctx.emit('system-prompt/change')
     expect(stacks.some(stack => /AgentCatalogSection/.test(stack))).toBe(false)
-    // Render is side-effect-free: warm assemblies with no lifecycle event
-    // emit nothing new.
-    await vi.waitFor(async () => {
-      expect(await textOf(agentAt(ws))).toContain('p:researcher')
-    }, { timeout: 2000 })
-    const before = stacks.length
+    expect(await textOf(agentAt(ws))).toContain('p:researcher')
+    // Render is side-effect-free: warm assemblies with no further change
+    // event emit nothing new from the catalog section.
+    const settled = stacks.length
     await textOf(agentAt(ws))
     await textOf(agentAt(ws))
-    expect(stacks.length).toBe(before)
+    expect(stacks.length).toBe(settled)
     await ctx.fiber.dispose()
   })
 
-  it('a brandless definition-shaped provider add does NOT fire system-prompt/change', async () => {
+  it('the harness provider-lifecycle channel is DEAD: `subagent/provider-added` emissions neither fire a change nor list anything (design §3)', async () => {
     const ws = freshDir('ws')
     const plugin = fakePluginAgents()
     const { ctx, textOf } = await mount({ pluginAgents: plugin.registry })
-    plugin.notify((event, arg) => ctx.emit(event as Parameters<typeof ctx.emit>[0], arg))
-    const changes = vi.fn()
-    ctx.on('system-prompt/change', changes)
-
-    plugin.register(brandlessSeamEntry('p:fake', 'Fake research'))
     // Settle the workspace discovery's own change event (ensureDefs) so the
-    // remaining count isolates plugin-lifecycle emits.
+    // remaining count isolates plugin-channel behavior.
     await vi.waitFor(async () => {
       expect(await textOf(agentAt(ws))).toBeDefined()
-      expect(changes).toHaveBeenCalled()
     }, { timeout: 2000 })
-    changes.mockClear()
-    await textOf(agentAt(ws))
+    const changes = vi.fn()
+    ctx.on('system-prompt/change', changes)
+    // A provider payload on the legacy channel — even a fully branded-shaped
+    // one — is inert: the catalog keeps NO listener for it.
+    ctx.emit('subagent/provider-added' as Parameters<typeof ctx.emit>[0], {
+      name: 'p:fake',
+      start: async () => ({}),
+      definition: pluginCatalogEntry('p:fake', 'Fake research'),
+    })
+    ctx.emit('subagent/provider-removed' as Parameters<typeof ctx.emit>[0], 'p:fake')
     expect(changes).not.toHaveBeenCalled()
     expect(await textOf(agentAt(ws))).not.toContain('p:fake')
     await ctx.fiber.dispose()
   })
 
-  it('fires system-prompt/change when a provider mounted BEFORE the catalog listener starts is removed', async () => {
+  it('a record removed after mount drops the id once the LOADER-side change event lands (regardless of when the record was added)', async () => {
     const ws = freshDir('ws')
     const plugin = fakePluginAgents()
-    // Register BEFORE the catalog mounts — production mounts cc-shell-glue
-    // before subagent-task, so initial providers' add events predate the
-    // listener; their removals must still invalidate the prompt.
-    const disposeProvider = plugin.register(pluginSeamEntry('p:researcher', 'Plugin research'))
+    // Record BEFORE the catalog mounts — production mounts cc-shell-glue
+    // before subagent-task, so initial records predate the section; their
+    // removals must still invalidate the prompt through the loader's channel.
+    const drop = plugin.record('p:researcher', pluginCatalogEntry('p:researcher', 'Plugin research'))
     const { ctx, textOf } = await mount({ pluginAgents: plugin.registry })
-    plugin.notify((event, arg) => ctx.emit(event as Parameters<typeof ctx.emit>[0], arg))
     await vi.waitFor(async () => {
       expect(await textOf(agentAt(ws))).toContain('p:researcher')
     }, { timeout: 2000 })
 
-    const changes = vi.fn()
-    ctx.on('system-prompt/change', changes)
-    disposeProvider()
-    await vi.waitFor(() => {
-      expect(changes).toHaveBeenCalled()
-    }, { timeout: 2000 })
-    expect(await textOf(agentAt(ws))).not.toContain('p:researcher')
-    await ctx.fiber.dispose()
-  })
-
-  it('fires system-prompt/change when a provider is removed and drops the id from the next render', async () => {
-    const ws = freshDir('ws')
-    const plugin = fakePluginAgents()
-    const { ctx, textOf } = await mount({ pluginAgents: plugin.registry })
-    plugin.notify((event, arg) => ctx.emit(event as Parameters<typeof ctx.emit>[0], arg))
-    const disposeProvider = plugin.register(pluginSeamEntry('p:researcher', 'Plugin research'))
-    await vi.waitFor(async () => {
-      expect(await textOf(agentAt(ws))).toContain('p:researcher')
-    }, { timeout: 2000 })
-
-    const changes = vi.fn()
-    ctx.on('system-prompt/change', changes)
-    disposeProvider()
-    await vi.waitFor(() => {
-      expect(changes).toHaveBeenCalled()
-    }, { timeout: 2000 })
+    drop()
+    ctx.emit('system-prompt/change')
     expect(await textOf(agentAt(ws))).not.toContain('p:researcher')
     await ctx.fiber.dispose()
   })

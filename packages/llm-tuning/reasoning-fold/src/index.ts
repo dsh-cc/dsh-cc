@@ -76,6 +76,10 @@ export function apply(ctx: Context): (() => void) | undefined {
   if (readProbe === undefined || !readProbe()) return undefined
   const home = dshHomeFn(ctx)
   return ctx.on('llm/stream', (options: GenerateOptions, next: () => AsyncIterable<StreamChunk>) => {
+    // The moa provider-form inner forward (`purpose: 'moa-forward'`) is NOT a
+    // separate physical stream record: the outer moa request already records
+    // it once (§4.8 record-site skip — additive, admission-mode untouched).
+    if ((options.purpose as string | undefined) === 'moa-forward') return next()
     // Probe decision pinned at call start: a settings flip mid-call cannot
     // discard the in-flight record (it still appends its row).
     const probeOn = readProbe()

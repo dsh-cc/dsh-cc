@@ -9,12 +9,13 @@ CC 对齐的动态 `workflow` 工具。它替换 cc 预设中的 harness 薄适�
 
 ## 配置
 
-`Config`（`src/index.ts:38-48`）有两个键：
+`Config`（`src/index.ts:38-51`）有三个键：
 
 | 键 | 默认值 | 含义 |
 |---|---|---|
-| `toolName` | `'workflow'` | 注册的模型侧工具名（`src/index.ts:105`）。 |
-| `maxResultChars` | `50000` | 整合投递的字符上限；更长的 JSON 值会被截断并附加提示（`src/index.ts:106`）。 |
+| `toolName` | `'workflow'` | 注册的模型侧工具名（`src/index.ts:54`）。 |
+| `maxResultChars` | `50000` | 整合投递的字符上限；更长的 JSON 值会被截断并附加提示（`src/index.ts:55`）。 |
+| `projectDiscovery` | `'project-first'` | 已存 workflow 的发现范围（`src/index.ts:56`）。`'project-first'` 表示启动目录的项目级目录优先并遮蔽用户级目录；`'user-only'` 完全去掉项目/启动目录这一支 —— `/<name>` 扫描与工具的 `name` 解析同步去掉，启动目录不再贡献任何 workflow（`scriptPath` 与内联 `script` 不受影响）。 |
 
 ## 行为
 

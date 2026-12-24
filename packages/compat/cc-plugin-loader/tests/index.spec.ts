@@ -194,20 +194,23 @@ describe('mountCcPlugin', () => {
     }
   })
 
-  it('threads the manifest-name prefix into agent provider names', async () => {
+  it('threads the manifest-name prefix into agent catalog ids', async () => {
     const { root, dispose } = await tempPluginRoot()
     try {
       await writeFileAt(root, 'plugin.json', JSON.stringify({ name: 'p' }))
       await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
       const ctx = makeContext()
-      const providers: Array<{ name: string }> = []
       const mount = await mountCcPlugin(ctx, {
         root,
-        seams: { subagents: { registerProvider: (p) => { providers.push(p as never); return () => {} }, getProvider: () => undefined } },
+        // Presence-only now (design §3): no providers are registered; the
+        // agent lands in the root ccPluginAgents catalog under its scoped id.
+        seams: { subagents: {} },
       })
       expect(mount.report.name).toBe('p')
-      expect(providers.map(provider => provider.name)).toEqual(['p:researcher'])
+      const catalog = ctx.get('ccPluginAgents') as { knownIds(): readonly string[] }
+      expect([...catalog.knownIds()]).toEqual(['p:researcher'])
       mount.dispose()
+      expect(ctx.get('ccPluginAgents', false as never)).toBeUndefined()
     } finally {
       await dispose()
     }
@@ -218,14 +221,14 @@ describe('mountCcPlugin', () => {
     try {
       await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
       const ctx = makeContext()
-      const providers: Array<{ name: string }> = []
       const mount = await mountCcPlugin(ctx, {
         root,
         nameHint: 'synth',
-        seams: { subagents: { registerProvider: (p) => { providers.push(p as never); return () => {} }, getProvider: () => undefined } },
+        seams: { subagents: {} },
       })
       expect(mount.report.name).toBe('synth')
-      expect(providers.map(provider => provider.name)).toEqual(['synth:researcher'])
+      const catalog = ctx.get('ccPluginAgents') as { knownIds(): readonly string[] }
+      expect([...catalog.knownIds()]).toEqual(['synth:researcher'])
       mount.dispose()
     } finally {
       await dispose()
@@ -237,12 +240,12 @@ describe('mountCcPlugin', () => {
     try {
       await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
       const ctx = makeContext()
-      const providers: Array<{ name: string }> = []
       const mount = await mountCcPlugin(ctx, {
         root,
-        seams: { subagents: { registerProvider: (p) => { providers.push(p as never); return () => {} }, getProvider: () => undefined } },
+        seams: { subagents: {} },
       })
-      expect(providers.map(provider => provider.name)).toEqual([`${basename(root)}:researcher`])
+      const catalog = ctx.get('ccPluginAgents') as { knownIds(): readonly string[] }
+      expect([...catalog.knownIds()]).toEqual([`${basename(root)}:researcher`])
       mount.dispose()
     } finally {
       await dispose()
@@ -257,34 +260,45 @@ describe('mountCcPlugin', () => {
       }))
       await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
       const ctx = makeContext()
-      const providers: Array<{ name: string }> = []
       const mount = await mountCcPlugin(ctx, {
         root,
         nameHint: 'document-skills',
-        seams: { subagents: { registerProvider: (p) => { providers.push(p as never); return () => {} }, getProvider: () => undefined } },
+        seams: { subagents: {} },
       })
       expect(mount.report.name).toBe('document-skills')
-      expect(providers.map(provider => provider.name)).toEqual(['document-skills:researcher'])
+      const catalog = ctx.get('ccPluginAgents') as { knownIds(): readonly string[] }
+      expect([...catalog.knownIds()]).toEqual(['document-skills:researcher'])
       mount.dispose()
     } finally {
       await dispose()
     }
   })
 
-  it('propagates a seam registerProvider throw (duplicate-name semantics are the seam\u2019s)', async () => {
+  it('rolls back the records this call made when a catalog emission throws mid-mount (transactional, identity-checked)', async () => {
     const { root, dispose } = await tempPluginRoot()
     try {
-      await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher agent\n---\nYou are the researcher.')
+      await writeFileAt(root, 'agents/one.md', '---\ndescription: one\n---\nOne.')
+      await writeFileAt(root, 'agents/two.md', '---\ndescription: two\n---\nTwo.')
+      await writeFileAt(root, 'plugin.json', JSON.stringify({ name: 'p' }))
       const ctx = makeContext()
+      // mid-mount failure trigger: the SECOND record's system-prompt/change
+      // emission throws once (cordis listener machinery propagating).
+      let changes = 0
+      Object.defineProperty(ctx, 'emit', {
+        value: (event: string, ..._args: unknown[]) => {
+          if (event !== 'system-prompt/change') return true
+          changes += 1
+          if (changes === 2) throw new Error('the second catalog emission exploded')
+          return true
+        },
+      })
       await expect(mountCcPlugin(ctx, {
         root,
-        seams: {
-          subagents: {
-            registerProvider: () => { throw new Error('name already registered') },
-            getProvider: () => undefined,
-          },
-        },
-      })).rejects.toThrow(/name already registered/)
+        seams: { subagents: {} },
+      })).rejects.toThrow(/the second catalog emission exploded/)
+      // The first record was rolled back before the rethrow: the registry is
+      // drained and its slot cleared (no partial mount leaks).
+      expect(ctx.get('ccPluginAgents', false as never)).toBeUndefined()
     } finally {
       await dispose()
     }
@@ -299,21 +313,29 @@ describe('mountCcPlugin', () => {
         skills: ['./skills/x'],
       }))
       await writeFileAt(root, 'skills/x/SKILL.md', '---\nname: x\ndescription: X\n---\n')
-      await writeFileAt(root, 'agents/researcher.md', '---\ndescription: researcher\n---\nYou research.')
+      await writeFileAt(root, 'agents/one.md', '---\ndescription: one\n---\nOne.')
+      await writeFileAt(root, 'agents/two.md', '---\ndescription: two\n---\nTwo.')
       const ctx = makeContext()
       const disposed: string[] = []
+      let changes = 0
+      Object.defineProperty(ctx, 'emit', {
+        value: (event: string, ..._args: unknown[]) => {
+          if (event !== 'system-prompt/change') return true
+          changes += 1
+          if (changes === 2) throw new Error('the second catalog emission exploded')
+          return true
+        },
+      })
       await expect(mountCcPlugin(ctx, {
         root,
         seams: {
           skills: { register: () => () => { disposed.push('skills') } },
-          subagents: {
-            registerProvider: () => { throw new Error('name already registered') },
-            getProvider: () => undefined,
-          },
+          subagents: {},
         },
-      })).rejects.toThrow(/name already registered/)
+      })).rejects.toThrow(/the second catalog emission exploded/)
       // Skills mounted before agents threw; its disposer must have run.
       expect(disposed).toEqual(['skills'])
+      expect(ctx.get('ccPluginAgents', false as never)).toBeUndefined()
     } finally {
       await dispose()
     }

@@ -1,12 +1,16 @@
 /**
- * Integration tests for cc-shell model-alias provisioning: the CC plugin
- * (mountCcPlugin) source path threads the spawn-time resolver into plugin-
- * shipped agents. The resolver comes from the `ccModelRoutes` routes service
- * (`@dsh-cc/model-aliases`), whose config `modelAliases` resolve as
- * routes, a live settings overlay overrides config, and a settings `null`
- * deleting a config alias falls back to the builtin behavior (inherit). With
- * no routes service mounted the resolver's trampoline degrades to `undefined`
- * (inherit). Covers the review finding M1 path.
+ * cc-shell model-alias provisioning, post plugin-subagent rework (design
+ * docs/plans/2026-12-20-web-cc-mode-preset.md §3: ONE harness-owned child
+ * lifecycle).
+ *
+ * The glue no longer registers a subagent PROVIDER per plugin agent, and it no
+ * longer resolves the model at mount time: a plugin agent becomes a catalog
+ * entry (`ccPluginAgents`, the Task tool's definition source) with its model
+ * recorded verbatim, and the `ccModelRoutes` alias resolution happens at Task
+ * DISPATCH (`subagent/task/src/tool.ts` — `routes.resolve(definition.model)`),
+ * covered by that package's specs. What this file pins is the glue's half:
+ * the definition is catalogued, the model is NOT pre-resolved, and no provider
+ * is registered on the subagents seam — the surface whose removal is the fix.
  */
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { mkdirSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs'
@@ -117,10 +121,10 @@ function writeAgentPlugin(root: string, model: string): void {
 }
 
 describe('cc-shell model alias provisioning', () => {
-  it('mounts a plugin-shipped agent and resolves its model via config aliases (M1 path)', async () => {
+  it('catalogues a plugin-shipped agent and registers NO provider', async () => {
     const discovery = tempDir('discovery')
     writeAgentPlugin(join(discovery, 'typed'), 'opus')
-    const { seam, providers, backend } = makeSubagentsSeam()
+    const { seam, providers } = makeSubagentsSeam()
     const ctx = await bootWith({
       userDoc: undefined,
       subagents: seam,
@@ -128,17 +132,23 @@ describe('cc-shell model alias provisioning', () => {
       config: { pluginDirs: [discovery] },
     })
 
-    expect(providers).toHaveLength(1)
-    expect(providers[0]!.name).toBe('typed:doc')
-    await providers[0]!.start({ agentOptions: { provider: 'parent' } })
-    expect(backend.last).toMatchObject({ agentOptions: { provider: 'deepseek-official', model: 'deepseek-v4-pro' } })
+    // The definition is the Task tool's definition source…
+    const catalog = ctx.get('ccPluginAgents') as { get(id: string): { model?: string } | undefined } | undefined
+    expect(catalog, 'the catalog registry is published').toBeTruthy()
+    const definition = catalog!.get('typed:doc')
+    expect(definition, 'the plugin agent is catalogued under its scoped id').toBeTruthy()
+    // …with the model recorded VERBATIM: alias resolution belongs to Task
+    // dispatch, which reads `ccModelRoutes` per spawn.
+    expect(definition!.model).toBe('opus')
+    // The provider surface — the thing whose removal is the §3 fix — is gone.
+    expect(providers).toHaveLength(0)
     expect(ctx.ccPlugins.list()).toHaveLength(1)
   })
 
-  it('a settings overlay overrides a config-default alias', async () => {
+  it('registers no provider under a settings overlay either', async () => {
     const discovery = tempDir('discovery')
     writeAgentPlugin(join(discovery, 'typed'), 'sonnet')
-    const { seam, providers, backend } = makeSubagentsSeam()
+    const { seam, providers } = makeSubagentsSeam()
     const ctx = await bootWith({
       userDoc: { 'model-aliases': { sonnet: { provider: 'anthropic', model: 'claude-sonnet' } } },
       subagents: seam,
@@ -146,34 +156,15 @@ describe('cc-shell model alias provisioning', () => {
       config: { pluginDirs: [discovery] },
     })
 
-    expect(providers).toHaveLength(1)
-    await providers[0]!.start({ agentOptions: { provider: 'parent' } })
-    expect(backend.last).toMatchObject({ agentOptions: { provider: 'anthropic', model: 'claude-sonnet' } })
-    void ctx
+    expect(providers).toHaveLength(0)
+    const catalog = ctx.get('ccPluginAgents') as { get(id: string): { model?: string } | undefined } | undefined
+    expect(catalog!.get('typed:doc')?.model).toBe('sonnet')
   })
 
-  it('a settings null deleting a config builtin alias falls back to inherit (no override)', async () => {
+  it('catalogues the same way with no routes service mounted', async () => {
     const discovery = tempDir('discovery')
     writeAgentPlugin(join(discovery, 'typed'), 'opus')
-    const { seam, providers, backend } = makeSubagentsSeam()
-    const ctx = await bootWith({
-      userDoc: { 'model-aliases': { opus: null } },
-      subagents: seam,
-      routes: { modelAliases: { opus: { provider: 'cfg', model: 'cfg-model' } } },
-      config: { pluginDirs: [discovery] },
-    })
-
-    expect(providers).toHaveLength(1)
-    await providers[0]!.start({ agentOptions: { provider: 'parent' } })
-    // Deleted from config, unconfigured builtin → inherit parent route exactly.
-    expect(backend.last).toMatchObject({ agentOptions: { provider: 'parent' } })
-    void ctx
-  })
-
-  it('with no routes service mounted, a plugin agent model resolves to inherit (no override)', async () => {
-    const discovery = tempDir('discovery')
-    writeAgentPlugin(join(discovery, 'typed'), 'opus')
-    const { seam, providers, backend } = makeSubagentsSeam()
+    const { seam, providers } = makeSubagentsSeam()
     const ctx = await bootWith({
       userDoc: undefined,
       subagents: seam,
@@ -181,14 +172,12 @@ describe('cc-shell model alias provisioning', () => {
       config: { pluginDirs: [discovery] },
     })
 
-    // The routes service was never mounted, so `ccModelRoutes` is absent and
-    // the glue's resolver trampoline returns undefined → no model/provider
-    // override; the agent inherits the parent route unchanged.
+    // No `ccModelRoutes`: nothing to resolve at mount, and nothing was
+    // resolved — the definition is identical to the routed case.
     expect(ctx.get('ccModelRoutes')).toBeUndefined()
-    expect(providers).toHaveLength(1)
-    await providers[0]!.start({ agentOptions: { provider: 'parent' } })
-    expect(backend.last).toMatchObject({ agentOptions: { provider: 'parent' } })
-    void ctx
+    expect(providers).toHaveLength(0)
+    const catalog = ctx.get('ccPluginAgents') as { get(id: string): { model?: string } | undefined } | undefined
+    expect(catalog!.get('typed:doc')?.model).toBe('opus')
   })
 
   it('mounts without property-accessing ctx.settings (cordis inject enforcement)', async () => {

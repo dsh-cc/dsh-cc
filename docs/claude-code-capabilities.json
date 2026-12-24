@@ -1142,7 +1142,7 @@
       "category": "engine",
       "plane": "preset",
       "upstream": {
-        "summary": "Not an upstream CC surface: a dsh-cc extension. Tiered cascade routing over the four lane aliases: classify genuine user turns to sketch/draft/blueprint/masterplan, then an optional acceptance judge with effect-free retry at +1 tier on rejection; ships dark (moa.enabled: false), gated by moa.* settings, with a moa-private System One budget/breaker and side-car JSONL ledgers under <dshHome>/moa/.",
+        "summary": "Not an upstream CC surface: a dsh-cc extension. Tiered cascade routing over the four lane aliases: classify genuine user turns to sketch/draft/blueprint/masterplan, then an optional acceptance judge with effect-free retry at +1 tier on rejection; ships dark (moa.enabled: false), gated by moa.* settings, with a moa-private System One budget/breaker and side-car JSONL ledgers under <dshHome>/moa/. Also selectable as an LLM provider route ({provider:'moa', model:'moa'}) registered by the moa-provider preset row, so lanes without an admission hook (web) serve the cascade too.",
         "refs": []
       },
       "dimensions": {
@@ -1178,6 +1178,18 @@
           "path": "packages/interaction/moa/src/agent-scope.ts"
         },
         {
+          "type": "source",
+          "path": "packages/interaction/moa/src/provider/adapter.ts"
+        },
+        {
+          "type": "source",
+          "path": "packages/interaction/moa/src/provider/registration.ts"
+        },
+        {
+          "type": "source",
+          "path": "packages/interaction/moa/src/provider/ledger.ts"
+        },
+        {
           "type": "test",
           "path": "packages/interaction/moa/tests/router-probe.spec.ts"
         },
@@ -1200,11 +1212,35 @@
         {
           "type": "test",
           "path": "packages/interaction/moa/tests/arming.spec.ts"
+        },
+        {
+          "type": "test",
+          "path": "packages/interaction/moa/tests/provider-route-probe.spec.ts"
+        },
+        {
+          "type": "test",
+          "path": "packages/interaction/moa/tests/provider-stamp-probe.spec.ts"
+        },
+        {
+          "type": "test",
+          "path": "packages/interaction/moa/tests/provider-dual-mount-probe.spec.ts"
+        },
+        {
+          "type": "test",
+          "path": "packages/interaction/moa/tests/provider-acp-probe.spec.ts"
+        },
+        {
+          "type": "test",
+          "path": "packages/interaction/moa/tests/provider-registration.spec.ts"
+        },
+        {
+          "type": "test",
+          "path": "packages/interaction/moa/tests/provider-ledger.spec.ts"
         }
       ],
       "deviation": {
         "kind": "divergent",
-        "summary": "dsh-cc extension: no CC counterpart exists. A tiered cascade router (classify-first over the four lane aliases, optional acceptance judge, effect-free +1-tier escalation retry) shipped as a dark, settings-gated preset plugin with side-car JSONL ledgers. Classification runs at the entry-point admission seam and records the tier durably (`agent.model.select(...)`; harness 0.2.2 session-persisted selections — the request-time overlay is gone). Routing scope is main-session turns only: subagent sessions (any `origin: 'subagent'` or positive `delegationDepth` header, including fork-type children and resumed child sessions driven interactively) are never classified, selected, or judged — a spawned agent's model stays whatever its declaration resolved to at spawn. A co-located model-selection notice sanitizer (tui driver + acp model-control) publishes the frozen per-step selection and passes every notice through byte-identical: notices are truthful by construction under pre-admission routing (the phantom-drop rule is retired), and a mid-session `/model` disarms moa (explicit user precedence) until the selection returns to the boot pair. 〔src:ws:packages/interaction/moa/README.md#L45-L54〕 〔src:ws:packages/interaction/moa/README.md#L61-L67〕 〔src:ws:packages/interaction/moa/README.md#L69-L74〕"
+        "summary": "dsh-cc extension: no CC counterpart exists. A tiered cascade router (classify-first over the four lane aliases, optional acceptance judge, effect-free +1-tier escalation retry) shipped as a dark, settings-gated preset plugin with side-car JSONL ledgers. Classification runs at the entry-point admission seam and records the tier durably (`agent.model.select(...)`; harness 0.2.2 session-persisted selections — the request-time overlay is gone). Routing scope is main-session turns only: subagent sessions (any `origin: 'subagent'` or positive `delegationDepth` header, including fork-type children and resumed child sessions driven interactively) are never classified, selected, or judged — a spawned agent's model stays whatever its declaration resolved to at spawn. A co-located model-selection notice sanitizer (tui driver + acp model-control) publishes the frozen per-step selection and passes every notice through byte-identical: notices are truthful by construction under pre-admission routing (the phantom-drop rule is retired), and a mid-session `/model` disarms moa (explicit user precedence) until the selection returns to the boot pair. Provider form adds a second registration surface: the `moa-provider` preset row registers the `moa` LLM provider route in every lane's model picker (same preset tree in TUI, web and ACP), one process-level slot owns the id, inner forwards are purpose-tagged and replay-stripped, and the routing ledger gains `via:'provider'` route/serve/status rows. 〔src:ws:packages/interaction/moa/README.md#L45-L54〕 〔src:ws:packages/interaction/moa/README.md#L61-L67〕 〔src:ws:packages/interaction/moa/README.md#L69-L74〕 〔src:ws:packages/interaction/moa/README.md#L94-L151〕"
       }
     },
     "engine.notebook-edit": {
@@ -6372,7 +6408,7 @@
         {
           "type": "source",
           "path": "packages/bundle/cc-shell/src/index.ts",
-          "anchor": "resolveDefaultMcpPaths()"
+          "anchor": "resolveDefaultMcpPaths({ env: envLookup.record() })"
         },
         {
           "type": "test",

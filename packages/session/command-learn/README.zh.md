@@ -17,6 +17,8 @@
 
 记忆写入在标记限定的托管块（`<!-- dsh-cc:learn:start -->` … `end`）内按运行整体再生成，该块完全由 `/learn` 拥有；主题文件的 description 保持稳定，指针行不会在运行间抖动。
 
+“当前项目”即**发起调用的会话工作区**，每次调用都经 `@dsh-cc/session-cwd`（`getSessionCwd`）统一解析一次 —— 从不使用 `process.cwd()`，因为在 web/API 宿主上它指的是启动目录而非会话所在的目录树。历史筛选、记忆写入以及 promote 路径的占用者查询（`skills.list({ cwd, scope: invocation.agent })`）共用这一个工作区，因此晋升判定针对的正是记忆落盘的那棵树。
+
 ## 组合
 
 该插件注入 `commands`、`fs` 与 `skills`；宿主提供 `settings` 服务时会一并接入。自定义应用会挂载它的拥有者与此插件：

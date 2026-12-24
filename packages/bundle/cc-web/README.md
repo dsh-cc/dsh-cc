@@ -28,6 +28,7 @@ dsh web
 - Schedule — the host-plane schedule service and its tools.
 - Optional SQLite session store — set `DSH_CC_SESSION_STORE=sqlite`.
 - Tavily web search — `@dsh-cc/web-search-tavily`, key from `TAVILY_API_KEY`.
+- CC plugin layer, user scope — installed∩enabled user plugins mount their skills (e.g. `dsh-cc-mode`), slash commands (dropping bare names reserved by the browser client), and settings namespaces (volatile, read-only overlays). Hooks, subagents, MCP servers, rules, and `/plugin` management stay off on the web lane; discovery reads the user homes only, never the launch directory.
 
 ## Migrating from two packages
 

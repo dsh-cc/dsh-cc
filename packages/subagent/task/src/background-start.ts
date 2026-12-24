@@ -18,12 +18,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { outcomeToResult, promotedResult } from './collect-copy.ts'
 import type { AgentDefinition, ToolRestriction } from '@dsh-cc/claude-code-agents'
-import { cwdOf } from '@dsh-cc/memory'
 import type { DetailedRoute, ModelRoutes } from '@dsh-cc/model-aliases'
 import { collectFirstEpoch, type EpochEventBus } from './epoch-collector.ts'
 import { planComposition, type ChildComposition } from './composition-plan.ts'
 import { promoteGraceTier, recordGraceEntry } from './grace-window.ts'
 import { SpawnPinCapture } from './resume-capture.ts'
+import { writeSpawnPin } from './pin-write.ts'
 import type { CcContinuableDisposalsLike } from './continuable-disposals.ts'
 
 /** Fresh-child provider: no parent conversation (CC Task default). */
@@ -129,6 +129,8 @@ export type BackgroundRequest = {
    * `agent/created` (never forwarded to the seam).
    */
   composition?: ChildComposition
+  /** Capture-only: live workspace for the pin; `null` = genuinely absent (skip, never launch dir). */
+  captureWorkspace?: string | null
   /**
    * The definition's RAW tool filter for pin capture. The pin records what the
    * definition asked for (not the sanitized live set), so the resume gate can
@@ -296,18 +298,9 @@ export async function collectForeground(
     // creation call; capture trouble becomes an explicit captureWarning line.
     let captureWarning: string | undefined
     if (capture !== undefined && childId !== undefined && captureSelector !== undefined) {
-      captureWarning = await capture.write({
-        parentSessionId: parent.id,
-        label,
-        childId,
-        definition: captureDefinition,
-        selector: captureSelector,
-        parentRoute: { ...parent.options, ...(parent.model?.current?.() ?? {}) },
-        ...(rest.captureToolFilter !== undefined ? { toolFilter: rest.captureToolFilter } : {}),
-        ...(rest.composition?.persona !== undefined ? { persona: rest.composition.persona } : {}),
-        cwd: request.cwd ?? cwdOf(parent),
-        dispatchTier: 'foreground',
-        ...(request.autoReleaseMs !== undefined ? { autoReleaseMs: request.autoReleaseMs } : {}),
+      captureWarning = await writeSpawnPin({
+        capture, parent, request, label, childId, selector: captureSelector,
+        definition: captureDefinition, tier: 'foreground',
       })
     }
     // R9 grace-window membership: recorded BEFORE the collect await — the
@@ -451,18 +444,9 @@ export async function startBackground(
     // silent: the returned reason becomes an explicit captureWarning line in
     // the tool result ("this child will resume with legacy semantics").
     if (capture !== undefined && childId !== undefined && captureSelector !== undefined) {
-      captureWarning = await capture.write({
-        parentSessionId: parent.id,
-        label,
-        childId,
-        definition: captureDefinition,
-        selector: captureSelector,
-        parentRoute: { ...parent.options, ...(parent.model?.current?.() ?? {}) },
-        ...(rest.captureToolFilter !== undefined ? { toolFilter: rest.captureToolFilter } : {}),
-        ...(rest.composition?.persona !== undefined ? { persona: rest.composition.persona } : {}),
-        cwd: request.cwd ?? cwdOf(parent),
-        dispatchTier: 'background',
-        ...(request.autoReleaseMs !== undefined ? { autoReleaseMs: request.autoReleaseMs } : {}),
+      captureWarning = await writeSpawnPin({
+        capture, parent, request, label, childId, selector: captureSelector,
+        definition: captureDefinition, tier: 'background',
       })
     }
     if (rest.composition !== undefined) planComposition(durableChildId, rest.composition)

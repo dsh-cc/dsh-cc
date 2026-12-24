@@ -435,6 +435,10 @@ export function createObservers(deps: InputLedgerObserverDeps): InputLedgerObser
     if (attribution.isSubagent && !settings['include-subagents']) return
 
     const purpose = typeof options.purpose === 'string' ? options.purpose : undefined
+    // The moa provider-form inner forward is the SAME physical stream the
+    // outer moa request already recorded: skip it at the record site (§4.8 —
+    // additive, admission-mode counting untouched).
+    if (purpose === 'moa-forward') return
     const mainLoop = purpose === undefined
     const system = systemParts(options)
     const systemBytes = system.reduce((sum, part) => sum + utf8Bytes(part), 0)

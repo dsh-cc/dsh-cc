@@ -30,7 +30,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-mock'
 import { createRequestRouter, type RouterDeps } from '../src/router.ts'
 import { resetRuntimeCore, setRuntimeCore } from '../src/runtime-state.ts'
-import { ArmingMachine, DEFAULT_MOA_SETTINGS, EscalationBookkeeping, type MoaCore } from '../src/index.ts'
+import { ArmingMachine, DEFAULT_MOA_SETTINGS, SessionEscalationBookkeeping, type MoaCore } from '../src/index.ts'
 import { escalationOpening, GAUGE_ROUTE, noticeOpening, routes as tierRoutes } from './rig.ts'
 
 const roots: string[] = []
@@ -75,7 +75,7 @@ async function setup(mainScript: Script, options: { probabilities?: Record<strin
 
   const core: MoaCore = {
     arming: new ArmingMachine(() => true),
-    bookkeeping: new EscalationBookkeeping(),
+    bookkeeping: new SessionEscalationBookkeeping(),
     warnedReasons: new Set<string>(),
   }
   core.arming.arm()
@@ -192,13 +192,13 @@ describe('moa router — promoted probe tests (real agent loop, D3.2)', () => {
     // restore only feeds bookkeeping here).
     rig.agent.inject(noticeOpening('[queued] judge rejected the answer'))
     rig.agent.model.select({ provider: 'mock', model: 'tier-blueprint', reasoningEffort: ReasoningEffortId('max') })
-    rig.wire.core.bookkeeping.recordFloor(1, 2)
+    rig.wire.core.bookkeeping.forSession('moa-router').recordFloor(1, 2)
     rig.agent.followup(escalationOpening('the first answer was rejected by the judge', 1, 1, 2))
     await rig.agent.whenIdle()
     // No classify; the durable escalation pair served; the floor bound.
     expect(rig.wire.classifyStates).toHaveLength(0)
     expect(rig.adapter.requests[0]).toMatchObject({ provider: 'mock', model: 'tier-blueprint', reasoningEffort: ReasoningEffortId('max') })
     const { tierFor } = await import('../src/runtime-state.ts')
-    expect(tierFor(1)).toBe(2)
+    expect(tierFor('moa-router', 1)).toBe(2)
   }, 30_000)
 })

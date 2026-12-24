@@ -217,6 +217,9 @@ describe('stream first-chunk counting', () => {
     expect(shouldCountRequest(options({ sessionId: 'sess-1' as never }), owned)).toBe(true)
     expect(shouldCountRequest(options({ sessionId: 'sess-1' as never, purpose: 'compaction' }), owned)).toBe(false)
     expect(shouldCountRequest(options({ sessionId: 'sess-1' as never, purpose: 'session-title' }), owned)).toBe(false)
+    // §4.8: the moa provider-form inner forward is the SAME physical stream
+    // the outer moa request already counted — skipped at the record site.
+    expect(shouldCountRequest(options({ sessionId: 'sess-1' as never, purpose: 'moa-forward' }), owned)).toBe(false)
     // A fork-inheriting subagent session id never ages the parent's residents.
     expect(shouldCountRequest(options({ sessionId: 'sess-2' as never }), owned)).toBe(false)
     expect(shouldCountRequest(options({}), owned)).toBe(false)

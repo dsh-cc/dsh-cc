@@ -75,6 +75,7 @@
     "@deepseek-ai/dsh-lsp-stdio": "link:../../../../deepseek-harness/packages/lsp/lsp-stdio",
     "@deepseek-ai/dsh-schedule": "link:../../../../deepseek-harness/packages/schedule/schedule",
     "@deepseek-ai/dsh-session": "link:../../../../deepseek-harness/packages/core/session",
+    "@deepseek-ai/dsh-session-data-persisted": "link:../../../../deepseek-harness/packages/session/session-data-persisted",
     "@deepseek-ai/dsh-session-persistence": "link:../../../../deepseek-harness/packages/session/session-persistence",
     "@deepseek-ai/dsh-session-persistence-jsonl": "link:../../../../deepseek-harness/packages/session/session-persistence-jsonl",
     "@deepseek-ai/dsh-session-persistence-sqlite": "link:../../../../deepseek-harness/packages/session/session-persistence-sqlite",
