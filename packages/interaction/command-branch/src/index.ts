@@ -8,8 +8,8 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
-import { buildForkSeed, SessionLogOffset } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionId, SessionSeq as SessionSeqType } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionStore } from '@deepseek-ai/dsh-session-store'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import { helpable } from '@dsh-cc/command-usage'
@@ -23,17 +23,6 @@ function store(ctx: Context): SessionStore | undefined {
   return ctx.get('sessions') as SessionStore | undefined
 }
 
-/**
- * The inclusive event seq of the last started turn boundary, matching the
- * harness fork cut: `buildForkSeed` closes whatever turn was in flight.
- */
-function latestTurnBoundary(events: readonly SessionEvent[]): number | undefined {
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    if (events[i]!.type === 'turn/start') return i
-  }
-  return undefined
-}
-
 /** Execute `/branch [note]`: fork the current session. */
 async function executeBranch(ctx: Context, invocation: CommandInvocation): Promise<CommandResult> {
   const sessions = store(ctx)
@@ -42,28 +31,38 @@ async function executeBranch(ctx: Context, invocation: CommandInvocation): Promi
   }
   let childId: SessionId
   try {
-    // Harness 0.3.0: the in-memory store no longer exposes fork. The in-process
-    // composition is the same primitive the sidechat fork uses — seed events
-    // cut at the latest turn boundary, published through the agent factory.
+    // Harness 0.4.0: fork rides the session-data view. The source must belong
+    // to THIS store (the composition primitive, not a foreign session object),
+    // and the cut is taken at a stored turn boundary so the child inherits a
+    // durable prefix only.
     const source = invocation.agent.session
-    const events = source.snapshotEvents()
-    const boundary = latestTurnBoundary(events)
+    if (sessions.get(source.id) !== source) {
+      return { kind: 'success', text: formatBranchError('source session not found in this store') }
+    }
+    const view = source.readonlyView()
+    // Persisted backends report the durable prefix; in-memory data (tests)
+    // has no persisted cut and flush is a no-op — bound to the whole log.
+    const bound = view.persistedEventCount ?? view.seq
+    await sessions.flush(source)
+    const events = await view.readEvents(SessionLogOffset(0), bound)
+    let boundary: number | undefined
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      if (events[i]!.type === 'turn/start') { boundary = events[i]!.seq as number; break }
+    }
     if (boundary === undefined) {
       return { kind: 'success', text: formatBranchError('SESSION_EMPTY') }
     }
-    const seed = buildForkSeed(events, boundary as SessionSeqType)
     childId = `branch-${crypto.randomUUID()}` as SessionId
-    await ctx.agents.create({
-      sessionId: childId,
-      seed,
-      parentSource: { sessionId: source.id, endSeq: SessionLogOffset(boundary + 1) },
-      inheritedEventCount: SessionLogOffset(boundary + 1),
+    const data = await view.fork(childId, {
+      at: boundary,
       meta: {
         ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
-        isSeeded: true,
         parentSession: source.id,
       },
+      signal: invocation.signal,
     })
+    const handle = await ctx.agents.createFromData(data, { signal: invocation.signal })
+    handle.dispose().catch(() => {})
   } catch (error) {
     return { kind: 'success', text: formatBranchError(String(error)) }
   }

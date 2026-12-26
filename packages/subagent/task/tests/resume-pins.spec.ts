@@ -212,10 +212,9 @@ async function boot(
   }
   let parent: Agent
   if (persistedParent !== undefined) {
-    const handle = await ctx.agentLoop.resume(ctx, { resumeSessionId: parentId, agentOptions: parentOptions })
-    parent = handle.agent
+    parent = (await ctx.agents.resume({ resumeSessionId: parentId, agentOptions: parentOptions })).agent
   } else {
-    parent = await ctx.agentLoop.create(parentId, parentOptions, { cwd: workspace })
+    parent = (await ctx.agents.create({ sessionId: parentId, agentOptions: parentOptions, meta: { cwd: workspace } })).agent
   }
   ctx.on('agent/pre-step', async ({ agent: subject }, next) => {
     if (subject !== parent) return next()

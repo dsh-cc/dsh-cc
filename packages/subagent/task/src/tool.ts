@@ -104,23 +104,6 @@ export {
 } from './ephemeral-dispatch.ts'
 export { WORKTREE_ISOLATION_REFUSED } from './ephemeral-dispatch.ts'
 
-/**
- * Tool names this composition keeps restrictable without registering a
- * visible definition. The cc preset disables the two harness subagent tool
- * rows (`subagent` + `subagent_fork`) in favour of this tool, so the CC
- * frontmatter `Task` translation `['subagent', 'subagent_fork']` must stay in
- * the restrictable universe even though `subagent` is only reserved (not
- * registered — one visible Task is enough). `workflow` is the deferred row's
- * name for the same reason.
- *
- * `subagent_fork` itself needs no reservation: `registerTaskTool` registers
- * the visible definition below, and `restrict()` accepts registered names.
- * Filter sanitization reads the live `ctx.tools.restrictableNames()` set,
- * so these reservations (plus every registered row and every mounted MCP tool)
- * are exactly the names a subagent toolFilter may carry.
- */
-const RESERVED_TOOL_NAMES = ['subagent', 'workflow'] as const
-
 
 /**
  * Register the Task tool.
@@ -141,7 +124,7 @@ export function registerTaskTool(
 ): (() => void) | undefined {
   const tools = ctx.get('tools') as {
     register(def: unknown): () => void
-    reserve(name: string): () => void
+    reserve?(name: string): () => void
     get(name: string): unknown
     /**
      * The fork's public restrictable-name accessor: the only API that lists
@@ -164,10 +147,13 @@ export function registerTaskTool(
   const worktrees = new SubagentWorktreeRegistry()
   const offWorktreeIsolation = mountWorktreeIsolation(ctx, worktrees)
 
-  // Keep the disabled harness `subagent` row's name restrictable (the CC
-  // frontmatter `Task` translates to both `subagent` and `subagent_fork`), and
-  // `workflow` for the deferred workflow row.
-  for (const name of RESERVED_TOOL_NAMES) tools.reserve(name)
+  // The disabled harness `subagent` row's name stays restrictable (the CC
+  // frontmatter `Task` translates to both `subagent` and `subagent_fork`);
+  // `subagent_fork` needs no reservation (its visible definition registers
+  // below). The fork keeps `tools.reserve()` (upstream removed the layer
+  // primitive; our GuardLayer still supports it — see the FORK DRIFT note on
+  // ToolsService.reserve). `workflow` is no longer reserved: the row is gone.
+  tools.reserve?.('subagent')
 
   const offTools = tools.register(defineTool({
     name: TASK_TOOL,
@@ -245,8 +231,7 @@ export function registerTaskTool(
       ],
     },
     isConcurrencySafe: () => true,
-    async execute(args: TaskArgs, exec: { agent?: Agent; signal: AbortSignal; token?: unknown }) {
-      const agent = exec.agent
+    async execute(args: TaskArgs, exec: { agent?: Agent; signal: AbortSignal; token?: unknown }) {      const agent = exec.agent
       if (agent === undefined) {
         throw new Error('subagent_fork requires a calling agent (exec.agent was undefined)')
       }

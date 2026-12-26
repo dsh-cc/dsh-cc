@@ -79,7 +79,6 @@
     "@dsh-cc/tool-sleep": "workspace:^",
     "@dsh-cc/tool-structured-output": "workspace:^",
     "@dsh-cc/tool-web-fetch": "workspace:^",
-    "@dsh-cc/tool-workflow": "workspace:^",
     "fast-check": "4.8.0"
   },
   "publishConfig": {

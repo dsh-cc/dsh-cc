@@ -18,9 +18,15 @@ describe('ccRestriction', () => {
     expect(ccRestriction(['Bash(git status)'])).toEqual({ allow: ['bash'] })
   })
 
-  it('returns undefined when every name is dropped, with a diagnostic', () => {
+  it('returns an empty allow-list when every name is dropped, with a diagnostic', () => {
     const diagnostics: string[] = []
-    expect(ccRestriction(['mcp__github__foo'], (m) => diagnostics.push(m))).toBeUndefined()
+    expect(ccRestriction(['mcp__github__foo'], (m) => diagnostics.push(m))).toEqual({ allow: [] })
+    expect(diagnostics.length).toBeGreaterThan(0)
+  })
+
+  it('an all-retired-names list (Workflow/ralph) also yields an empty allow-list, not undefined', () => {
+    const diagnostics: string[] = []
+    expect(ccRestriction(['Workflow', 'workflow', 'ralph'], (m) => diagnostics.push(m))).toEqual({ allow: [] })
     expect(diagnostics.length).toBeGreaterThan(0)
   })
 

@@ -1297,63 +1297,6 @@ importers:
         specifier: workspace:^
         version: link:../tools
 
-  packages/core/tool-workflow:
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: link:../../../../deepseek-harness/vendor/cordis
-        version: link:../../../../deepseek-harness/vendor/cordis
-      '@deepseek-ai/dsh-agent':
-        specifier: link:../../../../deepseek-harness/packages/core/agent
-        version: link:../../../../deepseek-harness/packages/core/agent
-      '@deepseek-ai/dsh-agent-loop':
-        specifier: link:../../../../deepseek-harness/packages/core/agent-loop
-        version: link:../../../../deepseek-harness/packages/core/agent-loop
-      '@deepseek-ai/dsh-agent-loop-testkit':
-        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
-        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
-      '@deepseek-ai/dsh-home-paths':
-        specifier: link:../../../../deepseek-harness/packages/util/home-paths
-        version: link:../../../../deepseek-harness/packages/util/home-paths
-      '@deepseek-ai/dsh-llm':
-        specifier: link:../../../../deepseek-harness/packages/llm/llm
-        version: link:../../../../deepseek-harness/packages/llm/llm
-      '@deepseek-ai/dsh-session':
-        specifier: link:../../../../deepseek-harness/packages/core/session
-        version: link:../../../../deepseek-harness/packages/core/session
-      '@deepseek-ai/dsh-session-persistence-jsonl':
-        specifier: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
-        version: link:../../../../deepseek-harness/packages/session/session-persistence-jsonl
-      '@deepseek-ai/dsh-session-projection':
-        specifier: link:../../../../deepseek-harness/packages/session/session-projection
-        version: link:../../../../deepseek-harness/packages/session/session-projection
-      '@deepseek-ai/dsh-system-prompt':
-        specifier: link:../../../../deepseek-harness/packages/core/system-prompt
-        version: link:../../../../deepseek-harness/packages/core/system-prompt
-      '@deepseek-ai/dsh-tool-testkit':
-        specifier: link:../../../../deepseek-harness/packages/test-support/tool-testkit
-        version: link:../../../../deepseek-harness/packages/test-support/tool-testkit
-      '@deepseek-ai/dsh-workflow':
-        specifier: link:../../../../deepseek-harness/packages/workflow/workflow
-        version: link:../../../../deepseek-harness/packages/workflow/workflow
-      '@deepseek-ai/dsh-workflow-ptc':
-        specifier: link:../../../../deepseek-harness/packages/workflow/workflow-ptc
-        version: link:../../../../deepseek-harness/packages/workflow/workflow-ptc
-      '@deepseek-ai/schemastery':
-        specifier: link:../../../../deepseek-harness/vendor/schemastery
-        version: link:../../../../deepseek-harness/vendor/schemastery
-      '@dsh-cc/agent-loop-mock':
-        specifier: workspace:^
-        version: link:../../test-support/agent-loop-mock
-      '@dsh-cc/command-usage':
-        specifier: workspace:^
-        version: link:../../interaction/command-usage
-      '@dsh-cc/moa':
-        specifier: workspace:^
-        version: link:../../interaction/moa
-      '@dsh-cc/tools':
-        specifier: workspace:^
-        version: link:../tools
-
   packages/core/tools:
     devDependencies:
       '@deepseek-ai/cordis':
@@ -1443,9 +1386,6 @@ importers:
       '@dsh-cc/tool-web-fetch':
         specifier: workspace:^
         version: link:../tool-web-fetch
-      '@dsh-cc/tool-workflow':
-        specifier: workspace:^
-        version: link:../tool-workflow
       fast-check:
         specifier: 4.8.0
         version: 4.8.0
@@ -3551,9 +3491,6 @@ importers:
       '@dsh-cc/tool-web-fetch':
         specifier: workspace:^
         version: link:../../core/tool-web-fetch
-      '@dsh-cc/tool-workflow':
-        specifier: workspace:^
-        version: link:../../core/tool-workflow
       '@dsh-cc/turn-rules':
         specifier: workspace:^
         version: link:../../interaction/turn-rules
@@ -3563,9 +3500,6 @@ importers:
       '@dsh-cc/vwa-evidence':
         specifier: workspace:^
         version: link:../../interaction/vwa-evidence
-      '@dsh-cc/workflow-journal':
-        specifier: workspace:^
-        version: link:../../subagent/workflow-journal
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
@@ -4220,69 +4154,6 @@ importers:
       '@dsh-cc/tool-search':
         specifier: workspace:*
         version: link:../../core/tool-search
-
-  packages/subagent/workflow-journal:
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: link:../../../../deepseek-harness/vendor/cordis
-        version: link:../../../../deepseek-harness/vendor/cordis
-      '@deepseek-ai/dsh-agent':
-        specifier: link:../../../../deepseek-harness/packages/core/agent
-        version: link:../../../../deepseek-harness/packages/core/agent
-      '@deepseek-ai/dsh-agent-loop-testkit':
-        specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
-        version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
-      '@deepseek-ai/dsh-fs-local':
-        specifier: link:../../../../deepseek-harness/packages/fs/fs-local
-        version: link:../../../../deepseek-harness/packages/fs/fs-local
-      '@deepseek-ai/dsh-home-paths':
-        specifier: link:../../../../deepseek-harness/packages/util/home-paths
-        version: link:../../../../deepseek-harness/packages/util/home-paths
-      '@deepseek-ai/dsh-ptc-runtime-node':
-        specifier: link:../../../../deepseek-harness/packages/ptc-runtime/ptc-runtime-node
-        version: link:../../../../deepseek-harness/packages/ptc-runtime/ptc-runtime-node
-      '@deepseek-ai/dsh-sandbox':
-        specifier: link:../../../../deepseek-harness/packages/sandbox/sandbox
-        version: link:../../../../deepseek-harness/packages/sandbox/sandbox
-      '@deepseek-ai/dsh-sandbox-local':
-        specifier: link:../../../../deepseek-harness/packages/sandbox/sandbox-local
-        version: link:../../../../deepseek-harness/packages/sandbox/sandbox-local
-      '@deepseek-ai/dsh-sandbox-policy':
-        specifier: link:../../../../deepseek-harness/packages/sandbox/sandbox-policy
-        version: link:../../../../deepseek-harness/packages/sandbox/sandbox-policy
-      '@deepseek-ai/dsh-session':
-        specifier: link:../../../../deepseek-harness/packages/core/session
-        version: link:../../../../deepseek-harness/packages/core/session
-      '@deepseek-ai/dsh-session-projection':
-        specifier: link:../../../../deepseek-harness/packages/session/session-projection
-        version: link:../../../../deepseek-harness/packages/session/session-projection
-      '@deepseek-ai/dsh-session-store':
-        specifier: link:../../../../deepseek-harness/packages/core/session-store
-        version: link:../../../../deepseek-harness/packages/core/session-store
-      '@deepseek-ai/dsh-subagent':
-        specifier: link:../../../../deepseek-harness/packages/subagent/subagent
-        version: link:../../../../deepseek-harness/packages/subagent/subagent
-      '@deepseek-ai/dsh-subprocess-local':
-        specifier: link:../../../../deepseek-harness/packages/subprocess/subprocess-local
-        version: link:../../../../deepseek-harness/packages/subprocess/subprocess-local
-      '@deepseek-ai/dsh-system-prompt':
-        specifier: link:../../../../deepseek-harness/packages/core/system-prompt
-        version: link:../../../../deepseek-harness/packages/core/system-prompt
-      '@deepseek-ai/dsh-workflow':
-        specifier: link:../../../../deepseek-harness/packages/workflow/workflow
-        version: link:../../../../deepseek-harness/packages/workflow/workflow
-      '@deepseek-ai/dsh-workflow-ptc':
-        specifier: link:../../../../deepseek-harness/packages/workflow/workflow-ptc
-        version: link:../../../../deepseek-harness/packages/workflow/workflow-ptc
-      '@deepseek-ai/dsh-working-directory':
-        specifier: link:../../../../deepseek-harness/packages/session/working-directory
-        version: link:../../../../deepseek-harness/packages/session/working-directory
-      '@deepseek-ai/schemastery':
-        specifier: link:../../../../deepseek-harness/vendor/schemastery
-        version: link:../../../../deepseek-harness/vendor/schemastery
-      '@dsh-cc/tool-workflow':
-        specifier: workspace:^
-        version: link:../../core/tool-workflow
 
   packages/test-support/agent-loop-mock:
     devDependencies:

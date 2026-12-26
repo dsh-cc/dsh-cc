@@ -91,12 +91,6 @@ exports[`CI tool-schema regression gate (design §F.2.1) > @dsh-cc/tool-web-fetc
 ]
 `;
 
-exports[`CI tool-schema regression gate (design §F.2.1) > @dsh-cc/tool-workflow: every mounted tool exposes a valid non-degenerate JSON Schema parameters > @dsh-cc/tool-workflow 1`] = `
-[
-  "workflow",
-]
-`;
-
 exports[`CI tool-schema regression gate (design §F.2.1) > @dsh-cc/tools: every mounted tool exposes a valid non-degenerate JSON Schema parameters > @dsh-cc/tools 1`] = `
 [
   "run_code",

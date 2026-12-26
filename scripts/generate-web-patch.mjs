@@ -60,8 +60,10 @@ export const SOURCES = {
 /** Generated artifact path. */
 export const OUTPUT = join(ROOT, 'packages/bundle/cc-web/cordis.patch.yml')
 
-/** The cc-shell schedule mount row; the web composition uses web-app's own row. */
-export const SCHEDULE_MOUNT_NAME = '@dsh-cc/bundle-shell/schedule-mount'
+/** The upstream schedule module the cc-shell row mounts; the web composition
+ * must use web-app's own `schedule` row, so any leftover shell copy naming this
+ * module is a generation error. */
+export const SCHEDULE_MOUNT_NAME = '@deepseek-ai/dsh-schedule'
 
 /**
  * The exclusion list. Match key: source file + container (`top-level` row vs
@@ -76,12 +78,10 @@ export const EXCLUSIONS = [
   // Web-app already inserts `schedule → @deepseek-ai/dsh-schedule`; the shell
   // stub mount must not come along.
   { source: 'shell', container: 'insert', id: 'schedule', name: SCHEDULE_MOUNT_NAME },
-  // Four stale top-level disable rows whose targets do not exist on the pinned
+  // Two stale top-level disable rows whose targets do not exist on the pinned
   // floor: they would be warn-skipped no-ops.
   { source: 'shell', container: 'top-level', id: 'tool-executor-native' },
   { source: 'shell', container: 'top-level', id: 'tool-str-replace-editor' },
-  { source: 'shell', container: 'top-level', id: 'workflow-worker-thread' },
-  { source: 'shell', container: 'top-level', id: 'tool-ralph' },
 ]
 
 /** A source that no longer matches the exclusion list the generator was written against. */
@@ -277,7 +277,7 @@ export function buildWebPatch(sources, exclusions = EXCLUSIONS) {
     seen.add(row.id)
     if (row.name === SCHEDULE_MOUNT_NAME) {
       throw new PatchGenerationError(
-        `leftover row ${row.id} still names ${SCHEDULE_MOUNT_NAME} — the web composition must not mount the shell schedule stub`,
+        `leftover row ${row.id} still names ${SCHEDULE_MOUNT_NAME} — the web composition must use web-app's own schedule row`,
       )
     }
   }
@@ -294,7 +294,7 @@ export function buildWebPatch(sources, exclusions = EXCLUSIONS) {
     additionsSeen.add(row.id)
     if (row.name === SCHEDULE_MOUNT_NAME) {
       throw new PatchGenerationError(
-        `leftover row ${row.id} still names ${SCHEDULE_MOUNT_NAME} — the web composition must not mount the shell schedule stub`,
+        `leftover row ${row.id} still names ${SCHEDULE_MOUNT_NAME} — the web composition must use web-app's own schedule row`,
       )
     }
   }

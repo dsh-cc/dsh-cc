@@ -20,9 +20,9 @@ const HARNESS_TOOLS = [
   'EnterWorktree', 'ExitWorktree', 'NotebookEdit', 'Sleep', 'ToolSearch',
   'ask_user_question', 'bash', 'create_goal', 'edit', 'exit_plan_mode',
   'get_goal', 'glob', 'grep', 'interrupt_agent', 'job_kill', 'job_list',
-  'job_output', 'list_agents', 'ralph', 'read', 'read_image', 'send_message',
+  'job_output', 'list_agents', 'read', 'read_image', 'send_message',
   'skill', 'subagent', 'subagent_fork', 'todo_write', 'update_goal',
-  'wait_agent', 'web_fetch', 'web_search', 'workflow', 'write',
+  'wait_agent', 'web_fetch', 'web_search', 'write',
 ] as const
 
 /**
@@ -75,7 +75,6 @@ export const CC_TO_HARNESS_TOOLS: Readonly<Record<string, readonly string[]>> = 
   Skill: ['skill'],
   AskUserQuestion: ['ask_user_question'],
   ExitPlanMode: ['exit_plan_mode'],
-  Workflow: ['workflow'],
   Sleep: ['Sleep'],
   ToolSearch: ['ToolSearch'],
   EnterWorktree: ['EnterWorktree'],
@@ -198,8 +197,7 @@ export function ccToolAliases(name: string): readonly string[] {
  *
  * Examples: `'read'` → `'Read'`; `'read_image'` → `'Read'`; `'edit'` →
  * `'Edit'`; `'subagent'` → `'Task'`; `'subagent_fork'` → `'Task'`; `'Bash'` →
- * `'Bash'`; `'pwsh'` → `'pwsh'` (no CC alias, unchanged); `'ralph'` →
- * `'ralph'` (harness-only, unchanged).
+ * `'Bash'`; `'pwsh'` → `'pwsh'` (no CC alias, unchanged).
  * @param name - a harness tool name (lowercase) or an already-CC canonical name.
  * @returns the first CC name matching the input, or the input unchanged when no
  *   CC alias exists (including when the input is itself an existing CC name).

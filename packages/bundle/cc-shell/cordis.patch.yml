@@ -76,7 +76,6 @@
       - list_agents
       - manage_skill
       - memory_save
-      - ralph
       - read
       - read_image
       - release_agent
@@ -92,7 +91,6 @@
       - wait_agent
       - web_fetch
       - web_search
-      - workflow
       - write
       - <unlisted-tools>
 # CC host-plane session-title overlay: disable the stock session-title-llm row
@@ -131,7 +129,7 @@
 # Subagent capacity: restate dsh-base's stock `subagent` row at top level to keep
 # the documented 25-live-children budget. Upstream's pool counts tree-wide
 # *residents* (idle parents waiting on children, cold resumes), not only
-# running children; at the stock default of 8 a 16-way workflow plus siblings
+# running children; at the stock default of 8 many concurrent children plus siblings
 # would refuse long before dsh-cc's documented contract. Same-id restatement
 # replaces the base row's config wholesale.
 # WARNING: this row MUST stay top-level. Inside `- insert:` it would compose a
@@ -144,7 +142,7 @@
 
 # ── host copies of the agent plane ─────────────────────────────────────────
 # The CC preset owns every agent-facing row (tools, skills, subagents, plan
-# mode, compaction, workflow/ralph, instructions, todo, web). The host copies
+# mode, compaction, instructions, todo, web). The host copies
 # declared by dsh-base must therefore be vacated, or the same surface is
 # mounted twice: once globally and once per preset.
 #
@@ -202,15 +200,6 @@
 - id: tool-subagent-fork
   disabled: true
 
-- id: workflow-worker-thread
-  disabled: true
-
-- id: tool-workflow
-  disabled: true
-
-- id: tool-ralph
-  disabled: true
-
 - id: agent-instructions
   disabled: true
 
@@ -263,15 +252,14 @@
         maxOutputTokens: 64
         timeoutMs: 60000
 
-    # Harness 0.1.7: schedule became a host-plane service class
-    # (TypertRemoteService). Its old per-agent preset row parks the agent
-    # mount forever (cordis waits silently on unsatisfied injects — see
-    # @dsh-cc/bundle-shell/schedule-mount); mount at host plane instead. The
-    # mount is thin: the service's inject list does not name sessionController
-    # (watched through a dormant child injection inside the harness package),
-    # so no stub resolver is provided here.
+    # Harness 0.4.0-alpha.1: upstream ships ScheduleService as a host-plane
+    # service class and stock Web mounts it directly as `schedule`. The CC
+    # shell now mounts the upstream plugin under the same row id (the old
+    # @dsh-cc/bundle-shell/schedule-mount thin wrapper is retired; its public
+    # export remains for external callers — see scripts/generate-web-patch.mjs
+    # SCHEDULE_MOUNT_NAME guards).
     - id: schedule
-      name: '@dsh-cc/bundle-shell/schedule-mount'
+      name: '@deepseek-ai/dsh-schedule'
 
     # Same root as the jsonl row. The sqlite backend keeps ONE shared database
     # at <root>/.segments/sessions.sqlite (legacyRoot = the sessions root), so

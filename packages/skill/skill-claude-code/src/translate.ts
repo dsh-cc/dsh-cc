@@ -31,7 +31,9 @@ const TOUCH_TOOLS = new Set(['read', 'write', 'edit'])
  * Consumers apply the returned filter via `ctx.tools.restrict()` at activation.
  * @param allowedTools - parsed `allowed-tools` names, or undefined when absent.
  * @param onDiagnostic - invoked for each dropped name; defaults to a no-op.
- * @returns an allow-only restriction, or `undefined` when nothing to restrict.
+ * @returns an allow-only restriction (empty when every listed name was dropped,
+ * rather than silently widening to no restriction), or `undefined` when nothing
+ * to restrict.
  */
 export function ccRestriction(
   allowedTools: readonly string[] | undefined,
@@ -40,7 +42,12 @@ export function ccRestriction(
   if (allowedTools === undefined || allowedTools.length === 0) return undefined
   if (allowedTools.includes('*')) return undefined
   const translated = translateToolNames(allowedTools, 'lenient', onDiagnostic)
-  if (translated === undefined) return undefined
+  if (translated === undefined) {
+    // Every name was dropped (e.g. a legacy Workflow/ralph-only list): the
+    // restriction must not silently widen to "no restriction". `tools.restrict`
+    // accepts an empty allow-list — deriveView then admits no inherited name.
+    return { allow: [] }
+  }
   return { allow: translated }
 }
 

@@ -22,12 +22,11 @@
  */
 
 /**
- * Pattern hazard (2026-11-21, recorded for the next preset refactor): two
- * other plugins still read `ctx.subagents` as a bare property —
- * `@dsh-cc/workflow-journal` (`apply()`, delegation realm) and
- * `@dsh-cc/coordinator` (`installCoordinatorMode`, agent ctx). Both resolve
- * today because of where they are MOUNTED, not because the read is safe under
- * construction: any isolate/realm reshuffle of the preset tree can turn either
+ * Pattern hazard (2026-11-21, recorded for the next preset refactor): one
+ * other plugin still reads `ctx.subagents` as a bare property —
+ * `@dsh-cc/coordinator` (`installCoordinatorMode`, agent ctx). It resolves
+ * today because of where it is MOUNTED, not because the read is safe under
+ * construction: any isolate/realm reshuffle of the preset tree can turn it
  * into the same `without inject` throw. Route new service reads through
  * `readService` (method form first, everything inside a try) instead of adding
  * another bare property access.

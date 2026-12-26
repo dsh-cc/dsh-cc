@@ -60,7 +60,8 @@ function flattenIds(rows: any[]): string[] {
 const BASE_IDS = [
   'persona', 'agent-instructions', 'tool-bash', 'tool-pwsh', 'tool-fs',
   'tool-fs-search', 'tool-jobs', 'skill-filesystem', 'tool-skill', 'tool-goal',
-  'planning', 'compaction', 'delegation', 'tool-ask-user', 'tool-todo', 'tool-web',
+  'planning', 'compaction', 'tool-subagent-control', 'tool-subagent',
+  'tool-subagent-fork', 'tool-ask-user', 'tool-todo', 'tool-web',
 ]
 
 // The standard-preset anchor for the drift gate, re-pointed for harness
@@ -671,43 +672,6 @@ describe('agent.cordis.yml composition', () => {
     )
   })
 
-  it('swaps the harness tool-workflow row for @dsh-cc/tool-workflow in the delegation group', () => {
-    // (plan docs/plans/2026-09-22-workflow-cc-parity-core.md §3.1) Both tools
-    // register the `workflow` tool name and the harness tools registry throws
-    // "already registered" on duplicates, so the harness adapter row is
-    // disabled and our @dsh-cc/tool-workflow row mounts in its place, between
-    // the disabled harness row and tool-ralph. The tool publishes the
-    // ccWorkflowRunRegistry preset service, so the group's isolate map must
-    // carry it alongside workflowEngine (smoke:profile-boot refuses a preset
-    // service outside an isolate realm — verified first-hand on this swap).
-    const group = doc.find((r) => r.id === 'delegation')!
-    expect(group.isolate).toEqual({ workflowEngine: true, ccWorkflowRunRegistry: true })
-    const configIds = (group.config as any[]).map((r) => r.id)
-    const harness = group.config.find((r: any) => r.id === 'tool-workflow')!
-    expect(harness.name).toBe('@deepseek-ai/dsh-tool-workflow')
-    expect(harness.disabled).toBe(true)
-    const ours = group.config.find((r: any) => r.id === 'tool-workflow-cc')!
-    expect(ours.name).toBe('@dsh-cc/tool-workflow')
-    expect(ours.disabled).toBeUndefined()
-    expect(configIds.indexOf('tool-workflow-cc'))
-      .toBeGreaterThan(configIds.indexOf('tool-workflow'))
-    expect(configIds.indexOf('tool-workflow-cc'))
-      .toBeLessThan(configIds.indexOf('tool-ralph'))
-    // The journal provider row mounts before the engine row; the engine's
-    // provider flips from `spawn` to the wrapping journal provider (resume
-    // slice: frozen-until-first-miss same-session replay). 0.1.7-rc.2: the
-    // worker-thread engine package was deleted upstream; the preset row is
-    // the sandboxed PTC engine (workflow-ptc).
-    const journal = group.config.find((r: any) => r.id === 'subagent-workflow-journal')!
-    expect(journal.name).toBe('@dsh-cc/workflow-journal')
-    expect(journal.disabled).toBeUndefined()
-    expect(configIds.indexOf('subagent-workflow-journal'))
-      .toBeLessThan(configIds.indexOf('workflow-ptc'))
-    const engine = group.config.find((r: any) => r.id === 'workflow-ptc')!
-    expect(engine.name).toBe('@deepseek-ai/dsh-workflow-ptc')
-    expect(engine.config).toMatchObject({ provider: 'cc-workflow-journal' })
-  })
-
   it('declares every @dsh-cc row name as a dependency (top level and group-nested, cc AND vwa closures)', () => {
     const deps = Object.keys(pkgJson.dependencies ?? {})
     const rows: any[] = []
@@ -1152,11 +1116,19 @@ const DRIFT_ALLOWANCE: Record<string, string> = {
   // row: upstream has no recommendation tool. It is a DARK mount — the row adds
   // the tool while `cc-skill-recommendation.mode` stays `off` by default.
   'skill-recommender': 'cc-only row (no upstream counterpart), dark mount beside tool-skill',
-  // CC workflow surface: the journal provider + @dsh-cc/tool-workflow replace
-  // workflow-ptc; the harness tool-workflow adapter stays disabled (duplicate
-  // `workflow` registration) and tool-ralph stays enabled; the harness
-  // subagent tools stay disabled (replaced by cc-services `tool-task`).
-  delegation: 'journal + @dsh-cc/tool-workflow swap, tool-ralph enabled, subagent tools disabled',
+  // 0.4.0-alpha.1: upstream dissolved the delegation group into flat rows.
+  // CC keeps interrupt_agent exposed (its frozen tool order includes the four
+  // control tools); upstream standard sets interrupt: false.
+  'tool-subagent-control': 'CC keeps interrupt_agent exposed (interrupt: true); upstream standard sets false',
+  // CC surfaces subagents through its own @dsh-cc subagent tool rows, so the
+  // upstream rows stay disabled while adopting the upstream config shape.
+  'tool-subagent': 'CC surfaces subagents through its own tool rows (disabled, upstream config shape)',
+  'tool-subagent-fork': 'CC surfaces subagents through its own tool rows (disabled, upstream config shape)',
+  // CC-only opt-in provider rows (disabled), no upstream counterpart.
+  'tool-subagent-codex': 'CC-only opt-in provider row (disabled)',
+  'tool-subagent-claude-code': 'CC-only opt-in provider row (disabled)',
+  // Upstream-only surface CC does not adopt (its presets omit it).
+  'progress-updates': 'upstream-only surface without CC parity',
   // fetch: false — cc-services tool-web-fetch owns the model-facing tool.
   'tool-web': 'fetch disabled, searchTimeoutMs carried forward',
 }

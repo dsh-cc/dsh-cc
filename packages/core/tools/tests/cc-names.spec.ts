@@ -23,9 +23,9 @@ const AUTHORITATIVE_HARNESS_TOOLS = [
   'EnterWorktree', 'ExitWorktree', 'NotebookEdit', 'Sleep', 'ToolSearch',
   'ask_user_question', 'bash', 'create_goal', 'edit', 'exit_plan_mode',
   'get_goal', 'glob', 'grep', 'interrupt_agent', 'job_kill', 'job_list',
-  'job_output', 'list_agents', 'ralph', 'read', 'read_image', 'send_message',
+  'job_output', 'list_agents', 'read', 'read_image', 'send_message',
   'skill', 'subagent', 'subagent_fork', 'todo_write', 'update_goal',
-  'wait_agent', 'web_fetch', 'web_search', 'workflow', 'write',
+  'wait_agent', 'web_fetch', 'web_search', 'write',
 ]
 
 describe('CC_TO_HARNESS_TOOLS', () => {
@@ -144,6 +144,5 @@ describe('ccCanonicalToolName', () => {
   it('passes an already-CC or harness-only name through unchanged', () => {
     expect(ccCanonicalToolName('Bash')).toBe('Bash')
     expect(ccCanonicalToolName('pwsh')).toBe('pwsh')
-    expect(ccCanonicalToolName('ralph')).toBe('ralph')
   })
 })

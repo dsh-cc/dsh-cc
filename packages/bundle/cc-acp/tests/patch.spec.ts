@@ -25,7 +25,6 @@ describe('cc-acp bundle patch', () => {
       'tool-str-replace-editor', 'skill-filesystem', 'tool-skill', 'tool-goal',
       'plan-mode', 'compaction-basic', 'command-compact', 'tool-result-pruner',
       'tool-subagent-control', 'tool-subagent', 'tool-subagent-fork',
-      'workflow-worker-thread', 'tool-workflow', 'tool-ralph',
       'agent-instructions', 'tool-todo', 'tool-web',
     ]) {
       expect(ids, id).not.toContain(id)
