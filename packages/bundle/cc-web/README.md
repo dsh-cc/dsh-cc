@@ -16,7 +16,7 @@ dsh web
 
 ## Requirements
 
-- dsh `>= 0.3.0-alpha.1`.
+- dsh `>= 0.4.0-alpha.1`.
 - `@dsh-cc/cli` is not needed: the launcher is TUI-only, and the `web` profile installs this one package.
 
 ## What it provides

@@ -97,7 +97,7 @@
     "@dsh-cc/workflow-journal": "workspace:^"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tool-schedule": ">=0.3.0-alpha.1"
+    "@deepseek-ai/dsh-tool-schedule": ">=0.4.0-alpha.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "link:../../../../deepseek-harness/vendor/cordis",

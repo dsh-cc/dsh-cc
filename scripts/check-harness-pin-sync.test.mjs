@@ -20,7 +20,7 @@ test('mismatch: exit 1 + named files (self-verified 2026-12-12)', () => {
     cpSync('scripts/check-harness-pin-sync.mjs', join(repo, 'scripts/check-harness-pin-sync.mjs'))
     const base = readFileSync('.github/workflows/presubmit.yml', 'utf8')
     writeFileSync(join(repo, '.github/workflows/presubmit.yml'), base)
-    writeFileSync(join(repo, '.github/workflows/formal-design.yml'), base.replace('741a7ae1a55f760398cf93ae3fd9dbd97cb07e90', '1234567890abcdef1234567890abcdef12345678'))
+    writeFileSync(join(repo, '.github/workflows/formal-design.yml'), base.replace('e018ed8b99eca2bef24dcd5299146e4e9ab002c4', '1234567890abcdef1234567890abcdef12345678'))
     const result = spawnSync(process.execPath, [join(repo, 'scripts/check-harness-pin-sync.mjs')], { encoding: 'utf8' })
     assert.equal(result.status, 1)
     assert.ok(result.stderr.includes('differs between workflows'))
