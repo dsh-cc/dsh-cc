@@ -12,9 +12,13 @@ those stay on `packages/preset/cc`.
 
 ## Boot
 
+> **Upgrading to harness 0.4.0-alpha.1?** Read the [versioned migration guide](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md) and back up `$DSH_HOME` **before** installing or launching. These are the exact pinned commands of that line; a bare add can select stable `latest`.
+
 ```sh
-dsh plugin --profile tui add @dsh-cc/bundle-permissions \
-  @dsh-cc/bundle-shell @dsh-cc/bundle-tui
+dsh plugin --profile tui add \
+  @dsh-cc/bundle-permissions@0.9.8-alpha.2 \
+  @dsh-cc/bundle-shell@0.9.8-alpha.2 \
+  @dsh-cc/bundle-tui@0.9.8-alpha.2
 dsh --profile tui
 ```
 

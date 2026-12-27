@@ -16,7 +16,9 @@
 
 ## 快速开始
 
-安装 DeepSeek Harness 和启动器。
+> **升级到 harness 0.4.0-alpha.1？** 请先阅读[版本化迁移指南](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md)并备份 `$DSH_HOME`，然后再安装或启动任何内容。指南的前两步覆盖备份和必须的覆盖配置修改；跳过这两步可能让存储对旧版 harness 不可读。
+
+以下命令是通用的稳定通道安装。0.4.0-alpha.1 迁移线的精确固定版本命令请见指南。
 
 ```sh
 npm install -g @deepseek-ai/dsh @dsh-cc/cli
@@ -51,6 +53,8 @@ dsh-cc
 
 ### 安装 profile
 
+> **安装或升级 profile 之前：** 请先阅读[版本化迁移指南](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md)并备份 `$DSH_HOME`。直接 `dsh plugin add` 可能选中稳定版 `latest`；指南给出了 0.4.0-alpha.1 迁移线的精确固定版本。
+
 启动器会创建 `tui` profile。也可以用以下命令直接安装其 bundles。
 
 ```sh
@@ -61,16 +65,16 @@ dsh plugin --profile tui add \
 dsh --profile tui
 ```
 
-Web UI 使用以下命令。
+Web UI 使用以下命令（固定到精确版本——直接 add 可能选中稳定版 `latest`）。
 
 ```sh
-dsh plugin --profile web add @dsh-cc/bundle-web
+dsh plugin --profile web add --save-exact @dsh-cc/bundle-web@0.9.8-alpha.2
 dsh web
 ```
 
 #### 迁移已有的 web profile
 
-已有的 web profile 由两个包的命令搭建，迁移时先退出 `dsh web`，再运行 `dsh plugin --profile web remove @dsh-cc/bundle-permissions @dsh-cc/bundle-shell`，然后运行 `dsh plugin --profile web add @dsh-cc/bundle-web`。有效的 profile 由基础行加上这一个聚合包组成；如果是手动注册、且没有匹配依赖的旧 bundle，需要编辑该 profile 的 package.json 将其删除。
+已有的 web profile 由两个包的命令搭建，迁移时先退出 `dsh web`，再运行 `dsh plugin --profile web remove @dsh-cc/bundle-permissions @dsh-cc/bundle-shell`，然后运行 `dsh plugin --profile web add --save-exact @dsh-cc/bundle-web@0.9.8-alpha.2`。请先阅读[版本化迁移指南](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md)并做好备份。有效的 profile 由基础行加上这一个聚合包组成；如果是手动注册、且没有匹配依赖的旧 bundle，需要编辑该 profile 的 package.json 将其删除。
 
 Web UI 不需要 `npm install -g @dsh-cc/cli`，启动器只服务 TUI。
 

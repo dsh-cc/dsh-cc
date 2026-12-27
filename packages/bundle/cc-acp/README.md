@@ -6,6 +6,8 @@ Agent Client Protocol (ACP) profile bundle for dsh, shipped as a single cordis b
 
 ## Usage
 
+> **Upgrading to harness 0.4.0-alpha.1?** Read the [versioned migration guide](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md) and back up `$DSH_HOME` **before** launching `dsh-cc acp`.
+
 The package has no importable API. It is consumed as a bundle patch via its `./cordis.patch.yml` export — normally through the `dsh-cc acp` launcher subcommand, which installs it into the `cc-acp` profile:
 
 ```yaml
