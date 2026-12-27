@@ -10,7 +10,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import {
-  MEMORY_WRITES_SCHEMA,
   MemoryIndexConflictError,
   carveEntrypointRoom,
   commitMemoryWrites,
@@ -28,6 +27,66 @@ import {
 } from '@dsh-cc/memory'
 import type { MemoryWrite } from '@dsh-cc/memory'
 
+/** Writes-envelope byte budget, enforced before `JSON.parse` (D2: 32 files x 64 KiB + 256 KiB decoded + escaping). */
+const WRITES_MAX_JSON_BYTES = 2 * 1024 * 1024
+
+/**
+ * Parse the fork's settled result into the writes envelope (D2 text-JSON
+ * protocol): require `stopReason === 'completed'`; join only `text` blocks of
+ * `result.output` in order with no inserted separator; reject content
+ * containing a `tool-call` block; trim; accept either the whole text as one
+ * JSON object or exactly one fenced ```json block containing one whole JSON
+ * object; enforce the byte budget BEFORE `JSON.parse`; validate the exact
+ * shape `{ writes: [{ path, content }] }` with no unknown keys.
+ * @returns the parsed envelope, or undefined on any failure (the failed-job path).
+ */
+function parseWritesEnvelope(
+  result: { stopReason?: string; output?: readonly { type: string }[] },
+): unknown {
+  if (result.stopReason !== 'completed' || !Array.isArray(result.output)) return undefined
+  if (result.output.some(block => block?.type === 'tool-call')) return undefined
+  const text = result.output
+    .filter(block => block?.type === 'text')
+    .map(block => (block as { text?: unknown }).text)
+    .filter((text): text is string => typeof text === 'string')
+    .join('')
+    .trim()
+  const extracted = extractJsonObject(text)
+  if (extracted === undefined) return undefined
+  if (Buffer.byteLength(extracted, 'utf8') > WRITES_MAX_JSON_BYTES) return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(extracted)
+  } catch {
+    return undefined
+  }
+  return isWritesEnvelope(parsed) ? parsed : undefined
+}
+
+/** Accept the whole text as one JSON object, or exactly one ```json fence containing one. */
+function extractJsonObject(text: string): string | undefined {
+  if (text.length === 0) return undefined
+  const direct = /^\s*(\{[\s\S]*\})\s*$/u.exec(text)
+  if (direct !== null) return direct[1]
+  const fences = [...text.matchAll(/```json\s*([\s\S]*?)```/gu)]
+  if (fences.length === 1) return fences[0]![1]!.trim()
+  return undefined
+}
+
+/** Exact-shape guard: `{ writes: [{ path: string, content: string }] }`, no unknown keys. */
+function isWritesEnvelope(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const keys = Object.keys(value)
+  if (keys.length !== 1 || keys[0] !== 'writes') return false
+  const writes = (value as { writes?: unknown }).writes
+  if (!Array.isArray(writes)) return false
+  return writes.every(entry =>
+    typeof entry === 'object' && entry !== null && !Array.isArray(entry)
+      && Object.keys(entry).length === 2
+      && typeof (entry as { path?: unknown }).path === 'string'
+      && typeof (entry as { content?: unknown }).content === 'string')
+}
+
 /** Structural subset of the subagent seam used here (rc.5 flat spec). */
 interface SubagentService {
   startActivation(spec: {
@@ -36,7 +95,6 @@ interface SubagentService {
     prompt: readonly { type: 'text'; text: string }[]
     parent: Agent
     maxDepth?: number
-    outputSchema?: Record<string, unknown>
     signal: AbortSignal
     delivery: 'parent' | 'caller'
   }): Promise<{ result: Promise<SubagentResultLike>; dispose(): Promise<void> }>
@@ -44,13 +102,13 @@ interface SubagentService {
 
 /**
  * The settled shape of a one-shot subagent run. The promise rejects only on
- * infrastructure faults; child-level failures (including "outputSchema was
- * requested but never reported", which upstream downgrades to `error`) arrive
- * as a resolved value and MUST be inspected here.
+ * infrastructure faults; child-level failures (including a final message that
+ * is not one JSON object — the D2 text-JSON protocol) arrive as a resolved
+ * value and MUST be inspected here.
  */
 interface SubagentResultLike {
-  readonly structured?: unknown
   readonly stopReason?: string
+  readonly output?: readonly { type: string }[]
 }
 
 /** The job-done outcome: resolves only, per the JobHooks contract. */
@@ -301,7 +359,7 @@ async function writeExtractionReport(
 
 /**
  * Start a memory-scoped forked subagent as a background job. The fork reports
- * its file set via `outputSchema`; on settlement the plugin validates the
+ * its file set as one JSON object in the final text message; on settlement the plugin validates the
  * batch and writes it host-side under a policy confined to `dir`. Resolves to
  * a control object with an abort hook and a settle promise (true only when
  * the reported writes were validated and persisted).
@@ -346,7 +404,6 @@ export async function startMemoryJob(
     // against the CHILD's resolved depth (parent + 1); a top-level parent's
     // child resolves to 1 and passes, a grandchild to 2 is rejected.
     maxDepth: 1,
-    outputSchema: MEMORY_WRITES_SCHEMA,
     delivery: 'caller',
   })
   // Kill the running fork exactly once (idempotent upstream): on abort, on
@@ -363,6 +420,10 @@ export async function startMemoryJob(
       if (res?.stopReason !== 'completed') {
         return { status: 'failed', detail: `memory fork ended with stopReason ${String(res?.stopReason)}` }
       }
+      const structured = parseWritesEnvelope(res)
+      if (structured === undefined) {
+        return { status: 'failed', detail: 'memory fork did not report one JSON object as its final message' }
+      }
       if (fs === undefined) {
         return { status: 'failed', detail: 'fs seam unavailable for memory write-back' }
       }
@@ -370,7 +431,7 @@ export async function startMemoryJob(
         await writeBackReport(
           fs,
           dir,
-          res.structured,
+          structured,
           baselineIndex,
           label,
           (message: string) => { ctx.logger.warn(message) },

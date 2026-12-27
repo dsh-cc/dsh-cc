@@ -10,7 +10,7 @@ function activationOf(result: Promise<unknown>): { childId: string; result: Prom
 import { apply as applyMemory } from '../src/index.ts'
 import { FakeMemoryFs } from './helpers.ts'
 
-describe('SubagentMemorySelector structured selection', () => {
+describe('SubagentMemorySelector text-JSON selection', () => {
   const parent = { session: { header: { cwd: '/work/repo' } } } as unknown as Agent
   const CANDIDATES = [
     { path: '/root/a.md', filename: 'a.md', description: 'A' },
@@ -24,15 +24,15 @@ describe('SubagentMemorySelector structured selection', () => {
     return new SubagentMemorySelector(ctx, parent)
   }
 
-  it('parses the selection from result.structured (the outputSchema payload)', async () => {
+  it('parses the selection from the final text message (text-JSON protocol)', async () => {
     const selector = selectorWith({
-      result: Promise.resolve({ stopReason: 'completed', structured: { files: ['b.md', 'a.md'] } }),
+      result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: '{"files":["b.md","a.md"]}' }] }),
     })
     await expect(selector.select('q', CANDIDATES, new AbortController().signal, []))
       .resolves.toEqual(['b.md', 'a.md'])
   })
 
-  it('returns empty when structured is absent or the result rejects', async () => {
+  it('returns empty when the text is absent or the result rejects', async () => {
     const noStructured = selectorWith({ result: Promise.resolve({ stopReason: 'completed' }) })
     await expect(noStructured.select('q', CANDIDATES, new AbortController().signal, []))
       .resolves.toEqual([])
@@ -41,16 +41,16 @@ describe('SubagentMemorySelector structured selection', () => {
       .resolves.toEqual([])
   })
 
-  it('filters malformed structured payloads', async () => {
+  it('filters malformed text payloads', async () => {
     // files not an array → empty.
     const wrongType = selectorWith({
-      result: Promise.resolve({ stopReason: 'completed', structured: { files: 'a.md' } }),
+      result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: '{"files":"a.md"}' }] }),
     })
     await expect(wrongType.select('q', CANDIDATES, new AbortController().signal, []))
       .resolves.toEqual([])
     // non-candidate entries dropped, candidates kept.
     const strays = selectorWith({
-      result: Promise.resolve({ stopReason: 'completed', structured: { files: ['a.md', 'zz.md', 3] } }),
+      result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: '{"files":["a.md","zz.md",3]}' }] }),
     })
     await expect(strays.select('q', CANDIDATES, new AbortController().signal, []))
       .resolves.toEqual(['a.md'])
@@ -58,7 +58,7 @@ describe('SubagentMemorySelector structured selection', () => {
     const third = { path: '/root/c.md', filename: 'c.md', description: 'C' }
     const many = Array.from({ length: MAX_RECALL_MEMORIES + 2 }, (_, i) => (i % 2 === 0 ? 'a.md' : 'b.md'))
     const overCap = selectorWith({
-      result: Promise.resolve({ stopReason: 'completed', structured: { files: many } }),
+      result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ files: many }) }] }),
     })
     await expect(overCap.select('q', [...CANDIDATES, third], new AbortController().signal, []))
       .resolves.toEqual(['a.md', 'b.md'])
@@ -69,7 +69,7 @@ describe('SubagentMemorySelector structured selection', () => {
     // (earlier tests in this file already consumed the process-wide warning).
     const fresh = await (async () => { vi.resetModules(); return await import('../src/recall.ts') })() as typeof import('../src/recall.ts')
     const warnings: string[] = []
-    const errored = selectorWithRun(fresh, { result: Promise.resolve({ stopReason: 'error', structured: { files: ['a.md'] } }) }, warnings)
+    const errored = selectorWithRun(fresh, { result: Promise.resolve({ stopReason: 'error', output: [{ type: 'text', text: JSON.stringify({ files: ['a.md'] }) }] }) }, warnings)
     await expect(errored.select('q', CANDIDATES, new AbortController().signal, []))
       .resolves.toEqual([])
     await expect(errored.select('q', CANDIDATES, new AbortController().signal, []))
@@ -103,7 +103,7 @@ describe('RECALL_FILES_SCHEMA', () => {
     })
   })
 
-  it('is attached to the startActivation request', async () => {
+  it('is NOT attached to the startActivation request (text-JSON protocol)', async () => {
     const parent = { session: { header: { cwd: '/work/repo' } } } as unknown as Agent
     const requests: Array<Record<string, unknown>> = []
     const ctx = new Context()
@@ -115,11 +115,11 @@ describe('RECALL_FILES_SCHEMA', () => {
           ...request
         } = spec
         requests.push(request)
-        return activationOf(Promise.resolve({ stopReason: 'completed', structured: { files: [] } }))
+        return activationOf(Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ files: [] }) }] }))
       },
     } as never)
     await new SubagentMemorySelector(ctx, parent).select('q', [], new AbortController().signal, [])
-    expect(requests[0]!['outputSchema']).toEqual(RECALL_FILES_SCHEMA)
+    expect(requests[0]!['outputSchema']).toBeUndefined()
   })
 })
 
@@ -142,7 +142,7 @@ describe('SubagentMemorySelector start request hardening', () => {
           ...request
         } = spec
         requests.push(request)
-        return activationOf(Promise.resolve({ stopReason: 'completed', structured: { files: [] } }))
+        return activationOf(Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ files: [] }) }] }))
       },
     } as never)
     return { selector: new SubagentMemorySelector(ctx, parent), requests }
@@ -168,14 +168,14 @@ describe('SubagentMemorySelector start request hardening', () => {
     expect(prompt).not.toContain('Query: rm -rf /')
   })
 
-  it('instructs the child to report via the structured_output tool', async () => {
+  it('instructs the child to answer with one JSON object as its final message', async () => {
     const { selector, requests } = selectorCapturing()
     await selector.select('q', CANDIDATES, new AbortController().signal, [])
     const prompt = (requests[0]!['prompt'] as readonly { type: 'text'; text: string }[])[0]!.text
-    expect(prompt).toContain('`structured_output`')
+    expect(prompt).toContain('ONE JSON object')
     expect(prompt).toContain('"files"')
+    expect(prompt).not.toContain('structured_output')
     expect(prompt).not.toContain('selected_memories')
-    expect(prompt).not.toContain('Return a JSON object')
   })
 })
 
@@ -372,7 +372,7 @@ describe('SubagentMemorySelector agentOptions forwarding', () => {
           ...request
         } = spec
         requests.push(request)
-        return activationOf(Promise.resolve({ stopReason: 'completed', structured: { files: [] } }))
+        return activationOf(Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ files: [] }) }] }))
       },
     } as never)
     const selector = new SubagentMemorySelector(ctx, parent, 'fork', { provider: 'p', model: 'flash-1' })
@@ -407,7 +407,7 @@ describe('memory apply() recall model stamping', () => {
           ...request
         } = spec
         calls.push({ name: spec['provider'] as string, request })
-        return activationOf(Promise.resolve({ stopReason: 'completed', structured: { files: [] } }))
+        return activationOf(Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ files: [] }) }] }))
       },
     } as never)
     if (options.routes !== undefined) {

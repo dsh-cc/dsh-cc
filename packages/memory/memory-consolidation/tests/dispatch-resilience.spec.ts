@@ -21,7 +21,6 @@ interface ActivationSpec {
   prompt: readonly { type: 'text'; text: string }[]
   parent: Agent
   maxDepth?: number
-  outputSchema?: Record<string, unknown>
   toolFilter?: unknown
   signal: AbortSignal
   delivery: string
@@ -80,7 +79,7 @@ const agent = fakeAgent()
 describe('startMemoryJob dispatch (rc.5 activation contract)', () => {
   it('dispatches provider/label/schema through startActivation and reaches write-back, then disposes the one-shot fork', async () => {
     const ctx = new Context()
-    const subagents = activationSubagents(Promise.resolve({ structured: { writes: [{ path: 'topic-a.md', content: 'fact\n' }] }, stopReason: 'completed' }))
+    const subagents = activationSubagents(Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [{ path: 'topic-a.md', content: 'fact\n' }] }) }] }))
     const fs = makeFsMock()
     ctx.provide('subagents' as never, subagents as never)
     ctx.provide('fs' as never, fs as never)
@@ -95,7 +94,7 @@ describe('startMemoryJob dispatch (rc.5 activation contract)', () => {
     expect(spec.label).toBe('memory-consolidation')
     expect(spec.delivery).toBe('caller')
     expect(spec.maxDepth).toBe(1)
-    expect(spec.outputSchema).toBeDefined()
+    expect(spec.outputSchema).toBeUndefined()
     // rc.5: no toolFilter on the start spec (composition seam applies it).
     expect(spec.toolFilter).toBeUndefined()
     // One-shot dispose policy: the settled fork must not stay resident.
