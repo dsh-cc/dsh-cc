@@ -6,8 +6,7 @@ import type { ScopeKey, ScopeLayer } from '@deepseek-ai/dsh-scope'
 import { ToolExecutorUnavailableError } from './executor.ts'
 import type { ToolExecutor, ToolBatchInput, ToolBatchResult } from './executor.ts'
 import './events.ts'
-// FORK DRIFT: side-effectful load registers the Code Mode dispatch session
-// event types into KNOWN_SESSION_EVENT_TYPES (see types.ts).
+// FORK DRIFT: side-effectful load registers the Code Mode dispatch session event types into KNOWN_SESSION_EVENT_TYPES (see types.ts).
 import './types.ts'
 import { instrumentToolExecution } from './current-execution.ts'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
@@ -19,6 +18,7 @@ import {
   ToolRegistryUnavailableError,
 } from './registry.ts'
 import type { ToolRegistry, ToolSource } from './registry.ts'
+import { resolveSingleName, type SingleNameLayer, type SingleNameLayers } from './single-name.ts'
 import type {
   ToolDefinition, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial,
   ResolvedToolSet, ToolActivationContext, ToolRegistrationOptions,
@@ -403,7 +403,7 @@ export class ToolsService extends Service {
     }
     return { visible, registrations, knownNames, restrictableNames }
   }
-
+  getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined { return resolveSingleName(this.layers as unknown as SingleNameLayers<SingleNameLayer>, name, scope) }
   /**
    * Look up a tool as one scope sees it (scoped
    * shadows global; a restricted-away global reads as absent). Presenters pass
@@ -414,58 +414,6 @@ export class ToolsService extends Service {
    * @param toolSet - step admission; omit only to inspect registered definitions.
    * @returns the definition the scope resolves, or undefined when none is visible.
    */
-  /**
-   * Resolve the deciding candidate a scope sees, by name only (upstream's
-   * single-name resolution — the fork's whole-view enumeration stays inside
-   * `deriveView`): own-layer candidate first, then every chain restriction's
-   * `admits` gate, then ancestors nearest-first, then the global layer. A
-   * candidate merge across layers is NOT performed: the deciding layer's
-   * candidate wins exactly as upstream's walk does.
-   * @param name - tool name to resolve.
-   * @param scope - the viewing scope; omitted reads the unscoped view.
-   * @returns the deciding candidate, or undefined when a restriction denies
-   *   the name or no layer offers it.
-   */
-  getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined {
-    return resolveCandidate(name, this.candidateOf(name, scope))
-  }
-
-  /**
-   * Resolve ONE name's candidate across the layer chain, without the
-   * whole-view enumeration (upstream's single-name walk): own-layer candidate
-   * first, then every chain restriction's `admits` gate, then ancestors
-   * nearest-first, then the global layer.
-   * @param name - tool name to resolve.
-   * @param scope - the viewing scope; omitted reads the unscoped view.
-   * @returns the deciding candidate, or undefined when a restriction denies
-   *   the name or no layer offers it.
-   */
-  private candidateOf(name: string, scope?: ScopeKey): ToolDefinition | undefined {
-    const layers = this.layers.chainLayers(scope)
-    const own = this.layers.peek(scope)
-    const owned = this.candidateInLayer(name, own, scope)
-    if (owned !== undefined) return owned
-    if (!layers.every(layer => layer.admits(name))) return undefined
-    for (const layer of layers.toReversed()) {
-      if (layer === own) continue
-      const inherited = this.candidateInLayer(name, layer, scope)
-      if (inherited !== undefined) return inherited
-    }
-    return this.candidateInLayer(name, this.layers.global, scope)
-  }
-
-  /** One name's candidate in one layer: its registrations, then each inclusion's entries for this scope. */
-  private candidateInLayer(name: string, layer: ToolLayer | undefined, scope?: ScopeKey): ToolDefinition | undefined {
-    if (layer === undefined) return undefined
-    const registered = layer.tools.get(name)
-    if (registered !== undefined) return registered.definition
-    for (const source of layer.includes.values()) {
-      const found = source.getAll(scope).find(definition => definition.name === name)
-      if (found !== undefined) return found
-    }
-    return undefined
-  }
-
   get(name: string, scope?: ScopeKey, toolSet?: ResolvedToolSet): ToolDefinition | undefined {
     if (toolSet !== undefined) return toolSet.view(scope).get(name)
     const root = this.rootFor(scope)
