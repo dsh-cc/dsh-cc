@@ -109,7 +109,7 @@ describe('G-aux: every llm.stream caller is purpose-set, sessionless, the main l
       { file: 'harness:packages/core/agent-loop/src/agent.ts', cls: 'main-loop' },
       { file: 'harness:packages/experimental/auto-review/src/index.ts', cls: 'purpose' },
       { file: 'harness:packages/experimental/timeline/src/summary.ts', cls: 'purpose' },
-      { file: 'harness:packages/experimental/translator/src/deepseek.ts', cls: 'no-sessionId' },
+      { file: 'harness:packages/experimental/translator/src/llm.ts', cls: 'purpose' },
       { file: 'harness:packages/session/session-title-llm/src/index.ts', cls: 'purpose' },
     ])
   })
