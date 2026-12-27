@@ -78,6 +78,9 @@ export const EXCLUSIONS = [
   // Web-app already inserts `schedule → @deepseek-ai/dsh-schedule`; the shell
   // stub mount must not come along.
   { source: 'shell', container: 'insert', id: 'schedule', name: SCHEDULE_MOUNT_NAME },
+  // The base bundle already inserts the auxiliary-model-session-title slot;
+  // the shell's config restate (model: 'primary') is TUI/ACP-lane only.
+  { source: 'shell', container: 'insert', id: 'auxiliary-model-session-title' },
   // Two stale top-level disable rows whose targets do not exist on the pinned
   // floor: they would be warn-skipped no-ops.
   { source: 'shell', container: 'top-level', id: 'tool-executor-native' },

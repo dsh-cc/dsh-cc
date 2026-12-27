@@ -84,7 +84,7 @@ describe('@dsh-cc/bundle-web composed patch (T-C3)', () => {
   const emitted = readFileSync(OUTPUT, 'utf8')
 
   it('(a) each exclusion matches exactly one row of the rule sources', () => {
-    expect(EXCLUSIONS).toHaveLength(4)
+    expect(EXCLUSIONS).toHaveLength(5)
     for (const exclusion of EXCLUSIONS) {
       const matches = matchExclusion(sources[exclusion.source], exclusion)
       expect(matches, `${exclusion.source}/${exclusion.container}/${exclusion.id}`).toHaveLength(1)

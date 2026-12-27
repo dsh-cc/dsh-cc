@@ -225,6 +225,13 @@
 
 - insert:
     # Remount below (in the insert list) with fetch enabled and the fetch provider.
+    # Restate the stock auxiliary-model-session-title slot with a model-only
+    # preference (config-only patch shape; the stock row stays the sole
+    # preference owner — the CC provider binds 'builtin' and never registers).
+    - id: auxiliary-model-session-title
+      config:
+        model: 'primary'
+
     - id: tools-cc
       name: '@dsh-cc/tools'
 

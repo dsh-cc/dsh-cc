@@ -858,6 +858,9 @@ importers:
       '@deepseek-ai/dsh-agent-loop-testkit':
         specifier: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
         version: link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit
+      '@deepseek-ai/dsh-auxiliary-model':
+        specifier: link:../../../../deepseek-harness/packages/llm/auxiliary-model
+        version: link:../../../../deepseek-harness/packages/llm/auxiliary-model
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm

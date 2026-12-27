@@ -41,7 +41,8 @@
     "@deepseek-ai/dsh-session-title": "link:../../../../deepseek-harness/packages/session/session-title",
     "@deepseek-ai/dsh-session-title-llm": "link:../../../../deepseek-harness/packages/session/session-title-llm",
     "@deepseek-ai/schemastery": "link:../../../../deepseek-harness/vendor/schemastery",
-    "@dsh-cc/model-aliases": "workspace:^"
+    "@dsh-cc/model-aliases": "workspace:^",
+    "@deepseek-ai/dsh-auxiliary-model": "link:../../../../deepseek-harness/packages/llm/auxiliary-model"
   },
   "publishConfig": {
     "access": "public"

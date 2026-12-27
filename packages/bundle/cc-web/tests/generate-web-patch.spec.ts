@@ -43,8 +43,8 @@ describe('generate-web-patch (T-C2)', () => {
     expect(HARNESS_VERSION).toBe(HARNESS_PIN)
   })
 
-  it('(a) each of the four exclusions matches exactly one row in the sources', () => {
-    expect(EXCLUSIONS).toHaveLength(4)
+  it('(a) each of the five exclusions matches exactly one row in the sources', () => {
+    expect(EXCLUSIONS).toHaveLength(5)
     for (const exclusion of EXCLUSIONS) {
       const rows = sources[exclusion.source]
       expect(rows, `${exclusion.source} source rows`).toBeDefined()

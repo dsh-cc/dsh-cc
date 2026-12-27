@@ -45,9 +45,9 @@ async function executeBranch(ctx: Context, invocation: CommandInvocation): Promi
     const bound = view.persistedEventCount ?? view.seq
     await sessions.flush(source)
     const events = await view.readEvents(SessionLogOffset(0), bound)
-    let boundary: number | undefined
+    let boundary: (typeof events)[number]['seq'] | undefined
     for (let i = events.length - 1; i >= 0; i -= 1) {
-      if (events[i]!.type === 'turn/start') { boundary = events[i]!.seq as number; break }
+      if (events[i]!.type === 'turn/start') { boundary = events[i]!.seq; break }
     }
     if (boundary === undefined) {
       return { kind: 'success', text: formatBranchError('SESSION_EMPTY') }
