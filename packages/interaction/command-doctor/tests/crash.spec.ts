@@ -61,7 +61,7 @@ describe('crash isolation', () => {
       mountThrowing(ctx, seam, new Error(`kaboom-${seam}`))
     }
     const agent = await makeAgent(ctx)
-    await ctx.agents.register(agent)
+    ctx.agents.enter(agent)
     const execution = await ctx.commands.execute(agent, '/doctor', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
     const text = (execution?.result as { text: string }).text

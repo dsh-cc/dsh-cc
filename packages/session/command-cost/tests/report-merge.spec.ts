@@ -145,7 +145,7 @@ describe('/cost report merge', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(agent)
+    ctx.agents.enter(agent)
 
     // A ledger exists for this session id, but the invocation has no cwd to key
     // it: /cost must not guess process.cwd() and must not throw.

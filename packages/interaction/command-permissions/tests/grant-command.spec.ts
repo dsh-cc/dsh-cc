@@ -114,7 +114,7 @@ async function harness(face: Partial<GrantFace> = {}): Promise<{ ctx: Context; a
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  ctx.agents.enter(agent)
   return { ctx, agent, face: grants }
 }
 
@@ -199,7 +199,7 @@ describe('/permissions grant | grants | revoke (§3.3)', () => {
     await ctx.plugin(commandPermissions)
     const session = await liveSession(ctx, SessionId(`grant-noface-${Math.random()}`))
     const agent = { id: session.id, session, inject: () => {}, send: () => {} } as unknown as Agent
-    await ctx.agents.register(agent)
+    ctx.agents.enter(agent)
     const result = await run(ctx, agent, '/permissions grant d.json')
     expect(result.kind).toBe('error')
     expect((result as { text: string }).text).toContain('not available')

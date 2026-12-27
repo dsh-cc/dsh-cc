@@ -58,12 +58,20 @@ class MemorySettings extends SettingsProvider {
 }
 
 class FakeSettingsBuiltin extends Service {
+  constructor(ctx: ConstructorParameters<typeof Service>[0]) {
+    super(ctx, 'settings')
+  }
+
   configure(): { dispose(): void } {
     return { dispose() {} }
   }
 }
 
-class FakeLlmBuiltin extends Service {}
+class FakeLlmBuiltin extends Service {
+  constructor(ctx: ConstructorParameters<typeof Service>[0]) {
+    super(ctx, 'llm-pi-ai')
+  }
+}
 
 async function mount(opts: { userDoc?: Record<string, unknown> } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'llm-config-migration-')))

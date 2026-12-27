@@ -62,6 +62,10 @@ class MemorySettings extends SettingsProvider {
 }
 
 class FakeSettingsBuiltin extends Service {
+  constructor(ctx: ConstructorParameters<typeof Service>[0]) {
+    super(ctx, 'settings')
+  }
+
   configure(): { dispose(): void } {
     return { dispose() {} }
   }
@@ -69,7 +73,11 @@ class FakeSettingsBuiltin extends Service {
 
 /** Stand-in for the harness llm builtin: the editor contract only cares
  * that the row activates; the plugin body is irrelevant to these pins. */
-class FakeLlmBuiltin extends Service {}
+class FakeLlmBuiltin extends Service {
+  constructor(ctx: ConstructorParameters<typeof Service>[0]) {
+    super(ctx, 'llm-pi-ai')
+  }
+}
 
 /** Bundle defaults: the provider entry ships a full inherited providers map
  * (the models-catalog carrier for the preservation pins) and the

@@ -51,7 +51,7 @@ describe('@dsh-cc/command-doctor registration', () => {
     await ctx.plugin(AgentRegistry)
     const plugin = await ctx.plugin(commandDoctor)
     const agent = await makeAgent(ctx)
-    await ctx.agents.register(agent)
+    ctx.agents.enter(agent)
     expect(ctx.commands.find(agent, 'doctor')).toBeDefined()
     const execution = await ctx.commands.execute(agent, '/doctor', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
@@ -69,7 +69,7 @@ describe('@dsh-cc/command-doctor registration', () => {
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandDoctor)
     const agent = await makeAgent(ctx)
-    await ctx.agents.register(agent)
+    ctx.agents.enter(agent)
     const execution = await ctx.commands.execute(agent, '/doctor', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
     const text = (execution?.result as { text: string }).text
@@ -119,7 +119,7 @@ describe('/doctor help interception', () => {
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandDoctor)
     const agent = await makeAgent(ctx)
-    await ctx.agents.register(agent)
+    ctx.agents.enter(agent)
     const execution = await ctx.commands.execute(agent, '/doctor help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
     const text = execution?.result.text ?? ''
