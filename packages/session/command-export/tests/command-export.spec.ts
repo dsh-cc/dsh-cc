@@ -103,7 +103,7 @@ async function harness(overrides: unknown): Promise<{
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  ctx.agents.enter(agent)
   return { ctx, agent, session, plugin, config }
 }
 
@@ -245,7 +245,7 @@ describe('/export trailing help request', () => {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  ctx.agents.enter(agent)
   return agent
     const execution = await ctx.commands.execute(agent, '/export help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

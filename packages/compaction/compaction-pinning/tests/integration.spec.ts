@@ -8,7 +8,7 @@
  * projection registry, agent registry) + REAL `JsonlSessionPersistence` into a
  * temp root + REAL harness `BasicCompactionEngine` (`@deepseek-ai/dsh-compaction-basic`,
  * `auto: true` so its own `agent/pre-step` / `agent/request` /
- * `agent/request-error` listeners are the production ones) + the plugin under
+ * `agent/request-finish` listeners are the production ones) + the plugin under
  * test. Only the LLM is faked: one scripted `LlmAdapter` answers both the
  * conversation request and the engine's `purpose: 'compaction'` call, exactly
  * as the harness's own compaction specs do. Span selection, summarization
@@ -40,7 +40,7 @@ import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmAdapter, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmAdapter, LlmAttemptId, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk, UserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
@@ -336,6 +336,22 @@ describe('integration — harness pressure auto-compaction (same-step restore)',
       content: [{ type: 'text', text: 'small tail' }],
       source: { kind: 'user' },
     }), { surfaceOp: 'append' })
+    // The surface must end in an assistant reply for range selection to find
+    // a compactable span ending at it (upstream keepUnread semantics since the
+    // 0.3.0 line: unanswered user nodes alone yield no range).
+    rig.agent.session.append('step/start', { turn: 2, step: 2 })
+    rig.agent.session.append('request/header', { header: { config: { provider: 'mock', model: 'mock' } }, reason: 'initial' })
+    rig.agent.session.append('assistant/message', {
+      stream: [],
+      turn: 2,
+      step: 2,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'ack-2' }],
+        source: { kind: 'model', ...{ provider: 'mock', model: 'mock' } },
+      }),
+    }, { surfaceOp: 'append' })
+    rig.agent.session.append('step/end', { turn: 2, step: 2 })
 
     await runPreStep(rig, { turn: 2, step: 2 })
 
@@ -426,12 +442,16 @@ describe('integration — in-request retry paths (the accepted one-request gap)'
     // The loop's in-request recovery waterfall (compaction-basic registers the
     // overflow listener on it); the engine compacts and answers `retry`.
     const action = await agentEvents(rig.ctx, rig.agent).waterfall(
-      'agent/request-error',
+      'agent/request-finish',
       {
+        agent: rig.agent,
         turn: 2,
         step: 1,
-        provider: 'mock',
-        failure: { message: 'context window exceeded', code: CONTEXT_WINDOW_EXCEEDED_CODE },
+        attemptId: LlmAttemptId('attempt-overflow'),
+        config: { provider: 'mock', model: 'mock' },
+        reason: { kind: 'error', failure: { message: 'context window exceeded', code: CONTEXT_WINDOW_EXCEEDED_CODE } },
+        startTime: Date.now(),
+        endTime: Date.now(),
         retryPolicy: undefined,
         signal: new AbortController().signal,
       },

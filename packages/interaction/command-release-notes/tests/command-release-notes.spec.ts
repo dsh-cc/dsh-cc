@@ -46,7 +46,7 @@ async function harness(): Promise<{
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  ctx.agents.enter(agent)
   return { ctx, agent, plugin }
 }
 
@@ -135,7 +135,7 @@ describe('/release-notes trailing help request', () => {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  ctx.agents.enter(agent)
   return agent
     const execution = await ctx.commands.execute(agent, '/release-notes help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

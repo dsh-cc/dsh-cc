@@ -20,7 +20,7 @@
 
 import { loadSummaries, isCrusherStub, tusFramedSummary } from '@dsh-cc/tool-use-summary'
 import type { SummaryRow } from '@dsh-cc/tool-use-summary'
-import type { ContentBlock, Message } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, RequestMessage } from '@deepseek-ai/dsh-llm'
 
 /**
  * Durable probe record (capability-entry anchor). POSITIVE verdict: per
@@ -37,7 +37,7 @@ export const TUS_CONSUMER_PROBE =
 
 /** Minimal structural view of the upstream `SummarizationInput`. */
 interface SummarizationInputLike {
-  readonly messages: readonly Message[]
+  readonly messages: readonly RequestMessage[]
 }
 
 /** Plain text of a tool-result block. */

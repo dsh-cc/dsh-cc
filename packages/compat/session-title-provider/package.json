@@ -25,10 +25,10 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=0.2.0-rc.2",
-    "@deepseek-ai/dsh-llm": ">=0.3.0-alpha.1",
-    "@deepseek-ai/dsh-session": ">=0.3.0-alpha.1",
-    "@deepseek-ai/dsh-session-title": ">=0.3.0-alpha.1",
-    "@deepseek-ai/dsh-session-title-llm": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-llm": ">=0.4.0-alpha.1",
+    "@deepseek-ai/dsh-session": ">=0.4.0-alpha.1",
+    "@deepseek-ai/dsh-session-title": ">=0.4.0-alpha.1",
+    "@deepseek-ai/dsh-session-title-llm": ">=0.4.0-alpha.1",
     "@deepseek-ai/schemastery": "^3.18.1",
     "@dsh-cc/model-aliases": "workspace:^"
   },
@@ -41,7 +41,8 @@
     "@deepseek-ai/dsh-session-title": "link:../../../../deepseek-harness/packages/session/session-title",
     "@deepseek-ai/dsh-session-title-llm": "link:../../../../deepseek-harness/packages/session/session-title-llm",
     "@deepseek-ai/schemastery": "link:../../../../deepseek-harness/vendor/schemastery",
-    "@dsh-cc/model-aliases": "workspace:^"
+    "@dsh-cc/model-aliases": "workspace:^",
+    "@deepseek-ai/dsh-auxiliary-model": "link:../../../../deepseek-harness/packages/llm/auxiliary-model"
   },
   "publishConfig": {
     "access": "public"

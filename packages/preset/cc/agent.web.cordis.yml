@@ -41,12 +41,9 @@
           # Browser-side contribution names that throw on host-command
           # collisions.
           reservedCommandNames: [model, file]
-      # Web scopes for the two launch-directory consumers: without these the
-      # rows keep launch-directory discovery even though the preset is
-      # mounted per admission.
-      - id: tool-workflow-cc
-        config:
-          projectDiscovery: user-only
+      # Web scope for the launch-directory consumer: without this the row
+      # keeps launch-directory discovery even though the preset is mounted
+      # per admission.
       - id: cc-output-styles
         config:
           projectDiscovery: user-only

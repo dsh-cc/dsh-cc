@@ -171,8 +171,8 @@ describe('mode-aware wire contribution', () => {
     const assembly = await systemPrompt.assemble()
     expect(assembly.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')
-    expect(sdk?.text).toContain('declare const tools: {')
-    expect(sdk?.text).toContain('echo: {')
+    expect(sdk?.text).toContain('## Writing code for run_code')
+    expect(sdk?.text).toContain('tools.echo: (args: {')
     expect(sdk?.text).not.toContain('run_code:')
   })
 
@@ -222,8 +222,8 @@ describe('mode-aware wire contribution', () => {
     const assembly = await systemPrompt.assemble()
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
 
-    expect(sdk).toContain('deep_output: Record<string, JsonValue>;')
-    expect(sdk).toContain('deep_output: string | null')
+    expect(sdk).toContain('Record<string, JsonValue>')
+    expect(sdk).toContain('string | null')
   })
 
   it.each(['code', 'both'] as const)('treats expert assembly output as authoritative in mode %s', async (mode) => {
@@ -255,7 +255,7 @@ describe('mode-aware wire contribution', () => {
     const scoped = await systemPrompt.assemble({ scope: agent })
     const global = await systemPrompt.assemble()
     expect(scoped.sections.find(section => section.name === 'tools:sdk')?.text).toBe('SCOPED SDK')
-    expect(global.sections.find(section => section.name === 'tools:sdk')?.text).toContain('declare const tools:')
+    expect(global.sections.find(section => section.name === 'tools:sdk')?.text).toContain('## Writing code for run_code')
   })
 
   it("mode 'both' contributes every native schema plus run_code, and the SDK section", async () => {
@@ -278,7 +278,7 @@ describe('mode-aware wire contribution', () => {
       ? [RUN_CODE_NAME]
       : ['echo', RUN_CODE_NAME])
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
-    expect(sdk).toContain('echo: {')
+    expect(sdk).toContain('tools.echo: (args: {')
     expect(sdk).not.toContain('hidden:')
 
     runtime.behavior = request => Promise.resolve({
@@ -309,7 +309,7 @@ describe('mode-aware wire contribution', () => {
       : ['kept', RUN_CODE_NAME])
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
     expect(sdk).not.toContain('denied:')
-    expect(sdk).toContain('kept: {')
+    expect(sdk).toContain('tools.kept: (args: {')
 
     runtime.behavior = request => Promise.resolve({
       output: [],

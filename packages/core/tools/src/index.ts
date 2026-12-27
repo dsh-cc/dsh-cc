@@ -6,8 +6,7 @@ import type { ScopeKey, ScopeLayer } from '@deepseek-ai/dsh-scope'
 import { ToolExecutorUnavailableError } from './executor.ts'
 import type { ToolExecutor, ToolBatchInput, ToolBatchResult } from './executor.ts'
 import './events.ts'
-// FORK DRIFT: side-effectful load registers the Code Mode dispatch session
-// event types into KNOWN_SESSION_EVENT_TYPES (see types.ts).
+// FORK DRIFT: side-effectful load registers the Code Mode dispatch session event types into KNOWN_SESSION_EVENT_TYPES (see types.ts).
 import './types.ts'
 import { instrumentToolExecution } from './current-execution.ts'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
@@ -19,6 +18,7 @@ import {
   ToolRegistryUnavailableError,
 } from './registry.ts'
 import type { ToolRegistry, ToolSource } from './registry.ts'
+import { resolveSingleName, type SingleNameLayer, type SingleNameLayers } from './single-name.ts'
 import type {
   ToolDefinition, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial,
   ResolvedToolSet, ToolActivationContext, ToolRegistrationOptions,
@@ -151,7 +151,7 @@ export class ToolsService extends Service {
   private callingRoot = false
   /** The registrations each scope sees, which every selected root includes. */
   private readonly registrations: ToolSource = {
-    get: (name, scope) => this.view(scope).visible.get(name),
+    get: (name, scope) => this.getRegistration(name, scope),
     getAll: scope => [...this.view(scope).visible.values()],
   }
   /** Emit `tools/change` from this service's own context, which outlives a caller that unloads. */
@@ -403,7 +403,7 @@ export class ToolsService extends Service {
     }
     return { visible, registrations, knownNames, restrictableNames }
   }
-
+  getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined { return resolveSingleName(this.layers as unknown as SingleNameLayers<SingleNameLayer>, name, scope) }
   /**
    * Look up a tool as one scope sees it (scoped
    * shadows global; a restricted-away global reads as absent). Presenters pass

@@ -283,7 +283,7 @@ describe('/agents human command', () => {
     ctx.provide('ccContinuableDisposals', makeIdleDisposals())
     await ctx.plugin(commandAgents)
     const agent = await makeFakeAgent(ctx, `agents-${Math.random()}`)
-    await ctx.agents.register(agent)
+    ctx.agents.enter(agent)
     return { ctx, agent, services }
   }
 
@@ -303,7 +303,7 @@ describe('/agents human command', () => {
       { 'pinned-deny': { status: 'running' } },
     ))
     // Live child in the agents registry: makes the residency derive 'running'.
-    await ctx.agents.register(await makeFakeAgent(ctx, 'pinned-deny', 'running'))
+    ctx.agents.enter(await makeFakeAgent(ctx, 'pinned-deny', 'running'))
     const listText = await (ctx.commands.execute(agent, '/agents', [], new AbortController().signal) as Promise<{ result?: { text?: string } }>)
       .then(r => r.result?.text ?? '')
     expect(listText).toContain('[gate: WORKSPACE_CHANGED]')
@@ -332,7 +332,7 @@ describe('/agents human command', () => {
     ctx.provide('ccContinuableDisposals', makeIdleDisposals())
     await ctx.plugin(commandAgents)
     const agent = await makeFakeAgent(ctx, `agents-degraded-${Math.random()}`)
-    await ctx.agents.register(agent)
+    ctx.agents.enter(agent)
     const text = await (ctx.commands.execute(agent, '/agents', [], new AbortController().signal) as Promise<{ result?: { text?: string } }>)
       .then(r => r.result?.text ?? '')
     expect(text).toBe('No background agents.')
@@ -349,7 +349,7 @@ describe('/agents help interception', () => {
     ctx.provide('ccContinuableDisposals', makeIdleDisposals())
     await ctx.plugin(commandAgents)
     const agent = await makeFakeAgent(ctx, `agents-help-${Math.random()}`)
-    await ctx.agents.register(agent)
+    ctx.agents.enter(agent)
     return { ctx, agent }
   }
 
@@ -427,7 +427,7 @@ describe('/agents release <id> (T20–T22)', () => {
       await ctx.plugin(commandAgents)
     }
     const agent = await makeFakeAgent(ctx, `rel-${Math.random()}`)
-    await ctx.agents.register(agent)
+    ctx.agents.enter(agent)
     const execute = (input: string, signal?: AbortSignal) =>
       (ctx.commands.execute(agent, input, [], signal ?? new AbortController().signal) as Promise<{ result?: { text?: string } }>)
         .then(r => r.result?.text ?? '')
@@ -451,7 +451,7 @@ describe('/agents release <id> (T20–T22)', () => {
       cancel: () => {}, runMaintenance: (task: (s: AbortSignal) => unknown) => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    return await ctx.agents.register(fake as unknown as Agent)
+    return ctx.agents.enter(fake as unknown as Agent)
   }
 
   it('T20 matrix: unknown-id / not-resident / idle / running / no-disposals / not-continuable / not-direct-child / catalog-unreadable', async () => {
@@ -538,7 +538,7 @@ describe('/agents release <id> (T20–T22)', () => {
     } satisfies ReleaseDisposalsLike)
     await ctx.plugin(commandAgents)
     const caller = await makeFakeAgent(ctx, `rel-x-${Math.random()}`)
-    await ctx.agents.register(caller)
+    ctx.agents.enter(caller)
     // A live agent whose status getter throws: the guarded registry read
     // degrades to unobservable end to end.
     const broken = {
@@ -552,7 +552,7 @@ describe('/agents release <id> (T20–T22)', () => {
       cancel: () => {}, runMaintenance: (task: (s: AbortSignal) => unknown) => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(broken as unknown as Agent)
+    ctx.agents.enter(broken as unknown as Agent)
     const text = await (ctx.commands.execute(caller, '/agents release c5', [], new AbortController().signal) as Promise<{ result?: { text?: string } }>)
       .then(r => r.result?.text ?? '')
     expect(text).toBe(
@@ -637,7 +637,7 @@ describe('/agents release <id> (T20–T22)', () => {
     ctx.provide('ccContinuableDisposals', makeIdleDisposals())
     await ctx.plugin(commandAgents)
     const caller = await makeFakeAgent(ctx, `tag-${Math.random()}`)
-    await ctx.agents.register(caller)
+    ctx.agents.enter(caller)
     await registerLive(ctx, 'live', 'running')
     const list = await (ctx.commands.execute(caller, '/agents', [], new AbortController().signal) as Promise<{ result?: { text?: string } }>)
       .then(r => r.result?.text ?? '')

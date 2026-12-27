@@ -16,14 +16,16 @@
 
 ## Quick start
 
-Install DeepSeek Harness and the launcher.
+> **Upgrading to harness 0.4.0-alpha.1?** Read the [versioned migration guide](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md) and back up `$DSH_HOME` **before** installing or launching anything. Its first two steps cover the backup and the required edits to your own overrides; skipping them can make your stores unreadable by the previous harness pin.
+
+The commands below are the generic stable-channel installs. For the exact pinned commands of the 0.4.0-alpha.1 migration line, use the guide.
 
 ```sh
 npm install -g @deepseek-ai/dsh @dsh-cc/cli
 dsh-cc
 ```
 
-Install harness `>= 0.3.0-alpha.1`. If dsh is an earlier version, the launcher stops with an upgrade message.
+Install harness `>= 0.4.0-alpha.1`. If dsh is an earlier version, the launcher stops with an upgrade message.
 
 dsh `0.2.2-rc.5` and older are incompatible with bundles released since v0.9.7; see the compatibility table.
 
@@ -51,6 +53,8 @@ Network errors and the npm/pnpm minimum-release-age limit can delay an update. P
 
 ### Profile installation
 
+> **Before installing or upgrading a profile:** read the [versioned migration guide](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md) and back up `$DSH_HOME` first. A bare `dsh plugin add` can select stable `latest`; the guide pins the exact harness and bundle versions for the 0.4.0-alpha.1 line.
+
 The launcher makes the `tui` profile. To install its bundles directly, use these commands.
 
 ```sh
@@ -61,16 +65,16 @@ dsh plugin --profile tui add \
 dsh --profile tui
 ```
 
-For the web UI, use these commands.
+For the web UI, use these commands (pinned to an exact version — a bare add can select stable `latest`).
 
 ```sh
-dsh plugin --profile web add @dsh-cc/bundle-web
+dsh plugin --profile web add --save-exact @dsh-cc/bundle-web@0.9.8-alpha.2
 dsh web
 ```
 
 #### Migrating an existing web profile
 
-Existing web profiles built on the two-package command should quit `dsh web`, then `dsh plugin --profile web remove @dsh-cc/bundle-permissions @dsh-cc/bundle-shell`, then `dsh plugin --profile web add @dsh-cc/bundle-web`. A valid profile includes the floor rows plus the one aggregate; a hand-registered old bundle without a matching dependency must be removed by editing the profile's package.json.
+Existing web profiles built on the two-package command should quit `dsh web`, then `dsh plugin --profile web remove @dsh-cc/bundle-permissions @dsh-cc/bundle-shell`, then `dsh plugin --profile web add --save-exact @dsh-cc/bundle-web@0.9.8-alpha.2`. Read the [versioned migration guide](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md) and back up first. A valid profile includes the floor rows plus the one aggregate; a hand-registered old bundle without a matching dependency must be removed by editing the profile's package.json.
 
 The web UI does not need `npm install -g @dsh-cc/cli`; the launcher is TUI-only.
 
@@ -232,7 +236,7 @@ This project uses dsh-cc for development. Its model routes are user configuratio
 <!-- parity:matrix:start -->
 | Category | Full | Partial | Missing | Non-goal |
 | --- | --- | --- | --- | --- |
-| Engine subsystems | 11 | 31 | 7 | 2 |
+| Engine subsystems | 10 | 30 | 9 | 2 |
 | Hook events | 9 | 10 | 14 | 0 |
 | Command surface | 22 | 11 | 4 | 1 |
 | Sessions and context | 0 | 2 | 1 | 0 |

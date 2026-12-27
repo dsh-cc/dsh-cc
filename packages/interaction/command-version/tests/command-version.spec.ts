@@ -43,7 +43,7 @@ async function makeAgent(ctx: Context): Promise<Agent> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  ctx.agents.enter(agent)
   return agent
 }
 
@@ -132,7 +132,7 @@ describe('/version trailing help request', () => {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  ctx.agents.enter(agent)
   return agent
     const execution = await ctx.commands.execute(agent, '/version help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

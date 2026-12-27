@@ -61,7 +61,7 @@ async function harness(): Promise<{ ctx: Context; agent: Agent }> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  ctx.agents.enter(agent)
   return { ctx, agent }
 }
 

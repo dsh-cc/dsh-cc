@@ -249,7 +249,7 @@ describe('dream bounded retry (design §4.2)', () => {
         messageId: 'job-m',
         dispose: () => Promise.resolve(),
         result: Promise.resolve({
-          structured: { writes: [{ path: 'MEMORY.md', content: '# index\n' }, { path: 'topic-a.md', content: 'fact\n' }] },
+          stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [{ path: 'MEMORY.md', content: '# index\n' }, { path: 'topic-a.md', content: 'fact\n' }] }) }],
           stopReason: 'completed',
         }),
       }

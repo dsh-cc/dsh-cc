@@ -82,6 +82,7 @@ const FORK_ONLY_FILES = [
   'sdk-schema.ts', // fork-owned ToolSdkSchema declaration (the upstream type cannot be imported; see ptc-renderers.ts)
   'types.ts', // durable tool/code-dispatch* session-event payloads + KNOWN registration
   'ptc-renderers.ts', // runtime load of the upstream SDK renderers with locally-owned types — the upstream .d.ts chain re-augments Context.tools and collides with this fork's own augmentation
+  'single-name.ts', // upstream getRegistration's single-name layer walk, extracted so index.ts stays within the file-size ratchet
 ]
 
 /** Lines that carry no behavior: pure structure left behind by an added block. */
@@ -442,8 +443,10 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "return new Map(this.callRoot(() => resolveToolList(this.selectRoot(scope).getAll(scope))).map(definition => [definition.name, definition]))",
       "return root === undefined ? [...this.view(scope).visible.values()] : this.callRoot(() => resolveToolList(this.selectRoot(scope).getAll(scope)))",
       "const keys: object[] = [...scopeChainOf(scope), this.unscoped]",
+      "getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined { return resolveSingleName(this.layers as unknown as SingleNameLayers<SingleNameLayer>, name, scope) }",
     ],
     upstreamOnly: [
+      "getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined {",
       "import { Service } from '@deepseek-ai/cordis'",
       "import type { Context } from '@deepseek-ai/cordis'",
       "import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'",
@@ -563,6 +566,15 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "export type { ToolStep } from './step.ts'",
       "export type { AgentToolRegistry } from './agent-tools.ts'",
       "export type { NativeToolRegistry } from './native-registry.ts'",
+      "if (layer === undefined) return undefined",
+      "const registered = layer.tools.get(name)",
+      "if (registered !== undefined) return registered.definition",
+      "for (const source of layer.includes.values()) {",
+      "const found = source.getAll(scope).find(definition => definition.name === name)",
+      "if (found !== undefined) return found",
+      "return undefined",
+      "const available = new Set(tools.filter(tool => this.getRegistration(tool.name, context.scope) === tool).map(tool => tool.name))",
+      "if (this.getRegistration(exec.name, exec.agent) === undefined) return undefined",
     ],
   },
   'src/json-schema.ts': {

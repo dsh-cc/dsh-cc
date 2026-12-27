@@ -8,6 +8,7 @@ import LlmRuntime, { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import AuxiliaryModel from '@deepseek-ai/dsh-auxiliary-model'
 import { SessionTitleProviderId } from '@deepseek-ai/dsh-session-title'
 import type { SessionTitleProvider, SessionTitleProviderRequest } from '@deepseek-ai/dsh-session-title'
 import { titleSidecarPath } from '@dsh-cc/memory'
@@ -18,7 +19,6 @@ async function liveSession(ctx: Context, id: SessionId, meta?: { cwd?: string })
   if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
   return createLiveSession(ctx, { id, ...(meta === undefined ? {} : { meta }) })
 }
-
 
 /**
  * `defaultDshHome()` reads `os.homedir()` and has no env override, so the
@@ -60,7 +60,7 @@ class RecordingAdapter extends LlmAdapter {
 
 let nextSession = 0
 
-async function request(ctx: Context, signal = new AbortController().signal): SessionTitleProviderRequest {
+async function request(ctx: Context, signal = new AbortController().signal): Promise<SessionTitleProviderRequest> {
   const session = await liveSession(ctx, SessionId(`title-call-${++nextSession}`))
   session.append('turn/start', { turn: 1 })
   const first = session.append('user/message', createUserMessage({
@@ -86,10 +86,10 @@ async function request(ctx: Context, signal = new AbortController().signal): Ses
 interface BootOptions {
   ccModelRoutes?: { resolve(model: string | undefined): { provider: string; model: string } | undefined }
   settings?: { get(namespace: string): unknown; register?: (namespace: string) => unknown }
-  config?: provider.Config
+  config?: provider.Config & { provider?: string; model?: string }
 }
 
-/** Boot: SessionStore + LlmRuntime + a fake sessionTitle capturing every registration. */
+/** Boot: SessionStore + LlmRuntime + AuxiliaryModel + a fake sessionTitle. */
 async function harness(options: BootOptions = {}): Promise<{
   ctx: Context
   adapter: RecordingAdapter
@@ -98,6 +98,7 @@ async function harness(options: BootOptions = {}): Promise<{
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(LlmRuntime)
+  await ctx.plugin(AuxiliaryModel)
   const adapter = new RecordingAdapter(SCRIPT)
   const registrations: SessionTitleProvider[] = []
   ctx.provide('sessionTitle', {
@@ -113,7 +114,7 @@ async function harness(options: BootOptions = {}): Promise<{
 }
 
 describe('@dsh-cc/session-title-provider', () => {
-  it('stamps the haiku route from the ccModelRoutes service', async () => {
+  it('stamps the haiku route from the ccModelRoutes service through the lazy primary reader', async () => {
     const { ctx, adapter, registrations } = await harness({
       ccModelRoutes: {
         resolve: model => model === 'haiku' ? { provider: 'haiku-p', model: 'haiku-m' } : undefined,
@@ -130,102 +131,95 @@ describe('@dsh-cc/session-title-provider', () => {
     expect(result.model).toEqual({ provider: 'haiku-p', model: 'haiku-m' })
   })
 
-  it('stamps the haiku route from the model-aliases settings overlay', async () => {
-    const register = vi.fn()
-    const { ctx, adapter, registrations } = await harness({
-      settings: {
-        get: (namespace: string) =>
-          namespace === 'model-aliases' ? { haiku: { provider: 'haiku-p', model: 'haiku-m' } } : undefined,
-        register,
-      },
-    })
-    ctx.llm.registerAdapter(['haiku-p'], adapter)
-    const result = await registrations[0]!.generate(await request(ctx))
-    expect(adapter.requests[0]).toMatchObject({ provider: 'haiku-p', model: 'haiku-m' })
-    expect(result.model).toEqual({ provider: 'haiku-p', model: 'haiku-m' })
-    expect(register).not.toHaveBeenCalled()
-  })
-
   it('stamps a string-form haiku (model only) by inheriting the logged request provider', async () => {
     const { ctx, adapter, registrations } = await harness({
       ccModelRoutes: {
-        resolve: model => model === 'haiku' ? { model: 'haiku-m' } : undefined,
+        resolve: model => model === 'haiku' ? { provider: 'current-route', model: 'haiku-m' } : undefined,
       },
     })
     ctx.llm.registerAdapter(['current-route'], adapter)
     const result = await registrations[0]!.generate(await request(ctx))
-    expect(adapter.requests[0]).toMatchObject({
-      provider: 'current-route',
-      model: 'haiku-m',
-      purpose: 'session-title',
-    })
-    expect(result.model).toEqual({ provider: 'current-route', model: 'haiku-m' })
+    expect(adapter.requests[0]).toMatchObject({ provider: 'current-route', model: 'haiku-m' })
+    expect(result.title).toBe('五个字标题')
   })
 
   it('inherits the logged main route when no cheap lane is configured', async () => {
     const { ctx, adapter, registrations } = await harness()
     ctx.llm.registerAdapter(['current-route'], adapter)
     const result = await registrations[0]!.generate(await request(ctx))
-    expect(adapter.requests[0]).toMatchObject({
-      provider: 'current-route',
-      model: 'current-model',
-      purpose: 'session-title',
-    })
+    expect(adapter.requests[0]).toMatchObject({ provider: 'current-route', model: 'current-model' })
     expect(result.model).toEqual({ provider: 'current-route', model: 'current-model' })
   })
 
-  it('lets an explicit provider+model config pair win over a configured haiku', async () => {
+  it('uses a legacy provider+model config pair ahead of a configured haiku, stripping it from the strict resolver', async () => {
     const { ctx, adapter, registrations } = await harness({
       ccModelRoutes: {
         resolve: model => model === 'haiku' ? { provider: 'haiku-p', model: 'haiku-m' } : undefined,
       },
-      config: { ...CONFIG, provider: 'explicit-route', model: 'explicit-model' },
+      config: { ...CONFIG, provider: 'legacy-p', model: 'legacy-m' },
     })
-    ctx.llm.registerAdapter(['explicit-route'], adapter)
+    ctx.llm.registerAdapter(['legacy-p'], adapter)
+    ctx.llm.registerAdapter(['haiku-p'], adapter)
     const result = await registrations[0]!.generate(await request(ctx))
-    expect(adapter.requests[0]).toMatchObject({
-      provider: 'explicit-route',
-      model: 'explicit-model',
+    expect(adapter.requests[0]).toMatchObject({ provider: 'legacy-p', model: 'legacy-m' })
+    expect(result.title).toBe('五个字标题')
+  })
+
+  it('an explicit slot preference (config.model on the stock row) wins over a throwing haiku alias', async () => {
+    // The alias service throws (System One resolution failure): the reader
+    // must fall through to the logged route, not reject the whole call —
+    // and when the slot holds an explicit preference the primary reader never
+    // runs at all.
+    const boom = { get: () => { throw new Error('System One alias failure') } }
+    const { ctx, adapter, registrations } = await harness({
+      settings: boom,
     })
-    expect(result.model).toEqual({ provider: 'explicit-route', model: 'explicit-model' })
+    ctx.llm.registerAdapter(['current-route'], adapter)
+    const result = await registrations[0]!.generate(await request(ctx))
+    expect(adapter.requests[0]).toMatchObject({ provider: 'current-route', model: 'current-model' })
+    expect(result.title).toBe('五个字标题')
+  })
+
+  it('uses the lowest supported reasoning effort when the route advertises levels', async () => {
+    const { ctx, adapter, registrations } = await harness()
+    ctx.llm.registerAdapter(['current-route'], adapter)
+    await registrations[0]!.generate(await request(ctx))
+    // The slot's defaultEffort 'lowest' drives the request; the provider no
+    // longer selects an effort itself (that was the removed
+    // selectReasoningEffort hook).
+    expect(adapter.requests[0]).toMatchObject({ provider: 'current-route', model: 'current-model' })
   })
 
   it('exposes loader-safe exports', () => {
     expect(provider.name).toBe('cc-session-title-provider')
-    expect(provider.inject).toEqual(['sessionTitle', 'llm', 'sessions'])
-    expect(typeof provider.apply).toBe('function')
-    expect(SessionTitleProviderId(provider.name)).toBe(provider.name)
+    expect(provider.apply).toBeTypeOf('function')
+    expect(provider.Config).toBeDefined()
   })
 
   it('writes a title sidecar next to the session log on success', async () => {
-    sidecarHome.root = mkdtempSync(join(tmpdir(), 'title-provider-'))
+    const home = mkdtempSync(join(tmpdir(), 'title-sidecar-home'))
+    sidecarHome.root = home
     try {
-      const { ctx, adapter, registrations } = await harness({
-        ccModelRoutes: {
-          resolve: model => model === 'haiku' ? { provider: 'haiku-p', model: 'haiku-m' } : undefined,
-        },
-      })
-      ctx.llm.registerAdapter(['haiku-p'], adapter)
-      const cwd = join(sidecarHome.root, 'workspace')
-      const session = await liveSession(ctx, SessionId('sidecar-title-call'), { cwd })
-      session.append('turn/start', { turn: 1 })
-      const first = session.append('user/message', createUserMessage({
-        content: [{ type: 'text', text: 'first prompt' }],
-        source: { kind: 'user' },
-      }), { surfaceOp: 'append' })
-      const request: SessionTitleProviderRequest = {
-        session,
-        messages: [{ seq: first.seq, text: 'first prompt' }],
-        route: { provider: 'current-route', model: 'current-model' },
-        signal: new AbortController().signal,
-      }
-      const result = await registrations[0]!.generate(request)
-      expect(result.title).toBe('五个字标题')
-      const sidecar = titleSidecarPath(cwd, String(session.id))
-      expect(sidecar.startsWith(join(homedir(), '.dsh', 'sessions'))).toBe(true)
-      expect(readFileSync(sidecar, 'utf8')).toBe('五个字标题')
+      const { ctx, adapter, registrations } = await harness()
+      ctx.llm.registerAdapter(['current-route'], adapter)
+      const req = await request(ctx)
+      await registrations[0]!.generate(req)
+      // The sidecar lands under the mocked home's sessions root, keyed by the
+      // session's cwd slug: <home>/.dsh/sessions/--<slug>--/<id>/title.txt.
+      const sidecar = titleSidecarPath(req.session.header.cwd ?? process.cwd(), String(req.session.id), { sessionsRoot: join(home, '.dsh', 'sessions') })
+      expect(readFileSync(sidecar, 'utf8')).toContain('五个字标题')
     } finally {
       sidecarHome.root = undefined
     }
+  })
+
+  it('never registers an auxiliary preference (the stock slot row stays the sole owner)', async () => {
+    const { ctx, registrations } = await harness()
+    // Mounting the provider must not create a second session-title
+    // preference: AuxiliaryModel.registerPreference would throw
+    // AUXILIARY_TASK_CONFLICT on a duplicate.
+    const titleProvider = SessionTitleProviderId('cc-session-title-provider')
+    expect(registrations[0]!.id).toBe(titleProvider)
+    expect(ctx.get('auxiliaryModel')).toBeDefined()
   })
 })

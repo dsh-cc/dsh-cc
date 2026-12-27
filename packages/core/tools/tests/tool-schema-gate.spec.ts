@@ -24,7 +24,6 @@ import { apply as registerWebFetchTool } from '@dsh-cc/tool-web-fetch'
 import { apply as registerNotebookEditTool } from '@dsh-cc/tool-notebook-edit'
 import { apply as registerManageSkillTool } from '@dsh-cc/tool-manage-skill'
 import { apply as registerStructuredOutputTool } from '@dsh-cc/tool-structured-output'
-import { apply as registerWorkflowTool } from '@dsh-cc/tool-workflow'
 import { apply as applySkillRecommender } from '@dsh-cc/skill-recommender'
 import { apply as registerGitWorktreeTools } from '@dsh-cc/tool-git-worktree'
 import { registerMemorySaveTool } from '@dsh-cc/memory'
@@ -186,11 +185,6 @@ const TOOL_PACKAGE_MANIFEST: ManifestEntry[] = [
       }),
   },
   {
-    packageName: '@dsh-cc/tool-workflow',
-    registerFn: 'apply',
-    mount: (seam) => registerWorkflowTool(fakeContext(seam) as never),
-  },
-  {
     packageName: '@dsh-cc/tool-git-worktree',
     registerFn: 'apply',
     mount: (seam) => registerGitWorktreeTools(fakeContext(seam) as never),
@@ -289,7 +283,6 @@ const TOOL_SOURCE_CALLS: Record<string, number> = {
   'packages/core/tool-sleep/src/index.ts': 2,
   'packages/core/tool-structured-output/src/index.ts': 1,
   'packages/core/tool-web-fetch/src/index.ts': 2,
-  'packages/core/tool-workflow/src/index.ts': 2,
   'packages/core/tools/src/cc-executor.ts': 1,
 
   'packages/interaction/vwa-argument/src/init-tool.ts': 1,

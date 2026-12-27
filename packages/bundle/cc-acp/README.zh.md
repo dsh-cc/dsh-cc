@@ -6,6 +6,8 @@
 
 ## 用法
 
+> **升级到 harness 0.4.0-alpha.1？** 请先阅读[版本化迁移指南](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md)并备份 `$DSH_HOME`，然后再启动 `dsh-cc acp`。
+
 本包没有可导入的 API。它通过 `./cordis.patch.yml` 导出作为 bundle patch 消费——通常经由 `dsh-cc acp` 启动器子命令安装到 `cc-acp` profile：
 
 ```yaml

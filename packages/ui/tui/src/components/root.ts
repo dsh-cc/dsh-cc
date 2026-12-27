@@ -33,7 +33,6 @@ import { TuiAutocompleteProvider } from './completion.ts'
 import { DOUBLE_PRESS_WINDOW_MS, openSystemUrl, sanitizeWindowTitle, truncateActive } from './root-utils.ts'
 import { createEditorTheme, createTheme } from './theme.ts'
 import { TranscriptView } from './transcript.ts'
-import { attachWorkflowRow } from '../harness/workflow-row.ts'
 import { WorkingLine } from './working-line.ts'
 
 import type { BuildRootOptions, RootHandle } from './root-types.ts'
@@ -92,10 +91,6 @@ export function buildRoot(driver: Driver, opts: BuildRootOptions = {}): RootHand
 		() => tui.requestRender(),
 	)
 
-	// D2 workflow progress row (second WorkingLine; lifecycle fully inside
-	// harness/workflow-row.ts — start on first workflow/* event, stop on end).
-	const workflowRow = attachWorkflowRow(driver, theme.accent, theme.muted, () => tui.requestRender())
-
 	// Dynamic overlay slot (approval/question boxes). Cleared and rebuilt on
 	// every state change so they appear and disappear with the driver state.
 	const overlays = new Container()
@@ -138,7 +133,7 @@ export function buildRoot(driver: Driver, opts: BuildRootOptions = {}): RootHand
 	}(driver.statusLineIn(terminal.columns), 0, 0)
 
 	// Ordered chrome shared by the inline mount and the fullscreen exit replay.
-	const chrome: Component[] = [title, transcript, queueLine, todoLine, noticeLine, overlays, workingLine, workflowRow.line, editor, statusline]
+	const chrome: Component[] = [title, transcript, queueLine, todoLine, noticeLine, overlays, workingLine, editor, statusline]
 
 	if (tui instanceof TuiAltScreen) {
 		// Fullscreen (alternate screen): transcript scrolls inside the primary
@@ -158,7 +153,6 @@ export function buildRoot(driver: Driver, opts: BuildRootOptions = {}): RootHand
 		dock.addChild(noticeLine, { shrink: 1, minSize: 0 })
 		dock.addChild(overlays, { shrink: 1, minSize: 0 })
 		dock.addChild(workingLine, { shrink: 1, minSize: 0 })
-		dock.addChild(workflowRow.line, { shrink: 1, minSize: 0 })
 		dock.addChild(editor, { shrink: 1, minSize: 1 })
 		dock.addChild(statusline, { shrink: 1, minSize: 1 })
 		const layoutRoot = new VStack()
@@ -403,7 +397,6 @@ export function buildRoot(driver: Driver, opts: BuildRootOptions = {}): RootHand
 			// Stop the working line first: it must not tick after teardown —
 			// quit-mid-turn scrollback and the no-polling no-dangling invariant.
 			workingLine.stop()
-			workflowRow.dispose()
 			removeInputListener()
 			unsubscribe()
 		},

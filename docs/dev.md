@@ -205,7 +205,7 @@ alpha bump cannot drag the stable release line with it.
 | --- | --- | --- | --- |
 | latest | `main` | `3c8592f541` (0.3.0-rc.2) | `latest` |
 | next | `next` | `3c8592f541` (0.3.0-rc.2) | `next` |
-| alpha | `alpha` | `741a7ae1a5` (0.3.0-alpha.1) | `alpha` |
+| alpha | `alpha` | `e018ed8b99` (0.4.0-alpha.1) | `alpha` |
 
 The dist-tag column is the **publishing** target, not a claim that the branch
 and the dist-tag share a name: `rc` releases publish to `next` but are cut on
@@ -251,7 +251,7 @@ Rules:
   adaptation PR.
 - **Local work on a channel uses a pair worktree** (previous section) at that
   channel's ref: `scripts/mk-harness-pair.sh create pair-alpha --ref
-  0.3.0-alpha.1`. The shared sibling clone stays on the `main` line so
+  0.4.0-alpha.1`. The shared sibling clone stays on the `main` line so
   ordinary worktrees keep building against it.
 
 Publishing from a channel **is** wired (2026-12-15): `publish.yml` derives the

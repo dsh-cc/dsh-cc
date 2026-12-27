@@ -281,4 +281,14 @@ jobs:
           esac
           extra=()
           if [ "$PRERELEASE" = "true" ]; then extra+=(--prerelease); fi
+          # Alpha-only migration notice: prepend the versioned 0.4.0-alpha.1
+          # dsh-cc migration guide link ONLY for alpha-channel releases whose
+          # tag is the intended harness-0.4.0-alpha.1 migration release. An
+          # unconditional --notes would prepend an alpha guide link to every
+          # stable/next release body; the CLI prepends --notes text to the
+          # generated notes.
+          MIGRATION_ALPHA_TAG="v0.9.8-alpha.2"
+          if [ "$DIST_TAG" = "alpha" ] && [ "$TAG" = "$MIGRATION_ALPHA_TAG" ]; then
+            extra+=(--notes "**Upgrading to harness 0.4.0-alpha.1?** Read the [versioned dsh-cc migration guide](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md) and back up \$DSH_HOME before installing.")
+          fi
           gh release create "$TAG" ${extra[0]+"${extra[@]}"} --generate-notes --verify-tag

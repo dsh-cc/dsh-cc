@@ -176,7 +176,7 @@ async function seedFresh(root: string, n: number, startAt = Date.now()): Promise
 describe('agent/turn-stopping listener', () => {
   it('awaits the async subagents.start before reading run.result', async () => {
     const { ctx, subagents } = mount({ memoryHome: '/tmp/mem', dreamEnabled: false })
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent('/tmp'))
 
@@ -209,7 +209,7 @@ describe('agent/turn-stopping listener', () => {
 describe('agent/turn-stopping recursion & single-flight gates', () => {
   it('a subagent (delegationDepth 1) turn-end spawns nothing', async () => {
     const { ctx, subagents } = mount({ memoryHome: '/tmp/mem', dreamEnabled: false })
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent('/tmp', 1))
 
@@ -219,7 +219,7 @@ describe('agent/turn-stopping recursion & single-flight gates', () => {
 
   it('depth gate fails closed: invalid subagentDepth spawns nothing without throwing', async () => {
     const { ctx, subagents } = mount({ memoryHome: '/tmp/mem', dreamEnabled: false })
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
     const agent = fakeAgent('/tmp', -1) // delegates to delegationDepthOf, which throws
 
     await expect(stopTurn(ctx, agent)).resolves.toBeUndefined()
@@ -239,13 +239,13 @@ describe('agent/turn-stopping recursion & single-flight gates', () => {
 
     await vi.waitFor(() => expect(subagents.startActivation).toHaveBeenCalledTimes(1))
     expect(startMemoryJob).toHaveBeenCalledTimes(1)
-    pending.resolve({ structured: { writes: [] }, stopReason: 'completed' })
+    pending.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] })
   })
 
   it('content gate: no re-spawn on unchanged events, spawns again on growth', async () => {
     const { ctx, subagents } = mount({ memoryHome: '/tmp/mem', dreamEnabled: false })
     const agent = fakeAgent('/tmp')
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     // First turn: some events exist, spawns.
     agent.session.events.push({ source: 'user', message: 'a' } as never)
@@ -281,7 +281,7 @@ describe('agent/turn-stopping recursion & single-flight gates', () => {
       messageId: 'job-m',
       dispose: () => Promise.resolve(),
       result: Promise.resolve({
-        structured: { writes: [{ path: 'user-profile.md', content: 'body' }] },
+        output: [{ type: 'text', text: JSON.stringify({ writes: [{ path: 'user-profile.md', content: 'body' }] }) }],
         stopReason: 'completed',
       }),
     }))
@@ -321,7 +321,7 @@ describe('agent/turn-stopping recursion & single-flight gates', () => {
       messageId: 'job-m',
       dispose: () => Promise.resolve(),
       result: Promise.resolve({
-        structured: { writes: [{ path: '../escape.md', content: 'x' }] },
+        output: [{ type: 'text', text: JSON.stringify({ writes: [{ path: '../escape.md', content: 'x' }] }) }],
         stopReason: 'completed',
       }),
     }))
@@ -334,16 +334,16 @@ describe('agent/turn-stopping recursion & single-flight gates', () => {
     expect((b.fs as ReturnType<typeof makeFsMock>).backing.size).toBe(0)
   })
 
-  it('forwards maxDepth: 1 and the writes outputSchema on the subagent request', async () => {
+  it('forwards maxDepth: 1 and no outputSchema on the subagent request (text-JSON protocol)', async () => {
     const { ctx, subagents } = mount({ memoryHome: '/tmp/mem', dreamEnabled: false })
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent('/tmp'))
     await vi.waitFor(() => expect(subagents.startActivation).toHaveBeenCalledTimes(1))
 
     // rc.5 flat spec: request fields ride the activation spec top level.
     expect(subagents.startActivation.mock.calls[0][0]).toMatchObject({ maxDepth: 1 })
-    expect(subagents.startActivation.mock.calls[0][0].outputSchema).toBe(MEMORY_WRITES_SCHEMA)
+    expect(subagents.startActivation.mock.calls[0][0].outputSchema).toBeUndefined()
     expect(subagents.startActivation.mock.calls[0][0].provider).toBe('fork')
     expect(subagents.startActivation.mock.calls[0][0].delivery).toBe('caller')
   })
@@ -355,7 +355,7 @@ describe('agent/turn-stopping recursion & single-flight gates', () => {
       messageId: 'job-m',
       dispose: () => Promise.resolve(),
       result: Promise.resolve({
-        structured: { writes: [{ path: 'fact.md', content: 'body' }] },
+        output: [{ type: 'text', text: JSON.stringify({ writes: [{ path: 'fact.md', content: 'body' }] }) }],
         stopReason: 'completed',
       }),
     }))
@@ -389,7 +389,7 @@ describe('dream sessions gate (scanned session store)', () => {
     await seedFresh(tmpRoot, 5, NOW)
     // lastAt = 1000: only sessions created after it qualify.
     const { ctx, subagents, fs } = mount({ memoryHome: '/mem', fs: makeFsMock({ [LOCK]: '1\n1000\n' }), sessionsRoot: tmpRoot })
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent('/mem'))
 
@@ -428,7 +428,7 @@ describe('dream sessions gate (scanned session store)', () => {
       // fresh capture would fold it into the baseline and misclassify it as
       // model-seen; the retry must keep the original snapshot.
       fs.backing.set('/mem/projects/mem/MEMORY.md', `${seedIndex}- [late](late.md): late\n`)
-      return { childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }
+      return { childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }
     })
 
     await stopTurn(ctx, fakeAgent('/mem'))
@@ -440,7 +440,7 @@ describe('dream sessions gate (scanned session store)', () => {
   it('an empty store blocks the dream', async () => {
     await mkdir(tmpRoot, { recursive: true })
     const { ctx, subagents } = mount({ memoryHome: '/mem', sessionsRoot: tmpRoot })
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent('/mem'))
     await new Promise(r => setTimeout(r, 30))
@@ -452,7 +452,7 @@ describe('dream sessions gate (scanned session store)', () => {
     const missing = join(tmpRoot, 'absent')
     const { ctx, subagents } = mount({ memoryHome: '/mem', sessionsRoot: missing })
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent('/mem'))
     await new Promise(r => setTimeout(r, 30))
@@ -477,7 +477,7 @@ describe('dream sessions gate (scanned session store)', () => {
       },
     }
     const { ctx, subagents } = mount({ memoryHome: '/mem', fs, sessionsRoot: tmpRoot })
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent('/mem'))
     await stopTurn(ctx, fakeAgent('/mem'))
@@ -502,7 +502,7 @@ describe('dream sessions gate (scanned session store)', () => {
       fs: makeFsMock({ ['/mem/projects/mem2/.consolidation-lock']: '1\n1000\n' }),
     })
     const debugSpy = vi.spyOn(ctx.logger, 'debug')
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent('/mem'))
     await vi.waitFor(() => expect(startsWithLabel(subagents, 'memory-consolidation')).toBe(1), { timeout: 2000 })
@@ -543,7 +543,7 @@ describe('dream pressure marker (forced consolidation)', () => {
       childId: 'job-child',
       messageId: 'job-m',
       dispose: () => Promise.resolve(),
-      result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }),
+      result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }),
     }))
     await stopTurn(ctx, fakeAgent('/mem'))
     await vi.waitFor(() => expect(startsWithLabel(subagents, 'memory-consolidation')).toBe(1), { timeout: 2000 })
@@ -626,7 +626,7 @@ describe('dream pressure marker (forced consolidation)', () => {
     const t0 = Date.now()
     let clock = t0
     const dateSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock)
-    const dreamResult = deferred<{ structured: { writes: unknown[] }, stopReason: string }>()
+    const dreamResult = deferred<{ stopReason: string, output?: readonly { type: string }[] }>()
     subagents.startActivation.mockImplementation(async () => ({
       childId: 'job-child',
       messageId: 'job-m',
@@ -641,7 +641,7 @@ describe('dream pressure marker (forced consolidation)', () => {
       // A cap-rejected save arms the marker while the dream fork is running.
       fs.backing.set(PRESSURE, `${captured + 5000}\n0\n`)
       clock = t0 + COOLDOWN_MS + 1000
-      dreamResult.resolve({ structured: { writes: [] }, stopReason: 'completed' })
+      dreamResult.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] })
 
       // The newer arm survives; lastForcedAt is the COMPLETION time, not dream start.
       await vi.waitFor(() => {
@@ -657,7 +657,7 @@ describe('dream pressure marker (forced consolidation)', () => {
     // No marker at the dream's read: periodic mode, so any arm during the
     // dream is strictly newer than the captured (zero) arm.
     const { ctx, subagents, fs } = mount({ memoryHome: '/mem', fs: makeFsMock(), sessionsRoot: tmpRoot })
-    const dreamResult = deferred<{ structured: { writes: unknown[] }, stopReason: string }>()
+    const dreamResult = deferred<{ stopReason: string, output?: readonly { type: string }[] }>()
     subagents.startActivation.mockImplementation(async () => ({
       childId: 'job-child',
       messageId: 'job-m',
@@ -669,7 +669,7 @@ describe('dream pressure marker (forced consolidation)', () => {
     await vi.waitFor(() => expect(startsWithLabel(subagents, 'memory-consolidation')).toBe(1), { timeout: 2000 })
 
     fs.backing.set(PRESSURE, '500\n0\n')
-    dreamResult.resolve({ structured: { writes: [] }, stopReason: 'completed' })
+    dreamResult.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] })
 
     await vi.waitFor(() => {
       const tomb = (fs.backing.get(PRESSURE) ?? '').trim().split('\n').map(Number)
@@ -683,7 +683,7 @@ describe('dream pressure marker (forced consolidation)', () => {
     const captured = Date.now() - COOLDOWN_MS - 1000
     const marker = `${captured}\n0\n`
     const { ctx, subagents, fs } = pressureMount(marker)
-    const retryResult = deferred<{ structured: { writes: unknown[] }, stopReason: string }>()
+    const retryResult = deferred<{ stopReason: string, output?: readonly { type: string }[] }>()
     let calls = 0
     subagents.startActivation.mockImplementation(async () => {
       calls += 1
@@ -692,7 +692,7 @@ describe('dream pressure marker (forced consolidation)', () => {
         messageId: `job-m-${calls}`,
         dispose: () => Promise.resolve(),
         result: calls === 1
-          ? Promise.resolve({ structured: undefined, stopReason: 'error' })
+          ? Promise.resolve({ stopReason: 'error' })
           : retryResult.promise,
       }
     })
@@ -702,7 +702,7 @@ describe('dream pressure marker (forced consolidation)', () => {
 
     // The first attempt failed; a save arms the marker before the retry runs.
     fs.backing.set(PRESSURE, `${captured + 7000}\n0\n`)
-    retryResult.resolve({ structured: { writes: [] }, stopReason: 'completed' })
+    retryResult.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] })
 
     await vi.waitFor(() => {
       const tomb = (fs.backing.get(PRESSURE) ?? '').trim().split('\n').map(Number)
@@ -719,7 +719,7 @@ describe('dream pressure marker (forced consolidation)', () => {
       childId: 'job-child',
       messageId: 'job-m',
       dispose: () => Promise.resolve(),
-      result: Promise.resolve({ structured: undefined, stopReason: 'error' }),
+      result: Promise.resolve({ stopReason: 'error' }),
     }))
 
     await stopTurn(ctx, fakeAgent('/mem'))
@@ -776,7 +776,7 @@ describe('dream pressure marker (forced consolidation)', () => {
       },
     }
     const { ctx, subagents } = mount({ memoryHome: '/mem', fs, sessionsRoot: tmpRoot })
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent('/mem'))
     await stopTurn(ctx, fakeAgent('/mem'))
@@ -821,7 +821,7 @@ describe('extract-memories index injection', () => {
   it('injects the MEMORY.md index into the prompt under "Existing topics:"', async () => {
     const fs = makeFsMock({ [`${WS}/MEMORY.md`]: 'topic-a.md\n  - summary of a' })
     const { ctx, subagents } = mountExtract(fs)
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent(MEM))
     await vi.waitFor(() => expect(subagents.startActivation).toHaveBeenCalled())
@@ -835,7 +835,7 @@ describe('extract-memories index injection', () => {
     const seeded = '- [topic-a](topic-a.md): summary of a\n'
     const fs = makeFsMock({ [`${WS}/MEMORY.md`]: seeded })
     const { ctx, subagents } = mountExtract(fs)
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent(MEM))
     await vi.waitFor(() => expect(startMemoryJob).toHaveBeenCalledTimes(1))
@@ -850,7 +850,7 @@ describe('extract-memories index injection', () => {
     const big = Array.from({ length: 500 }, (_, i) => `line-${i}`).join('\n')
     const fs = makeFsMock({ [`${WS}/MEMORY.md`]: big })
     const { ctx, subagents } = mountExtract(fs)
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent(MEM))
     await vi.waitFor(() => expect(startMemoryJob).toHaveBeenCalledTimes(1))
@@ -866,7 +866,7 @@ describe('extract-memories index injection', () => {
   it('performs the MEMORY.md read before the subagent start', async () => {
     const fs = makeFsMock({ [`${WS}/MEMORY.md`]: 'topic-a.md' })
     const { ctx, subagents } = mountExtract(fs)
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent(MEM))
     await vi.waitFor(() => expect(subagents.startActivation).toHaveBeenCalled())
@@ -878,7 +878,7 @@ describe('extract-memories index injection', () => {
   it('falls back to listing topic .md files when MEMORY.md is absent', async () => {
     const fs = makeFsMock({ [`${WS}/topic-b.md`]: 'b', [`${WS}/topic-a.md`]: 'a' })
     const { ctx, subagents } = mountExtract(fs)
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent(MEM))
     await vi.waitFor(() => expect(subagents.startActivation).toHaveBeenCalled())
@@ -890,7 +890,7 @@ describe('extract-memories index injection', () => {
     // With neither an index nor topic files, the "(none yet)" placeholder shows.
     const fs2 = makeFsMock({})
     const c2 = mountExtract(fs2)
-    c2.subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    c2.subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
     await stopTurn(c2.ctx, fakeAgent(MEM))
     await vi.waitFor(() => expect(c2.subagents.startActivation).toHaveBeenCalled())
     expect(extractionPromptOf(c2.subagents)).toContain('(none yet)')
@@ -900,7 +900,7 @@ describe('extract-memories index injection', () => {
     const big = Array.from({ length: 500 }, (_, i) => `line-${i}`).join('\n')
     const fs = makeFsMock({ [`${WS}/MEMORY.md`]: big })
     const { ctx, subagents } = mountExtract(fs)
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent(MEM))
     await vi.waitFor(() => expect(subagents.startActivation).toHaveBeenCalled())
@@ -916,7 +916,7 @@ describe('extract-memories index injection', () => {
     const fs = makeFsMock({ [`${WS}/MEMORY.md`]: 'topic-a.md' })
     fs.readText.mockRejectedValueOnce(new Error('io gone'))
     const { ctx, subagents } = mountExtract(fs)
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await expect(stopTurn(ctx, fakeAgent(MEM))).resolves.toBeUndefined()
     await vi.waitFor(() => expect(subagents.startActivation).toHaveBeenCalledTimes(1))
@@ -927,7 +927,7 @@ describe('extract-memories index injection', () => {
 
   it('adds the read-scope and early-exit prompt contract lines', async () => {
     const { ctx, subagents } = mountExtract(makeFsMock())
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, fakeAgent(MEM))
     await vi.waitFor(() => expect(subagents.startActivation).toHaveBeenCalled())
@@ -946,7 +946,7 @@ describe('extract-memories index injection', () => {
       'system', 'system', 'system', 'system', 'system', 'system', 'system', 'system', 'system', 'system',
     ] as const
     const { ctx, subagents } = mountExtract(makeFsMock())
-    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }) }))
+    subagents.startActivation.mockImplementation(async () => ({ childId: 'job-child', messageId: 'job-m', dispose: () => Promise.resolve(), result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }) }))
 
     await stopTurn(ctx, agentWithTypes(types))
     await vi.waitFor(() => expect(subagents.startActivation).toHaveBeenCalled())
@@ -958,7 +958,7 @@ describe('extract-memories index injection', () => {
     const expected = [
       'You are consolidating persistent memory from past sessions. Distill durable facts and rewrite the memory directory `/mem`.',
       'The memory directory contains MEMORY.md (an index of topic files) and topic `.md` files with YAML frontmatter (name, description, type).',
-      'Return the complete rewritten file set via the `structured_output` tool as `{ "writes": [{ "path", "content" }] }` — flat `.md` filenames with complete bodies. Only the files you return are written; omitted files stay unchanged on disk.',
+      'Return the complete rewritten file set as ONE JSON object in your final message: `{ "writes": [{ "path", "content" }] }` — flat `.md` filenames with complete bodies, with no prose before or after the object. Only the files you return are written; omitted files stay unchanged on disk.',
       'Work in this order:',
       `1. Orient: list \`/mem\`, then read MEMORY.md and the topic files it points at — that is your primary review material.`,
       `2. Verify against reality: the fork's working directory IS the session's workspace. Before keeping any load-bearing fact, check it against the current codebase (paths, commands, behavior) with read/grep/glob. On a contradiction between two memories, fix the wrong side. Delete facts referencing things that no longer exist.`,
@@ -971,7 +971,7 @@ describe('extract-memories index injection', () => {
       '- s1',
       '- s2',
       '',
-      'FINAL CONTRACT: your turn is incomplete until you have called `structured_output` with the full report. Plans or findings narrated in prose without that call are discarded entirely — there is no partial credit, and no one will ask you twice.',
+      'FINAL CONTRACT: your turn is incomplete until your final message is exactly one JSON object `{ "writes": [...] }` carrying the full report. Plans or findings narrated in prose without that object are discarded entirely — there is no partial credit, and no one will ask you twice.',
     ].join('\n')
     const prompt = buildConsolidationPrompt('/mem', '/sessions-root', ['s1', 's2'])
     expect(prompt).toBe(expected)
@@ -1004,7 +1004,7 @@ describe('extraction ignores the fork index (2026-11-12 design §A)', () => {
       messageId: 'job-m',
       dispose: () => Promise.resolve(),
       result: Promise.resolve({
-        structured: { writes: [topicWrite, { path: 'MEMORY.md', content: overLimit }] },
+        output: [{ type: 'text', text: JSON.stringify({ writes: [topicWrite, { path: 'MEMORY.md', content: overLimit }] }) }],
         stopReason: 'completed',
       }),
     }))
@@ -1030,7 +1030,7 @@ describe('extraction ignores the fork index (2026-11-12 design §A)', () => {
       messageId: 'job-m',
       dispose: () => Promise.resolve(),
       result: Promise.resolve({
-        structured: { writes: [{ path: 'MEMORY.md', content: compliantIndex }, topicWrite] },
+        output: [{ type: 'text', text: JSON.stringify({ writes: [{ path: 'MEMORY.md', content: compliantIndex }, topicWrite] }) }],
         stopReason: 'completed',
       }),
     }))

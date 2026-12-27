@@ -98,10 +98,12 @@ This package does **not** ship a `dsh-tui` binary.
 
 ## `dsh-cc acp`
 
+> **Upgrading to harness 0.4.0-alpha.1?** Read the [versioned migration guide](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md) and back up `$DSH_HOME` **before** launching. The ACP lane shares the `$DSH_HOME` schedule store with the TUI lane; a first task write stamps it v3.
+
 `dsh-cc acp [...]` starts the Agent Client Protocol lane. The bin intercepts
 it before any TUI processing (`bin/dsh-cc.js:37-99`), bootstraps the separate
 `cc-acp` profile from the ACP floor bundles (`bootstrap.mjs:18-32`; the
-installed `@deepseek-ai/dsh-acp-app` is pinned at `0.2.2-rc.5`), then spawns
+installed `@deepseek-ai/dsh-acp-app` is pinned at `0.4.0-alpha.1`), then spawns
 `dsh --profile cc-acp` with the remaining arguments. Stdout belongs to the
 ACP NDJSON protocol, so bootstrap and install output goes to stderr, stdin is
 never consumed, and the child inherits stdio. No TUI flag processing runs on

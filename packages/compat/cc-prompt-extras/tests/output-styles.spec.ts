@@ -98,7 +98,7 @@ async function harness(config: Record<string, unknown> = {}, withSettings = true
   ctx.on('system-prompt/change', () => { count += 1 })
   await ctx.plugin(ccOutputStyles, config)
   const { agent } = await stubAgent(ctx, `cc-output-styles-${Math.random()}`)
-  await ctx.agents.register(agent)
+  ctx.agents.enter(agent)
   return { ctx, agent, changeCount: () => count }
 }
 

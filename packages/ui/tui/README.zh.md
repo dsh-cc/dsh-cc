@@ -10,9 +10,13 @@
 
 ## 启动
 
+> **升级到 harness 0.4.0-alpha.1？** 请先阅读[版本化迁移指南](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md)并备份 `$DSH_HOME`，然后再安装或启动。以下是该迁移线的精确固定版本命令；直接 add 可能选中稳定版 `latest`。
+
 ```sh
-dsh plugin --profile tui add @dsh-cc/bundle-permissions \
-  @dsh-cc/bundle-shell @dsh-cc/bundle-tui
+dsh plugin --profile tui add \
+  @dsh-cc/bundle-permissions@0.9.8-alpha.2 \
+  @dsh-cc/bundle-shell@0.9.8-alpha.2 \
+  @dsh-cc/bundle-tui@0.9.8-alpha.2
 dsh --profile tui
 ```
 

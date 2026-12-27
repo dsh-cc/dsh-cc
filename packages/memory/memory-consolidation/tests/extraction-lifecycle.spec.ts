@@ -287,7 +287,7 @@ describe('dream wiring (local lease before the disk lock)', () => {
         return {
           childId: 'dream-child',
           messageId: 'm-dream',
-          result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }),
+          result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }),
           dispose: () => Promise.resolve(),
         }
       },

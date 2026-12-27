@@ -59,7 +59,7 @@ async function harness(): Promise<{
   })
   const session = await liveSession(ctx, SessionId(`command-skills-${Math.random()}`))
   const agent = stubAgent(session)
-  await ctx.agents.register(agent)
+  ctx.agents.enter(agent)
   return { ctx, agent, plugin }
 }
 
@@ -125,7 +125,7 @@ describe('/skills human command', () => {
     const session = await liveSession(ctx, SessionId(`command-skills-scoped-${Math.random()}`))
     const agent = stubAgent(session)
     bindScopeParent(agent, scopeOf(preset.ctx) as object)
-    await ctx.agents.register(agent)
+    ctx.agents.enter(agent)
 
     expect(await ctx.skills.list()).toEqual([])
     expect((await ctx.skills.list({ scope: agent })).map(s => s.name)).toEqual(['preset-skill'])
@@ -166,7 +166,7 @@ describe('/skills trailing help request', () => {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  ctx.agents.enter(agent)
   return agent
     const execution = await ctx.commands.execute(agent, '/skills help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
