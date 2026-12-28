@@ -51,6 +51,14 @@ const HARNESS_SUBTREE_EXCLUDES = [
 
 type CallerClass = 'purpose' | 'no-sessionId' | 'main-loop' | 'moa-forward' | 'third'
 
+/** Search-service receivers with .stream() that the LLM regex should not count. */
+const SEARCH_SERVICE_FILES = new Set([
+  // rc.1: session/searchStream goes through ctx.sessionSearch.stream (SessionSearchService),
+  // not an LLM adapter. The CALL regex's `service` receiver word collides; verified at the
+  // pin (session-controller's list.ts:172 yields SearchFrame frames, not LLM chunks).
+  'packages/api/session-controller/src/list.ts',
+])
+
 /** Classify one caller file by its own option construction (§4.3-4 gate premise). */
 function classifyFile(rel: string, text: string): CallerClass {
   if (rel.startsWith('packages/interaction/moa/src/provider/')) return 'moa-forward'
@@ -70,6 +78,7 @@ function enumerate(root: string, relBase: string, excludes: string[] = []): Enum
   for (const path of sourceFiles(join(root, 'packages'))) {
     const rel = relative(root, path).split(sep).join('/')
     if (excludes.some((prefix) => rel.startsWith(prefix))) continue
+    if (SEARCH_SERVICE_FILES.has(rel)) continue
     const lines = textOf(path).split('\n')
     const isCaller = lines.some((line) => {
       const trimmed = line.trim()
@@ -109,7 +118,7 @@ describe('G-aux: every llm.stream caller is purpose-set, sessionless, the main l
       { file: 'harness:packages/core/agent-loop/src/agent.ts', cls: 'main-loop' },
       { file: 'harness:packages/experimental/auto-review/src/index.ts', cls: 'purpose' },
       { file: 'harness:packages/experimental/timeline/src/summary.ts', cls: 'purpose' },
-      { file: 'harness:packages/experimental/translator/src/deepseek.ts', cls: 'no-sessionId' },
+      { file: 'harness:packages/experimental/translator/src/llm.ts', cls: 'purpose' },
       { file: 'harness:packages/session/session-title-llm/src/index.ts', cls: 'purpose' },
     ])
   })
