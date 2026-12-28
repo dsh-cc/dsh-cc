@@ -1,13 +1,15 @@
 /**
  * Package-shape pin for the dsh-cc-mode distribution (plan §5 step 4):
- * the plugin is skill matter only — one `skills/dsh-cc-mode` folder, no
- * commands/agents/hooks — and the shipped markdown is pinned exactly where the
- * design is normative: SKILL.md's frontmatter, the fleet block in § Delegation
- * as ONE substring, the eight playbooks §4.5 names (on disk and in § Playbooks'
- * routing rules), and worker.md's eleven rule first-sentences inside its
- * 45-line budget. The repo's `check:model-literals` gate scans `.ts` string
- * literals only, so the no-model-id rule for this plugin's markdown is pinned
- * here (plan §2.2, §3).
+ * the plugin is two components only — one `skills/dsh-cc-mode` folder and one
+ * `rules/edit-tools-only.mdc` file, no commands/agents/hooks — and the shipped
+ * markdown is pinned exactly where the design is normative: SKILL.md's
+ * frontmatter, the fleet block in § Delegation as ONE substring, the eight
+ * playbooks §4.5 names (on disk and in § Playbooks' routing rules), worker.md's
+ * eleven rule first-sentences inside its 45-line budget, and the rules/ mdc's
+ * frontmatter (alwaysApply: true, no trigger fields). The repo's
+ * `check:model-literals` gate scans `.ts` string literals only, so the
+ * no-model-id rule for this plugin's markdown is pinned here (plan §2.2, §3)
+ * and extended to the shipped `.mdc` asset (edit-tools-only plan §4).
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -16,6 +18,8 @@ import { describe, expect, it } from 'vitest'
 const PKG_DIR = dirname(import.meta.dirname)
 const SKILL_DIR = join(PKG_DIR, 'skills', 'dsh-cc-mode')
 const PLAYBOOK_DIR = join(SKILL_DIR, 'playbooks')
+const RULE_DIR = join(PKG_DIR, 'rules')
+const RULE_FILE = join(RULE_DIR, 'edit-tools-only.mdc')
 
 /** The eight playbooks of §4.5, by exact kebab filename. */
 const PLAYBOOKS = [
@@ -83,12 +87,13 @@ const frontmatter = (text: string): Record<string, string> => {
   return fields
 }
 
-/** Every `.md` file under `dir`, recursively. */
+/** Every `.md` and `.mdc` file under `dir`, recursively (the plugin's prompt assets —
+ * the rules/ mdc must not escape the MODEL_ID gate). */
 const markdownFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name)
     if (entry.isDirectory()) return markdownFiles(path)
-    return entry.name.endsWith('.md') ? [path] : []
+    return entry.name.endsWith('.md') || entry.name.endsWith('.mdc') ? [path] : []
   })
 
 describe('packages/plugin/dsh-cc-mode package shape', () => {
@@ -123,11 +128,46 @@ describe('packages/plugin/dsh-cc-mode package shape', () => {
     expect(manifest.version).toBe(pkg.version)
   })
 
-  it('components are skills only — no commands, agents, or hooks', () => {
+  it('components are skills and rules only — no commands, agents, or hooks', () => {
     expect(existsSync(join(PKG_DIR, 'skills')), 'skills/').toBe(true)
+    expect(existsSync(RULE_DIR), 'rules/').toBe(true)
     for (const component of ['commands', 'agents', 'hooks']) {
       expect(existsSync(join(PKG_DIR, component)), component).toBe(false)
     }
+  })
+
+  it('manifest declares the rules path, and the rule file exists at that path', () => {
+    const manifest = JSON.parse(readFileSync(join(PKG_DIR, '.claude-plugin', 'plugin.json'), 'utf8')) as {
+      rules?: string
+    }
+    expect(manifest.rules).toBe('rules')
+    expect(existsSync(RULE_FILE)).toBe(true)
+  })
+
+  it('rule frontmatter is alwaysApply-only (trigger fields are dead for cc-flavor plugins)', () => {
+    const rule = readFileSync(RULE_FILE, 'utf8')
+    const block = /^---\n([\s\S]*?)\n---\n/.exec(rule)?.[1] ?? ''
+    expect(block).toContain('alwaysApply: true')
+    expect(block).toContain('description:')
+    expect(block).not.toMatch(/^trigger:/m)
+    expect(block).not.toMatch(/^triggerOn:/m)
+    expect(block).not.toMatch(/^repeat:/m)
+    expect(block).not.toMatch(/^repeatGap:/m)
+  })
+
+  it('rule body names the edit tools, the banning shell idioms, and the declared exception', () => {
+    const rule = readFileSync(RULE_FILE, 'utf8')
+    const body = rule.replace(/^---\n[\s\S]*?\n---\n/, '')
+    expect(body).toContain('Source file modifications must use the dedicated edit tools')
+    expect(body).toContain('`edit`')
+    expect(body).toContain('`write`')
+    expect(body).toContain('replace_symbol_body')
+    expect(body).toContain('replace_in_files')
+    expect(body).toContain("python3 - <<'EOF'")
+    expect(body).toContain('perl -pi -e')
+    expect(body).toContain('sed -i')
+    expect(body).toContain('Exception: mechanical renames/deletions')
+    expect(body).toContain('stated in the deliverable report')
   })
 
   it('SKILL.md frontmatter is exact: name dsh-cc-mode, model invocation disabled', () => {

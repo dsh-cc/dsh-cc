@@ -1,0 +1,10 @@
+---
+description: Source-editing tool policy for cc preset sessions
+alwaysApply: true
+---
+
+Source file modifications must use the dedicated edit tools: `edit`, `write`, `NotebookEdit`, or the serena MCP symbol-aware edit tools (`replace_symbol_body`, `replace_content`, `insert_after_symbol`, `replace_in_files`).
+
+Do NOT modify source files with inline script interpreters (`python3 - <<'EOF'`, `python - <<'PY'`, `ruby -e '...'`, `perl -pi -e`, `sed -i`) that rewrite file contents programmatically. These batch-rewrite bash commands trigger approval prompts on every invocation under auto permission mode, are opaque to per-file permission scoping, and bypass the audit trail the edit tools provide.
+
+Exception: mechanical renames/deletions across many files (10+ edit sites) may use a script, but must be stated in the deliverable report as the methodology used (not buried in commentary).
