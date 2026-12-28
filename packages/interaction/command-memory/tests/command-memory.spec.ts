@@ -15,6 +15,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as commandMemory from '@dsh-cc/command-memory'
 import { firstLine, formatIndex, formatIndexLine, type MemoryIndexLine } from '@dsh-cc/command-memory/memory'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 let tempDir: string | undefined
 afterAll(async () => {
@@ -70,7 +71,7 @@ async function harness(): Promise<{
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent, plugin, dir: join(tempDir, 'mem') }
 }
 

@@ -32,6 +32,7 @@ import { createRequestRouter, type RouterDeps } from '../src/router.ts'
 import { resetRuntimeCore, setRuntimeCore } from '../src/runtime-state.ts'
 import { ArmingMachine, DEFAULT_MOA_SETTINGS, SessionEscalationBookkeeping, type MoaCore } from '../src/index.ts'
 import { escalationOpening, GAUGE_ROUTE, noticeOpening, routes as tierRoutes } from './rig.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -108,7 +109,7 @@ async function setup(mainScript: Script, options: { probabilities?: Record<strin
 
   const adapter = new MockAdapter(mainScript, REASONING)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('moa-router'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('moa-router'), { provider: 'mock', model: 'mock' })
 
   // Registration mirror of apply() (D3.2 form). The ONLY remaining agent/request
   // listener is the payload counter — moa itself mounts none (classification

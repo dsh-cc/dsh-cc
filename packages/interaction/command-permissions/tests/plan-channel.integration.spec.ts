@@ -26,6 +26,7 @@ import Tools from '@dsh-cc/tools'
 import PlanMode from '@deepseek-ai/dsh-plan-mode'
 import { foldPlanMode } from '@dsh-cc/permission-rules'
 import * as commandPermissions from '@dsh-cc/command-permissions'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function boot(): Promise<{
   ctx: Context
@@ -69,7 +70,7 @@ async function boot(): Promise<{
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent, calls }
 }
 

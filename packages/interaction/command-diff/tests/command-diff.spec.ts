@@ -12,6 +12,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import type { ShellExecRequest, ShellExecSpec, ShellProcess, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import * as commandDiff from '@dsh-cc/command-diff'
 import { capDiff, formatDiffStat, MAX_DIFF_LINES } from '@dsh-cc/command-diff/diff'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const LONG_DIFF = Array.from({ length: 500 }, (_, i) => `+line ${i}`).join('\n')
 
@@ -90,7 +91,7 @@ async function harness(): Promise<{
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent, plugin, shell }
 }
 

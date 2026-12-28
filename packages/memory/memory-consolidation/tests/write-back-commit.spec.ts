@@ -82,7 +82,7 @@ async function runJob(
         childId: 'job-child',
         messageId: 'job-m',
         dispose: () => Promise.resolve(),
-        result: Promise.resolve({ structured: { writes }, stopReason: 'completed' }),
+        result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes }) }] }),
       }
     },
   }
@@ -364,7 +364,7 @@ describe('memory-job label validation (2026-11-12 design §B)', () => {
         dispatched += 1
         return {
           dispose: () => Promise.resolve(),
-          result: Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }),
+          result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }),
         }
       },
     }

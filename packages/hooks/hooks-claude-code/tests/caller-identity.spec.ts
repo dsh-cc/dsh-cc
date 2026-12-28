@@ -27,6 +27,7 @@ import SubagentRuntime, { SubagentRunId } from '@deepseek-ai/dsh-subagent'
 import * as HooksClaude from '@dsh-cc/hooks-claude-code'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-mock'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -95,8 +96,8 @@ describe('hooks-claude-code — caller-identity fields on live subagent payloads
     echoTool(ctx)
     // Create BOTH agents up front (distinct session ids, no store collision),
     // then mark the child as a live subagent via its own start event.
-    const main = await ctx.agentLoop.create(SessionId('main-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
-    const child = await ctx.agentLoop.create(SessionId('child-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const main = await createTestAgent(ctx, SessionId('main-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const child = await createTestAgent(ctx, SessionId('child-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
 
     await runTool(main)
     await waitFor(() => payloads(marker).length >= 1)
@@ -124,8 +125,8 @@ describe('hooks-claude-code — caller-identity fields on live subagent payloads
     const adapter = new MockAdapter([toolCallResponse('c1', 'echo', {}), textResponse('done'), toolCallResponse('c2', 'echo', {}), textResponse('done')])
     const ctx = await harness(dir, adapter)
     echoTool(ctx)
-    const main = await ctx.agentLoop.create(SessionId('main-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
-    const child = await ctx.agentLoop.create(SessionId('child-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const main = await createTestAgent(ctx, SessionId('main-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const child = await createTestAgent(ctx, SessionId('child-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
 
     await runTool(main)
     ctx.emit(subagentCarrier(ctx), 'subagent/start', startEvent(String(child.session.header.id)))
@@ -149,7 +150,7 @@ describe('hooks-claude-code — caller-identity fields on live subagent payloads
     const adapter = new MockAdapter([toolCallResponse('c1', 'echo', {}), textResponse('done'), toolCallResponse('c2', 'echo', {}), textResponse('done')])
     const ctx = await harness(dir, adapter)
     echoTool(ctx)
-    const agent = await ctx.agentLoop.create(SessionId('resumed-child'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = await createTestAgent(ctx, SessionId('resumed-child'), { provider: 'mock', model: 'mock' }, { cwd: dir })
 
     // Start → tool call carries fields.
     ctx.emit(subagentCarrier(ctx), 'subagent/start', startEvent(String(agent.session.header.id)))
@@ -179,7 +180,7 @@ describe('hooks-claude-code — caller-identity fields on live subagent payloads
     const adapter = new MockAdapter([toolCallResponse('c1', 'echo', {}), textResponse('done')])
     const ctx = await harness(dir, adapter)
     echoTool(ctx)
-    const child = await ctx.agentLoop.create(SessionId('ordered-child'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const child = await createTestAgent(ctx, SessionId('ordered-child'), { provider: 'mock', model: 'mock' }, { cwd: dir })
 
     ctx.emit(subagentCarrier(ctx), 'subagent/start', startEvent(String(child.session.header.id)))
     await runTool(child)
@@ -211,7 +212,7 @@ describe('hooks-claude-code — caller-identity fields on live subagent payloads
     const adapter = new MockAdapter([toolCallResponse('c1', 'echo', {}), textResponse('done')])
     const ctx = await harness(dir, adapter)
     echoTool(ctx)
-    const grandchild = await ctx.agentLoop.create(SessionId('grandchild-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const grandchild = await createTestAgent(ctx, SessionId('grandchild-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
 
     // Grandchild start (nested run epoch) before its first tool call.
     ctx.emit(subagentCarrier(ctx), 'subagent/start', startEvent(String(grandchild.session.header.id), 'run-gc'))

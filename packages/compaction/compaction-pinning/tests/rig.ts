@@ -24,6 +24,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import * as Plugin from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 // The two pinned kinds already exist as producers; the specs declare the same
 // merge augmentation their producers do (turn-rules/src/wiring.ts,
@@ -112,7 +113,7 @@ export async function liveRig(
   if (options.mountPlugin !== false) {
     await ctx.plugin(Plugin, { readSettings: () => settings, states })
   }
-  const agent = await ctx.agentLoop.create(SessionId('cp-root'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('cp-root'), { provider: 'mock', model: 'mock' })
   return { ctx, agent, states, seen, settings }
 }
 

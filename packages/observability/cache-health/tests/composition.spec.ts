@@ -13,6 +13,7 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as cacheHealth from '@dsh-cc/cache-health'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** Real preset-style composition: real session store + command runtime, a stub
  * dshHomePath pointing into a temp DSH_HOME, and llm/stream waterfall dispatch
@@ -119,7 +120,7 @@ describe('@dsh-cc/cache-health composition', () => {
       runMaintenance: (task: (signal: AbortSignal) => void) => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(agent as never)
+    await registerTestAgent(ctx, agent as never)
     const execution = await ctx.commands.execute(agent as never, '/cache-health', [], new AbortController().signal)
     expect(execution?.result).toMatchObject({ kind: 'success' })
     const text = (execution?.result as { text: string }).text

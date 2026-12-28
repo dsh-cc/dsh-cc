@@ -11,6 +11,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as commandBranch from '@dsh-cc/command-branch'
 import { formatBranchError, formatBranchSuccess } from '@dsh-cc/command-branch/branch'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** A minimal agent whose session is whatever object we pass. */
 function fakeAgent(session: { id: SessionId }): Agent {
@@ -56,7 +57,7 @@ describe('/branch human command', () => {
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandBranch)
     const agent = fakeAgent({ id: SessionId(`command-branch-reg-${Math.random()}`) } as never)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     expect(ctx.commands.find(agent, 'branch')).toBeDefined()
   })
 
@@ -69,7 +70,7 @@ describe('/branch human command', () => {
     await ctx.plugin(MemorySessionDataService)
     const detached = await createUnpublishedSession(ctx, { id: SessionId(`command-branch-nostore-${Math.random()}`) })
     const agent = fakeAgent(detached)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const execution = await ctx.commands.execute(agent, '/branch', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
     expect((execution?.result as { text: string }).text).toContain('No session store is mounted')
@@ -86,7 +87,7 @@ describe('/branch human command', () => {
     const parent = await createLiveSession(ctx, { id: SessionId(`command-branch-${Math.random()}`) })
     parent.append('workspace-root/change', { cwd: '/tmp' })
     const agent = fakeAgent(parent)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const execution = await ctx.commands.execute(agent, '/branch', [], new AbortController().signal)
     const text = (execution?.result as { text: string }).text
     const match = /Forked new session: (.*)/u.exec(text)
@@ -108,7 +109,7 @@ describe('/branch human command', () => {
     const parent = await createLiveSession(ctx, { id: SessionId(`command-branch-note-${Math.random()}`) })
     parent.append('workspace-root/change', { cwd: '/tmp' })
     const agent = fakeAgent(parent)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const execution = await ctx.commands.execute(agent, '/branch refactor-core', [], new AbortController().signal)
     expect((execution?.result as { text: string }).text).toContain('Branch "refactor-core" forked')
   })
@@ -124,7 +125,7 @@ describe('/branch human command', () => {
     // Array-backed session data implements no fork: the refusal is reported, not thrown.
     const parent = await createUnpublishedSession(ctx, { id: SessionId(`command-branch-array-${Math.random()}`) })
     const agent = fakeAgent(parent)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const execution = await ctx.commands.execute(agent, '/branch', [], new AbortController().signal)
     const text = (execution?.result as { text: string }).text
     expect(text).toContain('Could not fork the current session')

@@ -19,6 +19,7 @@ import {
   readDecisionCostSection,
   type DecisionCostRow,
 } from '@dsh-cc/command-cost'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { formatCostReport } from '@dsh-cc/command-cost/cost'
 import type { ModelPrice } from '@dsh-cc/command-cost/cost'
 import { appendDecisionRow, decisionUsageDir, usageFilePath } from '@dsh-cc/decision-usage'
@@ -320,7 +321,7 @@ describe('/cost command with a decision ledger', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
 
     const file = usageFilePath(
       decisionUsageDir(home, projectKeyOf(resolve(cwd)), String(session.id)),

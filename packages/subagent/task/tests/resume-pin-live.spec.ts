@@ -41,6 +41,7 @@ import { PinStore } from '@dsh-cc/subagent-resume-pins'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as TaskPlugin from '../src/index.ts'
 import { CATALOG_SECTION_NAME } from '../src/catalog.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -114,7 +115,7 @@ async function boot(opts: {
   } as never)
   const adapter = new MockAdapter(opts.script ?? [textResponse('child done')])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(
+  const parent = await createTestAgent(ctx, 
     SessionId(`parent-${String(Math.random()).slice(2, 8)}`),
     { provider: 'mock', model: 'mock' },
     opts.parentCwd === undefined ? {} : { cwd: opts.parentCwd },

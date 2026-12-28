@@ -20,6 +20,7 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import type { RuleEntry, RulesSeam } from '@dsh-cc/plugin-loader'
 import { apply } from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * The harness mirrors the hooks bridge seam spec
@@ -135,7 +136,7 @@ describe('plugin rules seam', () => {
     const adapter = new MockAdapter([textResponse('done')])
     const { ctx, seam } = await mountGlue(adapter)
     seam.mergePluginRules('delta', [entry({ alwaysApply: true, body: 'Rule D.' })])
-    const agent: Agent = await ctx.agentLoop.create(SessionId('rules'), { provider: 'mock', model: 'mock' })
+    const agent: Agent = await createTestAgent(ctx, SessionId('rules'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     expect(await rendered(ctx)).toContain('Rule D.')

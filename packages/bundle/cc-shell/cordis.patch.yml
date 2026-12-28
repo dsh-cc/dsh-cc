@@ -245,6 +245,13 @@
       config:
         mode: !!js process.env.DSH_TOOLS_MODE
 
+    # Restate the stock auxiliary-model-session-title slot with a model-only
+    # preference (config-only patch shape; the stock row stays the sole
+    # preference owner — the CC provider binds 'builtin' and never registers).
+    - id: auxiliary-model-session-title
+      config:
+        model: 'primary'
+
     # Host-plane first-prompt session titles on the CC cheap lane: stamps
     # resolve('haiku') when configured, else inherits the logged main route
     # (explicit provider+model config in this row would win over the alias).

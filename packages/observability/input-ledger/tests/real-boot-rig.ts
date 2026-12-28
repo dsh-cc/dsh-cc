@@ -32,6 +32,7 @@ import {
   type LedgerRow,
   type RequestRow,
 } from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const reasoning: LlmModelReasoningInfo = {
   efforts: [{ id: 'off', name: 'off' }, { id: 'high', name: 'high' }],
@@ -157,7 +158,7 @@ export async function bootAndRun(
   ctx.llm.registerAdapter(['mock'], adapter)
 
   const sessionId = SessionId(`input-ledger-${withLedger ? 'on' : 'off'}-${Date.now()}`)
-  const agent = await ctx.agentLoop.create(sessionId, { provider: 'mock', model: 'mock' }, { cwd: workdir })
+  const agent = await createTestAgent(ctx, sessionId, { provider: 'mock', model: 'mock' }, { cwd: workdir })
   for (let index = 0; index < turns; index++) {
     agent.followup(createUserMessage({ content: [{ type: 'text', text: `turn ${index}` }], source: { kind: 'user' } }))
     await agent.whenIdle()

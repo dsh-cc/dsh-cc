@@ -23,6 +23,7 @@ import { canonicalMemoryRoot, projectSlug } from '@dsh-cc/memory'
 import * as commandLearn from '@dsh-cc/command-learn'
 import { LEARN_SETTINGS_NAMESPACE, applyLearnings, parseLearn, renderBlock, resolveOptions, sessionsProjectKey } from '@dsh-cc/command-learn'
 import type { ForensicsResult } from '@dsh-cc/session-forensics'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 // --- fixture helpers -------------------------------------------------------
 
@@ -122,7 +123,7 @@ async function harness(
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent }
 }
 

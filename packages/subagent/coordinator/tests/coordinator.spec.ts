@@ -16,6 +16,7 @@ import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import * as coordinator from '../src/index.ts'
 import { parkParent } from './park-parent.ts'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const testToolSignal = new AbortController().signal
 
@@ -68,7 +69,7 @@ async function setup(
   ctx.tools.register(defineTool({ name: 'read', description: 'read', parameters: {}, output: { schema: { type: 'null' }, render: () => [] }, async execute() { return null } }))
   ctx.tools.register(defineTool({ name: 'search', description: 'search', parameters: {}, output: { schema: { type: 'null' }, render: () => [] }, async execute() { return null } }))
   ctx.llm.registerAdapter(['mock'], new MockAdapter(script))
-  const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' })
+  const parent = await createTestAgent(ctx, SessionId('parent'), { provider: 'mock', model: 'mock' })
   parkParent(ctx, parent)
   return { ctx, parent, disposals }
 }
@@ -352,7 +353,7 @@ describe('dsh-coordinator completion notification (reused subagent-settled proto
     ctx.tools.register(defineTool({ name: 'write', description: 'write', parameters: {}, output: { schema: { type: 'null' }, render: () => [] }, async execute() { return null } }))
     ctx.tools.register(defineTool({ name: 'edit', description: 'edit', parameters: {}, output: { schema: { type: 'null' }, render: () => [] }, async execute() { return null } }))
     ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('child answer'), textResponse('parent ack')]))
-    const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' })
+    const parent = await createTestAgent(ctx, SessionId('parent'), { provider: 'mock', model: 'mock' })
     coordinator.installCoordinatorMode(parent, ctx, { enabled: true })
 
     const spawned = await callTool(ctx, 'spawn_worker', { name: 'gamma', prompt: 'work' }, parent)

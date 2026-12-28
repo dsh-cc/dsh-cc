@@ -13,6 +13,7 @@ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as commandDoctor from '@dsh-cc/command-doctor'
 import { doctorJsonPath } from '../src/json.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const savedHome = process.env.DSH_HOME
 
@@ -44,7 +45,7 @@ async function run(flags: string): Promise<{ kind: string; text: string }> {
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(commandDoctor)
   const agent = await makeAgent(ctx)
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   const line = flags.length === 0 ? '/doctor' : `/doctor ${flags}`
   const execution = await ctx.commands.execute(agent, line, [], new AbortController().signal)
   return execution?.result as { kind: string; text: string }

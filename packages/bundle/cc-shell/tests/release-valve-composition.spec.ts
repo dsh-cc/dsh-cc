@@ -30,6 +30,7 @@ import { apply as applyTask } from '@dsh-cc/subagent-task'
 import { apply as applyCommandAgents } from '@dsh-cc/command-agents'
 import { isReleased, isReleasing } from '@dsh-cc/command-agents/release'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -69,7 +70,7 @@ async function compose(script: ConstructorParameters<typeof MockAdapter>[0] = []
   ctx.llm.registerAdapter(['mock'], adapter)
   // rc.5: the working-directory service ensures the parent cwd on spawn — it must exist.
   mkdirSync(join(root, 'workspace'), { recursive: true })
-  const parent = await ctx.agentLoop.create(
+  const parent = await createTestAgent(ctx, 
     SessionId('parent'),
     { provider: 'mock', model: 'mock' },
     { cwd: join(root, 'workspace') },

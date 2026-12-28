@@ -22,6 +22,7 @@ import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { isCrusherStub } from '@dsh-cc/tool-use-summary'
 import ContextCrusher, { parseMarker, shortHash } from '../src/index.ts'
 import { route } from '../src/router.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * Reducer composition tests (plan §4 Phase 1): the REAL crusher plugin runs
@@ -190,7 +191,7 @@ export async function harness(opts: HarnessOptions): Promise<{ ctx: Context; age
     ctx.provide('ccSystemoneDecisions', fake.service as never)
   }
   opts.afterPlugins?.(ctx)
-  const agent = await ctx.agentLoop.create(SessionId('ccr1'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('ccr1'), { provider: 'mock', model: 'mock' })
   return { ctx, agent, home, replay, ...(decision === undefined ? {} : { decision }) }
 }
 

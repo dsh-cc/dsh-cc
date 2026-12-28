@@ -23,6 +23,7 @@ import { createRequestRouter, type ArmingValidation, type RequestRouter, type Ro
 import { ArmingMachine, SessionEscalationBookkeeping, type MoaCore, type MoaSettings } from '../src/index.ts'
 import { routes as tierRoutes, GAUGE_ROUTE } from './rig.ts'
 import { getCapturedOpening as captureAt, resetRuntimeCore, setRuntimeCore, tierFor } from '../src/runtime-state.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -149,7 +150,7 @@ async function setupLoop(mainScript: Script, options: LoopOptions = {}): Promise
 
   const adapter = new MockAdapter(mainScript, REASONING)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('moa-judge'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('moa-judge'), { provider: 'mock', model: 'mock' })
 
   // Registration mirror of apply() (D3.2 form): the claimed-capture + row
   // splice pre-step are agent-scoped; the retired seams (agent/request

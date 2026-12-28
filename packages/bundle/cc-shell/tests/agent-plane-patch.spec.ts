@@ -29,8 +29,7 @@ export const HOST_AGENT_PLANE_IDS = [
   'tool-str-replace-editor', 'skill-filesystem', 'tool-skill', 'tool-goal',
   'plan-mode', 'compaction-basic', 'command-compact', 'tool-result-pruner',
   'tool-subagent-control', 'tool-subagent',
-  'tool-subagent-fork', 'workflow-worker-thread', 'tool-workflow', 'tool-ralph',
-  'agent-instructions', 'tool-todo', 'tool-web',
+  'tool-subagent-fork', 'agent-instructions', 'tool-todo', 'tool-web',
   'agent-team', 'tool-agent-team',
 ] as const
 

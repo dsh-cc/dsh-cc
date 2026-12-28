@@ -28,6 +28,7 @@ import { type PostToolDecision } from '@dsh-cc/tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-mock'
 import * as PostEditVerify from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -87,7 +88,7 @@ async function build(
     },
   }))
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('pev-comp'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('pev-comp'), { provider: 'mock', model: 'mock' })
   // Real session-cwd seam: the runner uses it as the verify command's workdir.
   await setCwd(ctx, agent, proj)
   return { ctx, agent, home, proj }
@@ -163,7 +164,7 @@ describe('post-edit-verify composition (real boot, real shell)', () => {
       },
     }))
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(SessionId('pev-block'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('pev-block'), { provider: 'mock', model: 'mock' })
     await setCwd(ctx, agent, proj)
     await run(agent)
     expect(() => readFileSync(marker)).toThrow()
@@ -205,7 +206,7 @@ describe('post-edit-verify composition (real boot, real shell)', () => {
       },
     }))
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(SessionId('pev-bare'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('pev-bare'), { provider: 'mock', model: 'mock' })
     await setCwd(ctx, agent, proj)
     await run(agent)
     const texts = resultTexts(agent)

@@ -12,6 +12,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import * as commandStatus from '@dsh-cc/command-status'
 import { formatStatus, lastModel } from '@dsh-cc/command-status/status'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 function ev(type: string, data: unknown, seq: number): SessionEvent {
   return Object.freeze({ seq, time: seq * 10, type, data }) as SessionEvent
@@ -50,7 +51,7 @@ describe('@dsh-cc/command-status registration', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     expect(ctx.commands.find(agent, 'status')).toBeDefined()
     await plugin.dispose()
     expect(ctx.commands.find(agent, 'status')).toBeUndefined()
@@ -112,7 +113,7 @@ describe('/status human command', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const execution = await ctx.commands.execute(agent, '/status', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
     const text = (execution?.result as { text: string }).text
@@ -149,7 +150,7 @@ describe('/status trailing help request', () => {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
     const execution = await ctx.commands.execute(agent, '/status help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

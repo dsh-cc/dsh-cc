@@ -44,6 +44,7 @@ import {
   applyResumePinsPlugin,
   type ResumePolicy,
 } from '@dsh-cc/subagent-resume-pins'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { apply as applyTask } from '../src/index.ts'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
@@ -212,10 +213,10 @@ async function boot(
   }
   let parent: Agent
   if (persistedParent !== undefined) {
-    const handle = await ctx.agentLoop.resume(ctx, { resumeSessionId: parentId, agentOptions: parentOptions })
+    const handle = await ctx.agents.resume({ resumeSessionId: parentId, agentOptions: parentOptions })
     parent = handle.agent
   } else {
-    parent = await ctx.agentLoop.create(parentId, parentOptions, { cwd: workspace })
+    parent = await createTestAgent(ctx, parentId, parentOptions, { cwd: workspace })
   }
   ctx.on('agent/pre-step', async ({ agent: subject }, next) => {
     if (subject !== parent) return next()

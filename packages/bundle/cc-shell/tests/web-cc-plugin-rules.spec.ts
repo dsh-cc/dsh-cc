@@ -24,6 +24,7 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import { apply, type Config } from '../src/index.ts'
 import { RULES_SECTION_NAME } from '../src/rulesSeam.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** Rule body rendered verbatim into the section (alwaysApply entry). */
 const RULE_BODY = 'Use two-space indentation in JavaScript files.'
@@ -125,8 +126,8 @@ describe('web default: cc:plugin-rules mounts with pluginRules absent', () => {
     writeFileSync(join(workspaceB, '.windsurfrules'), 'WORKSPACE_B_POISON\n')
 
     const ctx = await mountGlue([pluginRoot])
-    const agentA = await ctx.agentLoop.create(SessionId('ws-a'), { provider: 'mock', model: 'mock' }, { cwd: workspaceA })
-    const agentB = await ctx.agentLoop.create(SessionId('ws-b'), { provider: 'mock', model: 'mock' }, { cwd: workspaceB })
+    const agentA = await createTestAgent(ctx, SessionId('ws-a'), { provider: 'mock', model: 'mock' }, { cwd: workspaceA })
+    const agentB = await createTestAgent(ctx, SessionId('ws-b'), { provider: 'mock', model: 'mock' }, { cwd: workspaceB })
     // Non-vacuity: the two sessions really do resolve DIFFERENT workspaces.
     const workingDirectory = ctx.get('workingDirectory') as { ensure(agent: Agent): Promise<string> }
     expect(await workingDirectory.ensure(agentA)).toBe(workspaceA)

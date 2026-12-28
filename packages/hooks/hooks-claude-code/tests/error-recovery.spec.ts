@@ -15,6 +15,7 @@ import { MockAdapter, maxTokensResponse, textResponse } from '@dsh-cc/agent-loop
 import { CONTINUATION_TEXT, createContinuation, lastAttemptHitCeiling } from '../src/continuation.ts'
 import { createErrorStreak } from '../src/error-streak.ts'
 import { createFilteredEnvLookup } from '../src/hook-env.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * Error-recovery parity tests (plan 2026-09-15 §2): A1 stop-on-error parity
@@ -99,7 +100,7 @@ describe('A1: stop-on-error parity lock', () => {
     })
     const adapter = new MockAdapter([() => { throw new Error('rate limit exceeded') }])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('a1'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     await waitFor(() => sfLines(sf.flags).length >= 1)
@@ -118,7 +119,7 @@ describe('A1: stop-on-error parity lock', () => {
     const path = hooks(d, { Stop: [{ hooks: [{ type: 'command', command: stop.command }] }] })
     const adapter = new MockAdapter([textResponse('done')])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('a1'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     await waitFor(() => runCount(stop.runs) >= 1)
@@ -131,7 +132,7 @@ describe('A1: stop-on-error parity lock', () => {
     const path = hooks(d, { Stop: [{ hooks: [{ type: 'command', command: stop.command }] }] })
     const adapter = new MockAdapter(['hang'])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('a1'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await new Promise(r => setTimeout(r, 100))
     agent.cancel({ kind: 'user', reason: 'test abort' })
@@ -251,7 +252,7 @@ describe('A2: agent-error streak surfacing', () => {
       () => { throw new Error('boom') },
     ])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('a1'), { provider: 'mock', model: 'mock' })
     const inject = vi.spyOn(agent, 'inject')
     // Plugin-sourced turns: a REAL user prompt resets the consecutive counter
     // by design, so the streak must accumulate across prompt-less turns.
@@ -278,7 +279,7 @@ describe('A3: output-token continuation', () => {
     const path = hooks(d, { Stop: [{ hooks: [{ type: 'command', command: stop.command }] }] })
     const adapter = new MockAdapter([maxTokensResponse('half'), textResponse('rest done')])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('a1'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     // One continuation step was spliced with the exact CC wording.
@@ -296,7 +297,7 @@ describe('A3: output-token continuation', () => {
       maxTokensResponse('a'), maxTokensResponse('b'), maxTokensResponse('c'), textResponse('done'),
     ])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('a1'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     expect(adapter.requests).toHaveLength(4) // 1 original + 3 continuations
@@ -310,7 +311,7 @@ describe('A3: output-token continuation', () => {
     const path = hooks(d, { Stop: [{ hooks: [{ type: 'command', command: stop.command }] }] })
     const adapter = new MockAdapter([maxTokensResponse('cut')])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('a1'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     expect(adapter.requests).toHaveLength(1)
@@ -327,7 +328,7 @@ describe('A3: output-token continuation', () => {
       maxTokensResponse('t2'), textResponse('done2'),
     ])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('a1'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     expect(adapter.requests).toHaveLength(2) // steer used up the cap-1 chain
@@ -343,7 +344,7 @@ describe('A3: output-token continuation', () => {
     const path = hooks(d, {})
     const adapter = new MockAdapter([maxTokensResponse('cut off mid')])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('a1'), { provider: 'mock', model: 'mock' })
     expect(lastAttemptHitCeiling(agent)).toBe(false) // no attempts yet
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)

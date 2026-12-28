@@ -13,6 +13,7 @@ import * as HooksClaude from '@dsh-cc/hooks-claude-code'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { contentToHookOutput, interpolatePrompt } from '@dsh-cc/hooks-claude-code'
 import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-mock'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * `prompt`/`agent` executor tests. The fork subagent seam is stubbed (a synthetic
@@ -135,7 +136,7 @@ describe('hooks-claude-code bridge — prompt executor', () => {
     })
     const adapter = new MockAdapter([textResponse('ok')])
     const ctx = await harness(dir, adapter, { enablePromptHooks: true }, (c) => { c.provide('subagents', service as never) })
-    const agent = await ctx.agentLoop.create(SessionId('exec-1'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('exec-1'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
 
@@ -155,7 +156,7 @@ describe('hooks-claude-code bridge — prompt executor', () => {
     const adapter = new MockAdapter([textResponse('ok')])
     const warn = vi.fn()
     const ctx = await harness(dir, adapter, {}, (c) => { c.provide('subagents', service as never); c.logger.warn = warn as never })
-    const agent = await ctx.agentLoop.create(SessionId('exec-disabled'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('exec-disabled'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
 
@@ -170,7 +171,7 @@ describe('hooks-claude-code bridge — prompt executor', () => {
     const adapter = new MockAdapter([textResponse('ok')])
     const warn = vi.fn()
     const ctx = await harness(dir, adapter, { enablePromptHooks: true }, (c) => { c.logger.warn = warn as never })
-    const agent = await ctx.agentLoop.create(SessionId('exec-nosub'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('exec-nosub'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('cannot run (no subagents service or parent agent'))
@@ -194,7 +195,7 @@ describe('hooks-claude-code bridge — model stamping (agentOptions)', () => {
     const stampId = options.hookModel === undefined
       ? (options.routes === undefined ? 'exec-stamp-omitted-noroutes' : 'exec-stamp-omitted-haiku')
       : `exec-stamp-${options.hookModel}`
-    const agent = await ctx.agentLoop.create(SessionId(stampId), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId(stampId), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     return calls
@@ -239,7 +240,7 @@ describe('hooks-claude-code bridge — model stamping (agentOptions)', () => {
       c.provide('ccModelRoutes', fakeRoutes({ haiku: { provider: 'orchestrix', model: 'flash-1' } }) as never)
     })
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'raw' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('exec-agent-stamp'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('exec-agent-stamp'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     expect(calls).toHaveLength(1)
@@ -260,7 +261,7 @@ describe('hooks-claude-code bridge — agent executor', () => {
     const ctx = await harness(dir, adapter, { enableAgentHooks: true }, (c) => { c.provide('subagents', service as never) })
     let ran = false
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { ran = true; return [{ type: 'text', text: 'raw' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('exec-agent'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('exec-agent'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
 
@@ -282,7 +283,7 @@ describe('hooks-claude-code bridge — agent executor', () => {
     const ctx = await harness(dir, adapter, {}, (c) => { c.provide('subagents', service as never); c.logger.warn = warn as never })
     let ran = false
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { ran = true; return [{ type: 'text', text: 'raw' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('exec-agent-disabled'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('exec-agent-disabled'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
 

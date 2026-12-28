@@ -21,15 +21,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import * as SubagentFork from '@deepseek-ai/dsh-subagent-fork-in-process'
-import { MockAdapter, toolCallResponse } from '@dsh-cc/agent-loop-mock'
+import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import { defineTool } from '@dsh-cc/tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { RECALL_FILES_SCHEMA } from '../src/recall.ts'
 
 const roots: string[] = []
 afterEach(() => {
@@ -42,7 +41,6 @@ interface SubagentsSeam {
     label: string
     prompt: readonly { type: 'text'; text: string }[]
     parent: Agent
-    outputSchema?: Record<string, unknown>
     maxDepth?: number
     signal: AbortSignal
     delivery: 'parent' | 'caller'
@@ -60,7 +58,7 @@ async function setup(): Promise<{
   const root = mkdtempSync(join(tmpdir(), 'dsh-recall-surface-'))
   roots.push(root)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop)
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentFork, { providerName: 'fork' })
   // Global tool surface: `read` is the RECALL_TOOL_FILTER target; a second
@@ -74,9 +72,9 @@ async function setup(): Promise<{
       async execute() { return null },
     }))
   }
-  const adapter = new MockAdapter([toolCallResponse('c1', 'structured_output', { files: [] })])
+  const adapter = new MockAdapter([textResponse('{"files":[]}')])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' })
+  const parent = await createTestAgent(ctx, SessionId('parent'), { provider: 'mock', model: 'mock' })
   return { adapter, parent, subagents: ctx.get('subagents') as SubagentsSeam }
 }
 
@@ -88,14 +86,13 @@ function visibleTools(request: { tools?: Array<{ name?: string }> }): string[] {
 }
 
 describe('memory-recall child tool surface (integration tripwire)', () => {
-  it('rc.5: a one-shot recall fork sees the injected structured_output and completes (restriction is composition-owned)', async () => {
+  it('rc.5: a one-shot recall fork completes with a text answer (restriction is composition-owned)', async () => {
     const { adapter, parent, subagents } = await setup()
     const run = await subagents.startActivation({
       provider: 'fork',
       label: 'memory-recall',
       prompt: [{ type: 'text', text: 'select memories' }],
       parent,
-      outputSchema: RECALL_FILES_SCHEMA,
       maxDepth: 1,
       signal,
       delivery: 'caller',
@@ -106,21 +103,19 @@ describe('memory-recall child tool surface (integration tripwire)', () => {
 
     expect(adapter.requests).toHaveLength(1)
     const tools = visibleTools(adapter.requests[0]!)
-    // rc.5: the driver-injected reporting tool is visible to the child; the
-    // read-only restriction around it (never allow-listing structured_output)
-    // is re-applied by the composition slice.
-    expect(tools).toContain('structured_output')
+    // Text-JSON protocol (D2): no structured_output tool rides the child; the
+    // read-only restriction is re-applied by the composition slice.
+    expect(tools).not.toContain('structured_output')
     expect(tools).toContain('read')
   })
 
-  it('NEGATIVE CONTROL: without any restriction the same fork sees a strictly larger surface than {read, structured_output}', async () => {
+  it('NEGATIVE CONTROL: without any restriction the same fork sees a strictly larger surface than {read}', async () => {
     const { adapter, parent, subagents } = await setup()
     const run = await subagents.startActivation({
       provider: 'fork',
       label: 'memory-recall-unfiltered',
       prompt: [{ type: 'text', text: 'select memories' }],
       parent,
-      outputSchema: RECALL_FILES_SCHEMA,
       maxDepth: 1,
       signal,
       delivery: 'caller',
@@ -129,8 +124,8 @@ describe('memory-recall child tool surface (integration tripwire)', () => {
     await run.dispose()
     expect(adapter.requests).toHaveLength(1)
     const tools = visibleTools(adapter.requests[0]!)
-    expect(tools.length).toBeGreaterThan(2)
+    expect(tools.length).toBeGreaterThan(1)
     // And the control is genuinely unfiltered: something outside the invariant set is visible.
-    expect(tools.some(name => name !== 'read' && name !== 'structured_output')).toBe(true)
+    expect(tools.some(name => name !== 'read')).toBe(true)
   })
 })

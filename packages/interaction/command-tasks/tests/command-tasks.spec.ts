@@ -16,6 +16,7 @@ import {
   formatJobLine,
   type JobLine,
 } from '@dsh-cc/command-tasks/tasks'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const ROWS: readonly JobLine[] = [
   { id: 'bash-1', kind: 'bash', status: 'running', startedAt: 1_700_000_000_000, label: 'npm test' },
@@ -67,7 +68,7 @@ describe('/tasks human command', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     return { ctx, agent }
   }
 
@@ -141,7 +142,7 @@ describe('/tasks trailing help request', () => {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
     const execution = await ctx.commands.execute(agent, '/tasks help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

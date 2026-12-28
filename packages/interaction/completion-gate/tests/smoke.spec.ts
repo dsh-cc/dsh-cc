@@ -26,6 +26,7 @@ import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { EXHAUSTED_EVENT, NUDGE_EVENT, UNVERIFIED_EVENT } from '../src/events.ts'
 import { apply } from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -65,7 +66,7 @@ async function boot(options: {
     register: () => ({ get: () => undefined }),
   })
   apply(ctx)
-  const agent = await ctx.agentLoop.create(
+  const agent = await createTestAgent(ctx, 
     SessionId('cg-smoke-1'),
     { provider: 'mock', model: 'mock' },
     { cwd: root },

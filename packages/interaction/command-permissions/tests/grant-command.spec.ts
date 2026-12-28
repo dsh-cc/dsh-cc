@@ -12,6 +12,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import type { TaskGrant } from '@dsh-cc/permission-rules'
 import * as commandPermissions from '@dsh-cc/command-permissions'
 import { renderGrantList, renderGrantView } from '@dsh-cc/command-permissions/permissions'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 function grant(overrides: Partial<TaskGrant> = {}): TaskGrant {
   return {
@@ -108,7 +109,7 @@ async function harness(face: Partial<GrantFace> = {}): Promise<{ ctx: Context; a
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent, face: grants }
 }
 
@@ -193,7 +194,7 @@ describe('/permissions grant | grants | revoke (§3.3)', () => {
     await ctx.plugin(commandPermissions)
     const session = await createLiveSession(ctx, { id: SessionId(`grant-noface-${Math.random()}`) })
     const agent = { id: session.id, session, inject: () => {}, send: () => {} } as unknown as Agent
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const result = await run(ctx, agent, '/permissions grant d.json')
     expect(result.kind).toBe('error')
     expect((result as { text: string }).text).toContain('not available')

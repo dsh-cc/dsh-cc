@@ -49,6 +49,7 @@ import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { textResponse } from '@dsh-cc/agent-loop-mock'
 import * as Plugin from '../src/index.ts'
 import { derivedUserTexts, governanceMessage, publish, rigSettings, runPreStep } from './rig.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 beforeEach(() => {
   Plugin.resetPinningHealth()
@@ -131,7 +132,7 @@ async function integrationRig(options: { contextWindow?: number } = {}): Promise
   ctx.on('session/event', (_session: unknown, event: SessionEvent) => { seen.push(event) }, { global: true })
   const states = Plugin.createPinningStateRegistry(() => settings)
   await ctx.plugin(Plugin, { readSettings: () => settings, states })
-  const agent = await ctx.agentLoop.create(SessionId('cp-integration'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('cp-integration'), { provider: 'mock', model: 'mock' })
   // The production engine, whole: `auto: true` mounts its own pressure,
   // model-switch, and overflow listeners. `retainTokens: 0` keeps only the last
   // surface node so the compacted span always covers the pin and the surface

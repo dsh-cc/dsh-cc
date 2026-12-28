@@ -42,6 +42,7 @@ import * as HooksClaude from '@dsh-cc/hooks-claude-code'
 import { applyRoutes } from '@dsh-cc/model-aliases'
 import { mountCcPlugin } from '@dsh-cc/plugin-loader'
 import { apply as applyTask } from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** The real first-party plugins, mounted from the repo paths (no forks). */
 const AGENTS_PLUGIN_DIR = resolve(import.meta.dirname, '../../../plugin/dsh-cc-agents')
@@ -224,7 +225,7 @@ async function setup(
 
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(
+  const parent = await createTestAgent(ctx, 
     SessionId('parent'),
     { provider: 'mock', model: 'mock' },
     { cwd: ws },

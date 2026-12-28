@@ -30,6 +30,7 @@ import { defineTool } from '@dsh-cc/tools'
 import { getSessionCwd } from '@dsh-cc/session-cwd'
 import { apply as applyTask } from '../src/index.ts'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 // Hook-environment hermeticity (same strip as tool-git-worktree's integration).
 for (const v of [
@@ -105,7 +106,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0]) {
   applyTask(ctx)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(
+  const parent = await createTestAgent(ctx, 
     SessionId('parent'),
     { provider: 'mock', model: 'mock' },
     { cwd: ws },

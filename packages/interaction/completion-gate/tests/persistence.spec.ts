@@ -31,6 +31,7 @@ import { buildReceipt } from '../src/receipts.ts'
 import { LineageRegistry } from '../src/lineage.ts'
 import { DEFAULT_GATE_SETTINGS, type GateSettings } from '../src/settings.ts'
 import { apply } from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -104,7 +105,7 @@ describe('@dsh-cc/completion-gate resume replay (§5.8, real zstd backend)', () 
       textResponse('tests pass'),
       textResponse('tests pass'),
     ], true)
-    const agent1 = await gateCtx.agentLoop.create(SessionId('cg-persist-1'), { provider: 'mock', model: 'mock' }, { cwd: root })
+    const { agent: agent1 } = await gateCtx.agents.create({ sessionId: SessionId('cg-persist-1'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: root } })
     await turn(agent1, 'run the tests please')
     await turn(agent1, 'and again')
     const handler = createPostExecuteHandler({
@@ -118,7 +119,7 @@ describe('@dsh-cc/completion-gate resume replay (§5.8, real zstd backend)', () 
       { isError: false, content: [{ type: 'text', text: 'ok' }] } as never,
       async () => ({ kind: 'pass' }) as never,
     )
-    const agent3 = await gateCtx.agentLoop.create(SessionId('cg-persist-3'), { provider: 'mock', model: 'mock' }, { cwd: root })
+    const { agent: agent3 } = await gateCtx.agents.create({ sessionId: SessionId('cg-persist-3'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: root } })
     await turn(agent3, 'claim it')
     await gateCtx.sessions.flush(agent1.session)
     await gateCtx.sessions.flush(agent3.session)
@@ -129,7 +130,7 @@ describe('@dsh-cc/completion-gate resume replay (§5.8, real zstd backend)', () 
       toolCallResponse('call_x', 'read', {}) as unknown as ReturnType<typeof textResponse>,
       textResponse('tests pass'),
     ], false)
-    const agent2 = await preCtx.agentLoop.create(SessionId('cg-persist-2'), { provider: 'mock', model: 'mock' }, { cwd: root })
+    const { agent: agent2 } = await preCtx.agents.create({ sessionId: SessionId('cg-persist-2'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: root } })
     await turn(agent2, 'read the file then claim done')
     await preCtx.sessions.flush(agent2.session)
 
@@ -181,7 +182,7 @@ describe('@dsh-cc/completion-gate resume replay (§5.8, real zstd backend)', () 
     const root = await mkdtemp(join(tmpdir(), 'cg-markers-'))
     roots.push(root)
     const ctx = await mount(root, [textResponse('hello there')], false)
-    const agent = await ctx.agentLoop.create(SessionId('cg-markers-1'), { provider: 'mock', model: 'mock' }, { cwd: root })
+    const agent = await createTestAgent(ctx, SessionId('cg-markers-1'), { provider: 'mock', model: 'mock' }, { cwd: root })
     await turn(agent, 'hi')
     const marker = { turn: 1, claims: ['tests-green'], assistantTextHash: 'abcabcabcabcabca' }
     agent.session.append(EXHAUSTED_EVENT, marker)

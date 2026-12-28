@@ -16,6 +16,7 @@ import {
   type CcPluginSummary,
   type CcComponentResult,
 } from '@dsh-cc/command-plugin/plugin'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 describe('@dsh-cc/command-plugin registration', () => {
   it('registers two global commands with Loader-safe exports and disposes them', async () => {
@@ -46,7 +47,7 @@ describe('@dsh-cc/command-plugin registration', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     expect(ctx.commands.find(agent, 'plugin')).toBeDefined()
     expect(ctx.commands.find(agent, 'reload-plugins')).toBeDefined()
     await plugin.dispose()
@@ -135,7 +136,7 @@ describe('/plugin and /reload-plugins human commands', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     return { ctx, agent }
   }
 
@@ -197,7 +198,7 @@ describe('/reload-plugins trailing help request', () => {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
     const execution = await ctx.commands.execute(agent, '/reload-plugins help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

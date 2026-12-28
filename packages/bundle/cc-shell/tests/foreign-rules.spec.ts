@@ -26,6 +26,7 @@ import {
   renderForeignRules,
   type ForeignRuleFile,
 } from '../src/foreign-rules.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { apply } from '../src/index.ts'
 
 let tmp: string | undefined
@@ -217,7 +218,7 @@ describe('foreign rules section (composed through cc-shell-glue)', () => {
     vi.spyOn(process, 'cwd').mockReturnValue(root)
     const adapter = new MockAdapter([textResponse('done')])
     const ctx = await mountGlue(adapter)
-    const agent = await ctx.agentLoop.create(SessionId('foreign'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('foreign'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     expect(await rendered(ctx)).toContain('## cline rules')

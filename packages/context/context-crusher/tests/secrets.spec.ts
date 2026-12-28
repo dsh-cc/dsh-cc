@@ -25,6 +25,7 @@ import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { redact, resetForTests, type SecretsSettings } from '@dsh-cc/transcript-secrets'
 import { CrusherStore, shortHash } from '../src/store.ts'
 import ContextCrusher from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -115,7 +116,7 @@ async function harness(opts: HarnessOptions): Promise<{ ctx: Context; agent: Age
     async execute() { return [{ type: 'text', text: bigGrepOutput() }] },
   }))
   ctx.llm.registerAdapter(['mock'], opts.adapter)
-  return { ctx, agent: await ctx.agentLoop.create(SessionId('ccr-sec1'), { provider: 'mock', model: 'mock' }), home }
+  return { ctx, agent: await createTestAgent(ctx, SessionId('ccr-sec1'), { provider: 'mock', model: 'mock' }), home }
 }
 
 /** A grep-shaped output large enough to clear the size gate, carrying the canary. */

@@ -24,6 +24,7 @@ import { receiptLedgerPath } from '../src/receipt.ts'
 import { DEFAULT_VWA_EVIDENCE_SETTINGS } from '../src/settings.ts'
 import { apply } from '../src/index.ts'
 import { evaluateTurnStopping, createEvaluatorState, type EvalEvent } from '../src/evaluator.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -88,7 +89,7 @@ describe('@dsh-cc/vwa-evidence real-loop mount (§4.5)', () => {
       toolCallResponse('call_w', 'write', { file_path: join(root, 'docs', 'a.md'), content: DOC }) as unknown as ReturnType<typeof textResponse>,
       textResponse('updated the doc'),
     ])
-    const agent = await ctx.agentLoop.create(SessionId('vwa-live-1'), { provider: 'mock', model: 'mock' }, { cwd: root })
+    const agent = await createTestAgent(ctx, SessionId('vwa-live-1'), { provider: 'mock', model: 'mock' }, { cwd: root })
     await turn(agent, 'update docs/a.md please')
     await ctx.sessions.flush(agent.session)
     const ledger = receiptLedgerPath(join(root, 'home'), 'vwa-live-1')

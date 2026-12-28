@@ -31,6 +31,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import * as Plugin from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 // The two pinned kinds already exist as producers; the specs declare the same
 // merge augmentation their producers do (turn-rules/src/wiring.ts:62-66,
@@ -81,7 +82,7 @@ async function liveRig(overrides: Partial<Plugin.CompactionPinningSettings> = {}
   ctx.on('session/event', (_session: unknown, event: SessionEvent) => { seen.push(event) }, { global: true })
   const states = Plugin.createPinningStateRegistry(() => settings)
   await ctx.plugin(Plugin, { readSettings: () => settings, states })
-  const agent = await ctx.agentLoop.create(SessionId('cp-root'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('cp-root'), { provider: 'mock', model: 'mock' })
   return { ctx, agent, states, seen, settings }
 }
 
@@ -192,7 +193,7 @@ describe('capture from real published user/message events', () => {
     // Production wiring: namespace reader when the host has a settings provider,
     // documented defaults otherwise — never a per-key literal (§Settings).
     await ctx.plugin(Plugin)
-    const agent = await ctx.agentLoop.create(SessionId('cp-bare'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('cp-bare'), { provider: 'mock', model: 'mock' })
 
     publish(agent, governanceMessage('default kinds capture this'))
 

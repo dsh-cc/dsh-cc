@@ -14,6 +14,7 @@ import { TOOL_ABORTED_BEFORE_DISPATCH, type PreToolDecision } from '@dsh-cc/tool
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as HooksClaude from '@dsh-cc/hooks-claude-code'
 import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-mock'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * Q1 layer 2: the hook×downstream PreToolDecision verdict fold, tested where
@@ -92,7 +93,7 @@ async function runCell(hook: 'allow' | 'deny' | 'ask' | 'none', downstream: 'all
     requests.push(req)
     return next()
   })
-  const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('a1'), { provider: 'mock', model: 'mock' })
   agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
   await agent.whenIdle()
   const result = events(agent).find(e => e.type === 'tool/result')
@@ -154,7 +155,7 @@ describe('hooks-claude-code PreToolUse verdict fold (hook × downstream)', () =>
       await next()
       return { kind: 'ask', reason: 'downstream asks', displayReason: { en: 'Allow it?' } }
     })
-    const agent = await ctx.agentLoop.create(SessionId('a2'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('a2'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     expect(ran).toBe(true)

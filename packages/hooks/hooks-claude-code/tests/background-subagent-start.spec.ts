@@ -21,6 +21,7 @@ import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { LocalBashExecutor } from '@deepseek-ai/dsh-bash-local'
 import * as HooksClaude from '@dsh-cc/hooks-claude-code'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -58,7 +59,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0]) {
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+  const parent = await createTestAgent(ctx, SessionId('parent'), { provider: 'mock', model: 'mock' }, { cwd: dir })
   // Keep the stand-in parent out of the scripted corpus.
   ctx.on('agent/pre-step', async ({ agent: subject }, next) => {
     if (subject !== parent) return next()

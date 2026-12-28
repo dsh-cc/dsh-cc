@@ -20,6 +20,7 @@ import {
   parseMcpInput,
   type McpConnectionEntry,
 } from '@dsh-cc/command-mcp/mcp'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ClaudeOnlySource, McpMigrationResult } from '@dsh-cc/mcp-config'
 
 const SAMPLE: readonly McpConnectionEntry[] = [
@@ -77,7 +78,7 @@ async function harness(seam?: { entries(): McpConnectionEntry[]; disconnect(name
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent }
 }
 

@@ -28,6 +28,7 @@ import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-
 import { defineTool } from '@dsh-cc/tools'
 import { apply as applyTask } from '../src/index.ts'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -103,7 +104,7 @@ async function setup(
   applyTask(ctx)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(
+  const parent = await createTestAgent(ctx, 
     SessionId('parent'),
     { provider: 'mock', model: 'mock' },
     { cwd: workspace(opts.workspace === true) },

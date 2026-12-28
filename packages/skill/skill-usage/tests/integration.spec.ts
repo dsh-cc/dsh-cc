@@ -31,6 +31,7 @@ import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { cwdProjectKey } from '@dsh-cc/handoff-store'
 import { apply as applySkillUsage } from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -78,7 +79,7 @@ async function setup(): Promise<{ home: string; agent: Agent; adapter: MockAdapt
     textResponse('done'),
   ])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('skill-usage-int'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('skill-usage-int'), { provider: 'mock', model: 'mock' })
   return { home, agent, adapter, root }
 }
 
@@ -131,7 +132,7 @@ describe('cc-skill-usage integration (real loop + real JsonlSessionPersistence)'
     await reopenCtx.plugin(WorkingDirectory)
     await reopenCtx.plugin(JsonlSessionPersistence, { root })
     await reopenCtx.plugin(AgentLoop)
-    const reopened = await reopenCtx.agentLoop.create(SessionId('skill-usage-int'), { provider: 'mock', model: 'mock' })
+    const { agent: reopened } = await reopenCtx.agents.create({ sessionId: SessionId('skill-usage-int'), agentOptions: { provider: 'mock', model: 'mock' } })
     const eventTypes = [...reopened.session.snapshotEvents()].map((event) => event.type)
     expect(eventTypes.filter((type) => type.startsWith('skill-usage/'))).toEqual([])
   })
