@@ -17,6 +17,13 @@
 /** The bundled changelog, newest section first. */
 export const CHANGELOG = `# Release notes
 
+## 0.10.0-rc.1
+
+- feat(model-config): unify model configuration on the profile patch entry config (#486)
+- feat(web): add a configurable Tavily search provider with a settings bridge (#487)
+- feat(web): single-package web installation and a web boot gate (#493)
+- fix(web): register the welcome-notice acknowledgement namespace on the settings cascade (#498)
+
 ## 0.9.7
 
 - feat: adapt main to deepseek-harness 0.3.0-rc.2 (#473)
