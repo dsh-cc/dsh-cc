@@ -34,7 +34,9 @@
     "@deepseek-ai/dsh-session": "link:../../../../deepseek-harness/packages/core/session",
     "@deepseek-ai/dsh-session-data-persisted": "link:../../../../deepseek-harness/packages/session/session-data-persisted",
     "@deepseek-ai/dsh-session-projection": "link:../../../../deepseek-harness/packages/session/session-projection",
-    "@deepseek-ai/dsh-session-store": "link:../../../../deepseek-harness/packages/core/session-store"
+    "@deepseek-ai/dsh-session-store": "link:../../../../deepseek-harness/packages/core/session-store",
+    "@deepseek-ai/dsh-agent-loop": "link:../../../../deepseek-harness/packages/core/agent-loop",
+    "@deepseek-ai/dsh-session-persistence-jsonl": "link:../../../../deepseek-harness/packages/core/session-persistence-jsonl"
   },
   "publishConfig": {
     "access": "public"

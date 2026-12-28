@@ -2,62 +2,72 @@
  * Human-facing `/branch [note]` command: fork the current session into a new
  * child branch and report the child id. Session switching is host-owned, so
  * the command lists the resume entry point (`dsh --resume <childId>`) but does
- * not switch. Accepts an optional note rendered back to the user; the note
- * is not persisted by this command.
+ * not switch. Accepts an optional note rendered back to the user; the note is
+ * not persisted by this command.
  * @module @dsh-cc/command-branch
  */
 
-import { randomUUID } from 'node:crypto'
 import { Context } from '@deepseek-ai/cordis'
-import { SessionForkError, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionStore } from '@deepseek-ai/dsh-session-store'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import { helpable } from '@dsh-cc/command-usage'
 import { formatBranchError, formatBranchSuccess } from './branch.ts'
 
 export const name = 'command-branch'
-export const inject = ['commands']
+export const inject = ['commands', 'agents']
 
 /** Resolve the session store, or undefined when not composed. */
 function store(ctx: Context): SessionStore | undefined {
   return ctx.get('sessions') as SessionStore | undefined
 }
 
-/**
- * Execute `/branch [note]`: fork the current session through the source data's
- * fork cut, then prepare, enter, and announce the child in the store — the
- * 0.3.0 successor of the removed `SessionStore.fork`.
- */
+/** Execute `/branch [note]`: fork the current session. */
 async function executeBranch(ctx: Context, invocation: CommandInvocation): Promise<CommandResult> {
   const sessions = store(ctx)
   if (sessions === undefined) {
     return { kind: 'success', text: 'No session store is mounted in this composition.' }
   }
-  const note = invocation.rawInput.trim()
-  let childId: string
-  let detach: (() => void) | undefined
+  let childId: SessionId
   try {
+    // Harness 0.4.0: fork rides the session-data view. The source must belong
+    // to THIS store (the composition primitive, not a foreign session object),
+    // and the cut is taken at a stored turn boundary so the child inherits a
+    // durable prefix only.
     const source = invocation.agent.session
-    const view = source.readonlyView()
-    const events = await view.readEvents()
-    const last = events.at(-1)
-    if (last === undefined) {
-      throw new SessionForkError(
-        `session "${String(source.id)}" has no events to fork`,
-        'INVALID_BOUNDARY',
-      )
+    if (sessions.get(source.id) !== source) {
+      return { kind: 'success', text: formatBranchError('source session not found in this store') }
     }
-    childId = `session-${randomUUID()}`
-    const data = await view.fork(SessionId(childId), { at: last.seq })
-    const child = sessions.prepare(data, { mode: 'create' })
-    detach = sessions.enter(child)
-    sessions.announce(child)
-    detach = undefined
+    const view = source.readonlyView()
+    // Persisted backends report the durable prefix; in-memory data (tests)
+    // has no persisted cut and flush is a no-op — bound to the whole log.
+    const bound = view.persistedEventCount ?? view.seq
+    await sessions.flush(source)
+    const events = await view.readEvents(SessionLogOffset(0), bound)
+    let boundary: (typeof events)[number]['seq'] | undefined
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      if (events[i]!.type === 'turn/start') { boundary = events[i]!.seq; break }
+    }
+    if (boundary === undefined) {
+      return { kind: 'success', text: formatBranchError('SESSION_EMPTY') }
+    }
+    childId = `branch-${crypto.randomUUID()}` as SessionId
+    const data = await view.fork(childId, {
+      at: boundary,
+      meta: {
+        ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
+        parentSession: source.id,
+      },
+      signal: invocation.signal,
+    })
+    const handle = await ctx.agents.createFromData(data, { signal: invocation.signal })
+    handle.dispose().catch(() => {})
   } catch (error) {
-    detach?.()
     return { kind: 'success', text: formatBranchError(String(error)) }
   }
-  return { kind: 'success', text: formatBranchSuccess(childId, note) }
+  const note = invocation.rawInput.trim()
+  return { kind: 'success', text: formatBranchSuccess(String(childId), note) }
 }
 
 /**
