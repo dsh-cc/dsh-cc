@@ -5,7 +5,7 @@
  */
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'permission-rules': { readonly kind: 'permission-rules' } & ContextFormed
   }

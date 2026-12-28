@@ -28,7 +28,7 @@ import * as Plugin from '../src/index.ts'
 // The two pinned kinds already exist as producers; the specs declare the same
 // merge augmentation their producers do (turn-rules/src/wiring.ts,
 // post-edit-verify/src/recovery-wiring.ts).
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'turn-rules': { kind: 'turn-rules' } & ContextFormed
     'edit-recovery-hint': { kind: 'edit-recovery-hint' } & ContextFormed

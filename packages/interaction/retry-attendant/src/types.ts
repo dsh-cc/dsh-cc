@@ -10,7 +10,7 @@
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 
 /** Message-source kind for the retry-attendant producer (own named kind). */
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'retry-attendant': { readonly kind: 'retry-attendant' } & ContextFormed
   }

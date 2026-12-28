@@ -20,7 +20,7 @@ import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 
 /** Message-source kind for the side-query producer (own named kind). */
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'side-query': { readonly kind: 'side-query' } & ContextFormed
   }

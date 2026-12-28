@@ -16,7 +16,7 @@ import { createPinRing, estimateMessageBytes, type PinRingEntry } from '../src/r
 // producers; the specs declare the same merge augmentation their producers do
 // (turn-rules/src/wiring.ts:62-66, post-edit-verify/src/recovery-wiring.ts:18-22)
 // so the fixtures are constructed through the real typed factory.
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'turn-rules': { kind: 'turn-rules' } & ContextFormed
     'edit-recovery-hint': { kind: 'edit-recovery-hint' } & ContextFormed
