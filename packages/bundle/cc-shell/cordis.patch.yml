@@ -205,12 +205,6 @@
 - id: workflow-worker-thread
   disabled: true
 
-- id: tool-workflow
-  disabled: true
-
-- id: tool-ralph
-  disabled: true
-
 - id: agent-instructions
   disabled: true
 
@@ -271,7 +265,7 @@
     # (watched through a dormant child injection inside the harness package),
     # so no stub resolver is provided here.
     - id: schedule
-      name: '@dsh-cc/bundle-shell/schedule-mount'
+      name: '@deepseek-ai/dsh-schedule'
 
     # Same root as the jsonl row. The sqlite backend keeps ONE shared database
     # at <root>/.segments/sessions.sqlite (legacyRoot = the sessions root), so

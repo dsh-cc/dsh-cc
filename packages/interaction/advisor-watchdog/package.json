@@ -25,7 +25,7 @@
   "license": "Apache-2.0",
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=0.2.0-rc.2",
-    "@deepseek-ai/dsh-agent": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-agent": ">=0.4.0-rc.1",
     "@deepseek-ai/schemastery": "^3.18.1",
     "@dsh-cc/settings": "workspace:^"
   },
@@ -49,7 +49,8 @@
     "@dsh-cc/permission-rules": "workspace:^",
     "@dsh-cc/settings": "workspace:^",
     "@dsh-cc/side-query": "workspace:^",
-    "vitest": "^4.1.8"
+    "vitest": "^4.1.8",
+    "@dsh-cc/agent-loop-mock": "workspace:^"
   },
   "publishConfig": {
     "access": "public"

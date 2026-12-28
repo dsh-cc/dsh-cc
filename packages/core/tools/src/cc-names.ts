@@ -22,7 +22,7 @@ const HARNESS_TOOLS = [
   'get_goal', 'glob', 'grep', 'interrupt_agent', 'job_kill', 'job_list',
   'job_output', 'list_agents', 'ralph', 'read', 'read_image', 'send_message',
   'skill', 'subagent', 'subagent_fork', 'todo_write', 'update_goal',
-  'wait_agent', 'web_fetch', 'web_search', 'workflow', 'write',
+  'wait_agent', 'web_fetch', 'web_search',  'write',
 ] as const
 
 /**
@@ -75,7 +75,6 @@ export const CC_TO_HARNESS_TOOLS: Readonly<Record<string, readonly string[]>> = 
   Skill: ['skill'],
   AskUserQuestion: ['ask_user_question'],
   ExitPlanMode: ['exit_plan_mode'],
-  Workflow: ['workflow'],
   Sleep: ['Sleep'],
   ToolSearch: ['ToolSearch'],
   EnterWorktree: ['EnterWorktree'],

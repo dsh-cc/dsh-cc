@@ -5,14 +5,14 @@
  * goes through the REPO-ROOT `deepseek-harness` symlink — NOT the sibling
  * checkout the legacy five-level URL reached (which drifts off-pin).
 
- * The root must be the branch-pinned deepseek-harness `0.3.0-rc.4` checkout.
+ * The root must be the branch-pinned deepseek-harness `0.4.0-rc.1` checkout.
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join, resolve } from 'node:path'
 
 /** The branch pin both suites drive generation and composition against. */
-export const HARNESS_PIN = '0.3.0-rc.4'
+export const HARNESS_PIN = '0.4.0-rc.1'
 
 // tests/ → cc-web → bundle → packages → repo root (four levels)
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')

@@ -44,7 +44,6 @@
       # Web scopes for the two launch-directory consumers: without these the
       # rows keep launch-directory discovery even though the preset is
       # mounted per admission.
-      - id: tool-workflow-cc
         config:
           projectDiscovery: user-only
       - id: cc-output-styles

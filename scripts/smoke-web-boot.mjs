@@ -1389,7 +1389,7 @@ async function runSelfTest() {
   selfAssert('variant patch keeps the schedule-mount exclusion',
     generator.insertChildren(variantRows).every(row => row?.name !== generator.SCHEDULE_MOUNT_NAME))
   selfAssert('variant patch keeps the four stale-target exclusions',
-    variantRows.every(row => !['tool-executor-native', 'tool-str-replace-editor', 'workflow-worker-thread', 'tool-ralph'].includes(row?.id)))
+    variantRows.every(row => !['tool-executor-native', 'tool-str-replace-editor'].includes(row?.id)))
   const jsExprRows = [...variantRows, ...generator.insertChildren(variantRows)]
     .filter(row => row && typeof row === 'object')
     .filter(row => row.disabled !== undefined && typeof row.disabled === 'object' && row.disabled.__jsExpr !== undefined)

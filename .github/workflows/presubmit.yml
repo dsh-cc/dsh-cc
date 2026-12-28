@@ -95,7 +95,7 @@ env:
   # deepseek-harness pin: single source of truth for the checkout ref and
   # the harness-artifact cache key. publish.yml greps this file for exactly
   # one occurrence of this line — keep it workflow-level and unique.
-  DSH_HARNESS_REF: 22a53e17f6b4c38096bfa655da76c46f2f9887b3 # 0.3.0-rc.4 release commit (dsh-v0.3.0-rc.4 tag tip)
+  DSH_HARNESS_REF: a27af8b2726eccfcbdbffc1c79b5100248bb81bc # 0.4.0-rc.1 release commit (dsh-v0.3.0-rc.4 → dsh-v0.4.0-rc.1 tag tip)
 
 permissions:
   contents: read
@@ -272,10 +272,11 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          # Floor line (deviation #5): proves the `^22.19` half of engines
-          # still installs, typechecks, bundles and boots the profile. The
-          # primary line runs in `unit-tests` and publish.
-          node-version: 22
+          # Floor line (deviation #5): proves the new engines floor the pinned
+          # harness declares (`^24.22.3 || >=26.13.1`) still installs, typechecks,
+          # bundles and boots the profile; node 22 is outside the harness's own
+          # range at this pin. The primary line runs in `unit-tests` and publish.
+          node-version: 24
 
       # Pnpm store cache (deviation #2 in the header). The key pins the
       # lockfile hashes; `restore-keys` falls back to the newest store with
