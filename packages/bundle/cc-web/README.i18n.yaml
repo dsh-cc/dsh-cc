@@ -3,4 +3,4 @@
 # after editing either side, bring the other along and re-record with:
 #   pnpm check:readme --write
 README.md: 2ab1bb03e431ddd48167ab13c4a6a5f11e39fbf8
-README.zh.md: ecc97fa6a8d6eb97626b3adfab7dd60e5b365953
+README.zh.md: bf3e3ef49ba0d6465b4f599143ceb91cd727d11d
