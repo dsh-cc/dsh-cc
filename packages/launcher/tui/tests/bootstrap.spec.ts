@@ -1,9 +1,12 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { bootstrapCommand, dshUnavailableMessage, interceptResume, PROFILE, sanitizeInheritedEnv, spawnEnv } from '../bootstrap.mjs'
+
+const OWN_VERSION = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version as string
 
 describe('dsh-cc launcher bootstrap', () => {
   it('targets the tui profile, not cc', () => {
@@ -233,3 +236,88 @@ describe('missing-dsh integration (spawned bin, dsh-free PATH)', () => {
     expect(result.stderr).toContain(GUIDANCE_2)
   })
 })
+
+describe('W10/D10 minimum-version gate on heal/restore (spawned bin, fake dsh)', () => {
+  const binPath = join(import.meta.dirname, '..', 'bin', 'dsh-cc.js')
+  let tmpDir: string
+  let callsLog: string
+
+  const FAKE_DSH = `#!/bin/sh
+if [ "$1" = "--version" ]; then
+  printf 'dsh %s\n' "\${DSH_FAKE_VERSION:-0.4.0-alpha.3}"
+  if [ -n "$DSH_FAKE_PROBE_ROOT" ] && \
+     [ ! -e "$DSH_FAKE_PROBE_ROOT/.dsh-cc-restore.lock" ] && \
+     [ ! -e "$DSH_FAKE_PROBE_ROOT/.dsh-cc-heal.lock" ] && \
+     [ ! -e "$DSH_FAKE_PROBE_ROOT/.dsh-cc-backup" ]; then
+    echo "MARKER probe-clean" >> "$DSH_FAKE_DSH_LOG"
+  fi
+fi
+echo "argv: $*" >> "$DSH_FAKE_DSH_LOG"
+`
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'dsh-cc-floor-gate-'))
+    const binDir = join(tmpDir, 'bin')
+    mkdirSync(binDir, { recursive: true })
+    writeFileSync(join(binDir, 'dsh'), FAKE_DSH, { mode: 0o755 })
+    callsLog = join(tmpDir, 'calls.log')
+    writeFileSync(callsLog, '')
+  })
+
+  afterEach(() => { rmSync(tmpDir, { recursive: true, force: true }) })
+
+  function runBin(): { status: number | null, stdout: string, stderr: string } {
+    return spawnSync(process.execPath, [binPath], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: join(tmpDir, 'bin') + ':/usr/bin:/bin',
+        DSH_HOME: tmpDir,
+        DSH_FAKE_DSH_LOG: callsLog,
+        DSH_FAKE_VERSION: process.env.DSH_FAKE_VERSION_FOR_TEST,
+        DSH_FAKE_PROBE_ROOT: process.env.DSH_FAKE_PROBE_ROOT_FOR_TEST,
+      },
+    })
+  }
+
+  function readCalls(): string[] {
+    return (existsSync(callsLog) ? readFileSync(callsLog, 'utf8') : '')
+      .split('\n')
+      .filter(line => line.startsWith('argv: '))
+  }
+
+  it('below-floor existing profile requiring heal: refuses with exactly one probe and the marker', () => {
+    const profileDir = join(tmpDir, 'profiles', 'tui')
+    mkdirSync(profileDir, { recursive: true })
+    writeFileSync(join(profileDir, 'package.json'), '{"name":"tui"}')
+    const stampPayload = JSON.stringify({ launcherVersion: '0.0.1' })
+    writeFileSync(join(profileDir, '.dsh-cc-bootstrap.json'), stampPayload)
+    process.env.DSH_FAKE_VERSION_FOR_TEST = '0.4.0-alpha.2'
+    process.env.DSH_FAKE_PROBE_ROOT_FOR_TEST = profileDir
+    const r = runBin()
+    delete process.env.DSH_FAKE_VERSION_FOR_TEST
+    delete process.env.DSH_FAKE_PROBE_ROOT_FOR_TEST
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('0.4.0-alpha.2')
+    expect(r.stderr).toContain('0.4.0-alpha.3')
+    expect(readCalls()).toEqual(['argv: --version'])
+    expect(readFileSync(callsLog, 'utf8').split('\n').filter(l => l === 'MARKER probe-clean')).toHaveLength(1)
+    expect(readFileSync(join(profileDir, '.dsh-cc-bootstrap.json'), 'utf8')).toBe(stampPayload)
+    expect(existsSync(join(profileDir, '.dsh-cc-heal.lock'))).toBe(false)
+    expect(existsSync(join(profileDir, '.dsh-cc-restore.lock'))).toBe(false)
+    expect(existsSync(join(profileDir, '.dsh-cc-backup'))).toBe(false)
+  })
+
+  it('unchanged profile at floor: ZERO `dsh --version` probes (cold-start law preserved)', () => {
+    const profileDir = join(tmpDir, 'profiles', 'tui')
+    mkdirSync(profileDir, { recursive: true })
+    writeFileSync(join(profileDir, 'package.json'), '{"name":"tui"}')
+    writeFileSync(join(profileDir, '.dsh-cc-bootstrap.json'), JSON.stringify({ launcherVersion: OWN_VERSION }))
+    process.env.DSH_FAKE_VERSION_FOR_TEST = '0.4.0-alpha.3'
+    const r = runBin()
+    delete process.env.DSH_FAKE_VERSION_FOR_TEST
+    expect(r.status).toBe(0)
+    expect(readCalls().filter(c => c === 'argv: --version')).toHaveLength(0)
+  })
+})
+

@@ -15,6 +15,30 @@ import { readWorktreeSettings, resolveBaseRef, sweepWorktrees, SWEEP_CAP_MS, wor
 const here = dirname(fileURLToPath(import.meta.url))
 const ownVersion = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')).version
 
+/**
+ * Lazy invocation-scoped minimum-version gate (W10/D10): versionGate is
+ * EAGER — it invokes its runner immediately — so calling it at launch entry
+ * would probe unchanged profiles. Memoize ONE result per invocation: the
+ * closure is CALLED immediately before a planned bootstrap add, restore, or
+ * heal; an unchanged profile performs ZERO `dsh --version` probes (the
+ * 2026-09-05 cold-start law). A bootstrap-then-converge sequence probes
+ * exactly once and emits its diagnostic once.
+ */
+function lazyVersionGate(runVersion) {
+  let gate
+  return () => (gate ??= versionGate(runVersion))
+}
+const requireFloorVersion = lazyVersionGate(() => spawnSync('dsh', ['--version'], { encoding: 'utf8' }))
+/** Run the lazy gate once; refuse below-floor before any profile mutation. */
+function enforceFloorVersion() {
+  const gate = requireFloorVersion()
+  if (gate.warning) console.error(gate.warning)
+  if (!gate.ok) {
+    console.error(gate.message)
+    process.exit(1)
+  }
+}
+
 const home = process.env.DSH_HOME || join(homedir(), '.dsh')
 const profileDir = join(home, 'profiles', PROFILE)
 // Dev-build stamp lives with the synced profile code (see
@@ -42,12 +66,7 @@ if (process.argv[2] === 'acp') {
   const acpAdd = bootstrapCommand(acpExisted, ownVersion, { profile: ACP_PROFILE, bundles: ACP_BUNDLES, specFor: acpSpecFor })
   if (acpAdd !== undefined) {
     console.error(`dsh-cc: initializing profile "${ACP_PROFILE}"…`)
-    const acpGate = versionGate(() => spawnSync('dsh', ['--version'], { encoding: 'utf8' }))
-    if (acpGate.warning) console.error(acpGate.warning)
-    if (!acpGate.ok) {
-      console.error(acpGate.message)
-      process.exit(1)
-    }
+    enforceFloorVersion()
     const installed = spawnSync('dsh', acpAdd, { encoding: 'utf8', stdio: 'inherit' })
     if (installed.error) {
       console.error(dshUnavailableMessage())
@@ -65,6 +84,7 @@ if (process.argv[2] === 'acp') {
   const acpRestore = devStoreRestoreDecision(acpBuildInfo, ownVersion)
   const acpConvergeOpts = { bundles: ACP_BUNDLES, specFor: acpSpecFor }
   if (acpRestore !== null) {
+    enforceFloorVersion()
     const restored = runStoreRestore(acpProfileDir, ownVersion, acpConvergeOpts)
     if (restored.restored) writeBootstrapStamp(join(acpProfileDir, BOOTSTRAP_STAMP), ownVersion)
   } else {
@@ -74,7 +94,10 @@ if (process.argv[2] === 'acp') {
       ownVersion,
       buildInfo: acpBuildInfo,
     })
-    if (heal !== null) runStoreHeal(acpProfileDir, ownVersion, { from: heal.from, ...acpConvergeOpts })
+    if (heal !== null) {
+      enforceFloorVersion()
+      runStoreHeal(acpProfileDir, ownVersion, { from: heal.from, ...acpConvergeOpts })
+    }
   }
   // Never run TUI arg processing on this path: restArgs pass through as-is.
   const acpEnv = sanitizeInheritedEnv({ ...process.env })
@@ -107,12 +130,7 @@ if (add !== undefined) {
   // every launch — docs/plans/2026-09-05-startup-boot-first-frame.md W2
   // removed the per-launch `dsh --version` probe for cold-start latency.
   // Unparseable output fails open: the check must never brick the launcher.
-  const gate = versionGate(() => spawnSync('dsh', ['--version'], { encoding: 'utf8' }))
-  if (gate.warning) console.error(gate.warning)
-  if (!gate.ok) {
-    console.error(gate.message)
-    process.exit(1)
-  }
+  enforceFloorVersion()
   const installed = spawnSync('dsh', add, { encoding: 'utf8', stdio: 'inherit' })
   // A spawn error (e.g. dsh not on PATH) leaves status null — that is a
   // missing-CLI problem, not an install failure.
@@ -135,6 +153,7 @@ if (add !== undefined) {
 // A successful restore IS this version's install: stamp afterwards.
 const restorePlan = devStoreRestoreDecision(buildInfo, ownVersion)
 if (restorePlan !== null) {
+  enforceFloorVersion()
   const restored = runStoreRestore(profileDir, ownVersion)
   if (restored.restored) writeBootstrapStamp(join(profileDir, BOOTSTRAP_STAMP), ownVersion)
 } else {
@@ -149,7 +168,10 @@ if (restorePlan !== null) {
     ownVersion,
     buildInfo,
   })
-  if (heal !== null) runStoreHeal(profileDir, ownVersion, { from: heal.from })
+  if (heal !== null) {
+    enforceFloorVersion()
+    runStoreHeal(profileDir, ownVersion, { from: heal.from })
+  }
 }
 
 // A parent dsh-cc TUI process leaks DSH_CC_RESUME_SESSION / DSH_CC_AUTO_RESUME
