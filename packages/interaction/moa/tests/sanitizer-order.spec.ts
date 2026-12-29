@@ -72,7 +72,7 @@ async function setup(options: { script?: Script; sanitizer?: boolean } = {}) {
   await ctx.plugin(AgentLoop, {})
   const adapter = new MockAdapter(options.script ?? [toolCallResponse('c1', 'nonexistent_probe_tool', {}), textResponse('done')], REASONING)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('moa-sanitizer'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('moa-sanitizer'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
 
   const core: MoaCore = {
     arming: new ArmingMachine(() => true),

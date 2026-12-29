@@ -112,7 +112,7 @@ export async function liveRig(
   if (options.mountPlugin !== false) {
     await ctx.plugin(Plugin, { readSettings: () => settings, states })
   }
-  const agent = await ctx.agentLoop.create(SessionId('cp-root'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('cp-root'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, agent, states, seen, settings }
 }
 

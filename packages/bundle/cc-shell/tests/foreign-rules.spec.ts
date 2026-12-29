@@ -217,7 +217,7 @@ describe('foreign rules section (composed through cc-shell-glue)', () => {
     vi.spyOn(process, 'cwd').mockReturnValue(root)
     const adapter = new MockAdapter([textResponse('done')])
     const ctx = await mountGlue(adapter)
-    const agent = await ctx.agentLoop.create(SessionId('foreign'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('foreign'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     expect(await rendered(ctx)).toContain('## cline rules')

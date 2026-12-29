@@ -149,7 +149,7 @@ async function setupLoop(mainScript: Script, options: LoopOptions = {}): Promise
 
   const adapter = new MockAdapter(mainScript, REASONING)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('moa-judge'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('moa-judge'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
 
   // Registration mirror of apply() (D3.2 form): the claimed-capture + row
   // splice pre-step are agent-scoped; the retired seams (agent/request

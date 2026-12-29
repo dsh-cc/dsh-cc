@@ -81,7 +81,7 @@ async function liveRig(overrides: Partial<Plugin.CompactionPinningSettings> = {}
   ctx.on('session/event', (_session: unknown, event: SessionEvent) => { seen.push(event) }, { global: true })
   const states = Plugin.createPinningStateRegistry(() => settings)
   await ctx.plugin(Plugin, { readSettings: () => settings, states })
-  const agent = await ctx.agentLoop.create(SessionId('cp-root'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('cp-root'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, agent, states, seen, settings }
 }
 
@@ -192,7 +192,7 @@ describe('capture from real published user/message events', () => {
     // Production wiring: namespace reader when the host has a settings provider,
     // documented defaults otherwise — never a per-key literal (§Settings).
     await ctx.plugin(Plugin)
-    const agent = await ctx.agentLoop.create(SessionId('cp-bare'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('cp-bare'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
 
     publish(agent, governanceMessage('default kinds capture this'))
 

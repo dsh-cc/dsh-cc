@@ -177,7 +177,7 @@ async function runConstructedEnvDispatch(mount: (configPath: string, adapter: Mo
         'project-env': { LAUNCH_DOTENV_POISON: 'poison-value' },
       }) as never)
     })
-    const agent = await ctx.agentLoop.create(SessionId('env-session'), { provider: 'mock', model: 'mock' }, { cwd: d })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('env-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: d } })).agent
     ctx.emit(ctx, 'session/disposed', agent.session)
     // File EXISTENCE is not content readiness (the redirect truncates before
     // the child writes): the `.done` sentinel lands only after `env` exited,
@@ -262,7 +262,7 @@ describe('hooks-claude-code §2 item 7 — behavioral env reads resolve through 
           'project-env': { CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: '1' },
         }) as never)
       })
-      const agent = await ctx.agentLoop.create(SessionId('poison-cap'), { provider: 'mock', model: 'mock' }, { cwd: d })
+      const agent = (await ctx.agents.create({ sessionId: SessionId('poison-cap'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: d } })).agent
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
       await agent.whenIdle()
       // Reference cap behavior: 8 steered continuations, then the override.
@@ -287,7 +287,7 @@ describe('hooks-claude-code §2 item 7 — behavioral env reads resolve through 
         'user-env': { CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: '2' },
       }) as never)
     })
-    const agent = await ctx.agentLoop.create(SessionId('trusted-cap'), { provider: 'mock', model: 'mock' }, { cwd: d })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('trusted-cap'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: d } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     expect(adapter.requests).toHaveLength(3)

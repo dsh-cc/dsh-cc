@@ -160,7 +160,7 @@ describe('chat boundary rejects System One models (llm/stream guard)', () => {
     const logger = ctx.logger as unknown as { warn: (message: string) => void }
     const originalWarn = logger.warn.bind(logger)
     logger.warn = (message: string) => { warns.push(String(message)); originalWarn(message) }
-    const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'haiku-chat' })
+    const parent = (await ctx.agents.create({ sessionId: SessionId('parent'), agentOptions: { provider: 'mock', model: 'haiku-chat' } })).agent
     const routes = ctx.get('ccModelRoutes') as { resolve(m: string): { model: string } }
     const subagents = ctx.get('subagents') as {
       startActivation(spec: Record<string, unknown>): Promise<{ result: Promise<{ stopReason: string; error?: unknown }>; dispose(): Promise<void> }>

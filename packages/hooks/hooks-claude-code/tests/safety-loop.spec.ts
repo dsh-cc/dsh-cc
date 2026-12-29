@@ -95,7 +95,7 @@ describe('F1 — Stop-hook block cap + truthful stop_hook_active', () => {
     // One response per steered continuation: 1 initial + 8 steered.
     const adapter = new MockAdapter(Array.from({ length: 12 }, (_, i) => textResponse(`r${i}`)))
     const ctx = await harness(path, adapter, { dshHome: home })
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
 
@@ -123,7 +123,7 @@ describe('F1 — Stop-hook block cap + truthful stop_hook_active', () => {
       process.env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP = env
       const adapter = new MockAdapter(Array.from({ length: 12 }, (_, i) => textResponse(`r${i}`)))
       const ctx = await harness(path, adapter)
-      const agent = await ctx.agentLoop.create(SessionId(`a-${env}`), { provider: 'mock', model: 'mock' })
+      const agent = (await ctx.agents.create({ sessionId: SessionId(`a-${env}`), agentOptions: { provider: 'mock', model: 'mock' } })).agent
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
       await waitForIdle(ctx, agent)
       expect(adapter.requests).toHaveLength(expectedRequests)
@@ -146,7 +146,7 @@ exit 0
     const path = hooks(d, { Stop: [{ hooks: [{ type: 'command', command }] }] })
     const adapter = new MockAdapter(Array.from({ length: 12 }, (_, i) => textResponse(`r${i}`)))
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitFor(() => existsSync(flags)) // the first block ran → count(a1) = 1
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'again' }], source: { kind: 'user' } }))
@@ -176,8 +176,8 @@ exit 0
     const path = hooks(d, { Stop: [{ hooks: [{ type: 'command', command }] }] })
     const adapter = new MockAdapter(Array.from({ length: 12 }, (_, i) => textResponse(`r${i}`)))
     const ctx = await harness(path, adapter)
-    const a = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
-    const b = await ctx.agentLoop.create(SessionId('b1'), { provider: 'mock', model: 'mock' })
+    const a = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
+    const b = (await ctx.agents.create({ sessionId: SessionId('b1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     a.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitFor(() => existsSync(records)) // a blocked once → count(a1) = 1
     b.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
@@ -199,7 +199,7 @@ exit 0
     const path = hooks(d, { Stop: [{ hooks: [{ type: 'command', command }] }] })
     const adapter = new MockAdapter(Array.from({ length: 12 }, (_, i) => textResponse(`r${i}`)))
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitFor(() => existsSync(flags)) // blocked once → count(a1) = 1
     // Fire the disposal edge: the cleanup must drop a1's counter and session
@@ -220,7 +220,7 @@ describe('F2 — continue:false halts each in-run seam', () => {
     const path = hooks(d, { UserPromptSubmit: [{ hooks: [{ type: 'command', command: s }] }] })
     const adapter = new MockAdapter([textResponse('should not run')])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     expect(adapter.requests).toHaveLength(0)
@@ -238,7 +238,7 @@ describe('F2 — continue:false halts each in-run seam', () => {
     const ctx = await harness(path, adapter)
     let ran = false
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { ran = true; return [{ type: 'text', text: 'ok' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     expect(ran).toBe(true) // post-execute: the tool already ran
@@ -263,7 +263,7 @@ exit 2
     const path = hooks(d, { Stop: [{ hooks: [{ type: 'command', command: s }] }] })
     const adapter = new MockAdapter([textResponse('one'), textResponse('two')])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     // The turn ended canceled with the hook cause — the steer did not loop forever.
@@ -278,7 +278,7 @@ exit 2
     const path = hooks(d, { PermissionRequest: [{ hooks: [{ type: 'command', command: s }] }] })
     const adapter = new MockAdapter([])
     const ctx = await harness(path, adapter, { beforeHooks: (c) => { void c.plugin(ApprovalService) } })
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.session.append('turn/start', { turn: 1 })
     const outcome = await ctx.approval.request({ agent, toolName: 'bash' })
     expect(outcome).toBe('rejected')
@@ -297,7 +297,7 @@ echo '{"systemMessage":"${long}"}'
     const path = hooks(d, { UserPromptSubmit: [{ hooks: [{ type: 'command', command: s }] }] })
     const adapter = new MockAdapter([textResponse('ok')])
     const ctx = await harness(path, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     const surfaced = notices(agent)
@@ -347,7 +347,7 @@ describe('F4 — PreToolUse allow pre-approves (downstream boundaries still win)
     const { requests } = recordingAnswerer(ctx)
     let ran = false
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { ran = true; return [{ type: 'text', text: 'ok' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     expect(ran).toBe(true)
@@ -370,7 +370,7 @@ describe('F4 — PreToolUse allow pre-approves (downstream boundaries still win)
       if (!boundaryFirst) ctx.on('tools/pre-execute', boundary)
       let ran = false
       ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { ran = true; return [{ type: 'text', text: 'ok' }] } }))
-      const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+      const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
       await waitForIdle(ctx, agent)
       const result = events(agent).find(e => e.type === 'tool/result')
@@ -392,7 +392,7 @@ describe('F4 — PreToolUse allow pre-approves (downstream boundaries still win)
     let downstreamSeen = false
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { ran = true; return [{ type: 'text', text: 'ok' }] } }))
     ctx.on('tools/pre-execute', async (_exec, next) => { downstreamSeen = true; return next() })
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     expect(ran).toBe(false)
@@ -413,7 +413,7 @@ describe('F4 — PreToolUse allow pre-approves (downstream boundaries still win)
     ctx.on('tools/pre-execute', async (): Promise<PreToolDecision> => ({ kind: 'deny', reason: 'boundary says no' }))
     let ran = false
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { ran = true; return [{ type: 'text', text: 'ok' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     // The boundary deny beats the hook ask: the tool never ran and no approval
@@ -431,7 +431,7 @@ describe('S1 — PreToolUse additionalContext is injected', () => {
     const adapter = new MockAdapter([toolCallResponse('c1', 'echo', {}), textResponse('done')])
     const ctx = await harness(path, adapter)
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'ok' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     // The context landed as a durable plugin-sourced message AFTER the tool result.
@@ -453,7 +453,7 @@ describe('S2 — PostToolUse tool-result replacement', () => {
     const adapter = new MockAdapter([toolCallResponse('c1', 'echo', {}), textResponse('done')])
     const ctx = await harness(path, adapter)
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'raw output' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     const result = events(agent).find(e => e.type === 'tool/result')
@@ -468,7 +468,7 @@ describe('S2 — PostToolUse tool-result replacement', () => {
     const adapter = new MockAdapter([toolCallResponse('c1', 'echo', {}), textResponse('done')])
     const ctx = await harness(path, adapter)
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'raw' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     const result = events(agent).find(e => e.type === 'tool/result')
@@ -486,7 +486,7 @@ describe('S2 — PostToolUse tool-result replacement', () => {
         ? { kind: 'accept' as const, content: [{ type: 'text' as const, text: 'downstream content' }] }
         : { kind: 'block' as const, feedback: [{ type: 'text' as const, text: 'downstream block' }] })
       ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'raw' }] } }))
-      const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+      const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
       await waitForIdle(ctx, agent)
       const result = events(agent).find(e => e.type === 'tool/result')
@@ -508,7 +508,7 @@ describe('S2 — PostToolUse tool-result replacement', () => {
       const adapter = new MockAdapter([toolCallResponse('c1', toolName, {}), textResponse('done')])
       const ctx = await harness(path, adapter)
       ctx.tools.register(defineContentToolFixture({ name: toolName, description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'raw' }] } }))
-      const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+      const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
       await waitForIdle(ctx, agent)
       const result = events(agent).find(e => e.type === 'tool/result')

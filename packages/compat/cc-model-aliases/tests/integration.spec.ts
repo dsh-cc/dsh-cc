@@ -88,7 +88,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0]): Prom
   // The routes service mounts no aliases here — what matters is its host
   // `subagent/start` stamp listener being registered by apply().
   applyModelAliases(ctx, {})
-  const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' })
+  const parent = (await ctx.agents.create({ sessionId: SessionId('parent'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, adapter, parent, subagents: ctx.get('subagents') as SubagentsSeam }
 }
 

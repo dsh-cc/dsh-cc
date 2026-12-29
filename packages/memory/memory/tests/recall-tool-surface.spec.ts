@@ -74,7 +74,7 @@ async function setup(): Promise<{
   }
   const adapter = new MockAdapter([textResponse('{"files":[]}')])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' })
+  const parent = (await ctx.agents.create({ sessionId: SessionId('parent'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { adapter, parent, subagents: ctx.get('subagents') as SubagentsSeam }
 }
 

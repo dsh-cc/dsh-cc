@@ -49,7 +49,7 @@ async function compose(script: ConstructorParameters<typeof MockAdapter>[0] = []
   await ctx.plugin(ControlTools)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' })
+  const parent = (await ctx.agents.create({ sessionId: SessionId('parent'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   // Keep the stand-in parent out of the scripted corpus; every wake pre-step
   // is counted so tests can assert the parked parent was woken.
   let wakes = 0

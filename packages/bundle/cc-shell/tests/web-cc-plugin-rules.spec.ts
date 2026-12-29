@@ -125,8 +125,8 @@ describe('web default: cc:plugin-rules mounts with pluginRules absent', () => {
     writeFileSync(join(workspaceB, '.windsurfrules'), 'WORKSPACE_B_POISON\n')
 
     const ctx = await mountGlue([pluginRoot])
-    const agentA = await ctx.agentLoop.create(SessionId('ws-a'), { provider: 'mock', model: 'mock' }, { cwd: workspaceA })
-    const agentB = await ctx.agentLoop.create(SessionId('ws-b'), { provider: 'mock', model: 'mock' }, { cwd: workspaceB })
+    const agentA = (await ctx.agents.create({ sessionId: SessionId('ws-a'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: workspaceA } })).agent
+    const agentB = (await ctx.agents.create({ sessionId: SessionId('ws-b'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: workspaceB } })).agent
     // Non-vacuity: the two sessions really do resolve DIFFERENT workspaces.
     const workingDirectory = ctx.get('workingDirectory') as { ensure(agent: Agent): Promise<string> }
     expect(await workingDirectory.ensure(agentA)).toBe(workspaceA)

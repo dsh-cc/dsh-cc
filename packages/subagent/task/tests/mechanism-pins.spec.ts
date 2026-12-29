@@ -40,11 +40,11 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0]) {
   await ctx.plugin(AgentLoop, {})
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(
-    SessionId('parent'),
-    { provider: 'mock', model: 'mock' },
-    { cwd: join(root, 'workspace') },
-  )
+  const agent = (await ctx.agents.create({
+    sessionId: SessionId('parent'),
+    agentOptions: { provider: 'mock', model: 'mock' },
+    meta: { cwd: join(root, 'workspace') },
+  })).agent
   return { ctx, agent, adapter }
 }
 

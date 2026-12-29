@@ -65,11 +65,11 @@ async function boot(options: {
     register: () => ({ get: () => undefined }),
   })
   apply(ctx)
-  const agent = await ctx.agentLoop.create(
-    SessionId('cg-smoke-1'),
-    { provider: 'mock', model: 'mock' },
-    { cwd: root },
-  )
+  const agent = (await ctx.agents.create({
+    sessionId: SessionId('cg-smoke-1'),
+    agentOptions: { provider: 'mock', model: 'mock' },
+    meta: { cwd: root },
+  })).agent
   return { ctx, agent, mock, root }
 }
 

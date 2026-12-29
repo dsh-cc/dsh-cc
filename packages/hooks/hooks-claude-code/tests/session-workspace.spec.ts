@@ -204,7 +204,7 @@ describe('hooks-claude-code §2 — session workspace resolution (items 1 + 4)',
     const end = sh(d, 'end.sh', `#!/usr/bin/env bash\npwd > "${observed}"\n`)
     const path = hooks(d, { SessionEnd: [{ hooks: [{ type: 'command', command: end }] }] })
     const ctx = await harness(path, new MockAdapter([]))
-    const agent = await ctx.agentLoop.create(SessionId('default-session'), { provider: 'mock', model: 'mock' }, { cwd: d })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('default-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: d } })).agent
     ctx.emit(ctx, 'session/disposed', agent.session)
     await waitFor(() => existsSync(observed))
     expect(readFileSync(observed, 'utf8').trim()).toBe(d)
@@ -220,7 +220,7 @@ describe('hooks-claude-code §2 — session workspace resolution (items 1 + 4)',
     ctx.logger.warn = warn as never
     // No committed cwd: the live projection's init folds to `null` —
     // authoritative absence, never coalesced to a deployment default.
-    const agent = await ctx.agentLoop.create(SessionId('nowhere-session'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('nowhere-session'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     ctx.emit(ctx, 'session/disposed', agent.session)
     await waitFor(() => warn.mock.calls.some(args => String(args[0]).includes('SessionEnd hooks skipped')))
     await new Promise(r => setTimeout(r, 150))
@@ -237,8 +237,8 @@ describe('hooks-claude-code §2 — session workspace resolution (items 1 + 4)',
     const end = sh(d, 'end.sh', '#!/usr/bin/env bash\ntouch ./ran-here\ncat > ./payload.json\n')
     const path = hooks(d, { SessionEnd: [{ hooks: [{ type: 'command', command: end }] }] })
     const ctx = await harness(path, new MockAdapter([]))
-    const a = await ctx.agentLoop.create(SessionId('session-a'), { provider: 'mock', model: 'mock' }, { cwd: w1 })
-    const b = await ctx.agentLoop.create(SessionId('session-b'), { provider: 'mock', model: 'mock' }, { cwd: w2 })
+    const a = (await ctx.agents.create({ sessionId: SessionId('session-a'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: w1 } })).agent
+    const b = (await ctx.agents.create({ sessionId: SessionId('session-b'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: w2 } })).agent
     ctx.emit(ctx, 'session/disposed', a.session)
     ctx.emit(ctx, 'session/disposed', b.session)
     const parseWhen = (file: string): { session_id: string; cwd: string } | undefined => {
@@ -266,7 +266,7 @@ describe('hooks-claude-code §2 — session workspace resolution (items 1 + 4)',
     const adapter = new MockAdapter([toolCallResponse('c1', 'echo', {}), textResponse('done')])
     const ctx = await harness(path, adapter)
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'ok' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('stable-session'), { provider: 'mock', model: 'mock' }, { cwd: before })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('stable-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: before } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitFor(() => existsSync(observed))
     // The pre-fix workdir source was `agent.session.header.cwd`; for a session
@@ -281,7 +281,7 @@ describe('hooks-claude-code §2 — session workspace resolution (items 1 + 4)',
     const end = sh(d, 'end.sh', '#!/usr/bin/env bash\npwd > ./moved-here\n')
     const path = hooks(d, { SessionEnd: [{ hooks: [{ type: 'command', command: end }] }] })
     const ctx = await harness(path, new MockAdapter([]))
-    const agent = await ctx.agentLoop.create(SessionId('mover'), { provider: 'mock', model: 'mock' }, { cwd: w1 })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('mover'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: w1 } })).agent
     agent.session.append([['workspace-root/change', { cwd: w2 }]])
     ctx.emit(ctx, 'session/disposed', agent.session)
     await waitFor(() => existsSync(join(w2, 'moved-here')))
@@ -304,8 +304,8 @@ describe('hooks-claude-code §2 item 2 — the sandbox policy resolves WITH the 
     const toW2 = `printf %s "$PWD" > ${join(w2, 'from-hook')}`
     const path = hooks(d, { SessionEnd: [{ hooks: [{ type: 'command', command: toW1 }, { type: 'command', command: toW2 }] }] })
     const { ctx, runs, resolves } = await policyHarness(path, new MockAdapter([]))
-    const a = await ctx.agentLoop.create(SessionId('ws-a'), { provider: 'mock', model: 'mock' }, { cwd: w1 })
-    const b = await ctx.agentLoop.create(SessionId('ws-b'), { provider: 'mock', model: 'mock' }, { cwd: w2 })
+    const a = (await ctx.agents.create({ sessionId: SessionId('ws-a'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: w1 } })).agent
+    const b = (await ctx.agents.create({ sessionId: SessionId('ws-b'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: w2 } })).agent
     ctx.emit(ctx, 'session/disposed', a.session)
     ctx.emit(ctx, 'session/disposed', b.session)
     // The run RECORD precedes the hook child's exit (the double pushes its
@@ -350,7 +350,7 @@ describe('hooks-claude-code §2 item 2 — the sandbox policy resolves WITH the 
     const toW2 = `printf %s "$PWD" > ${join(w2, 'moved-write')}`
     const path = hooks(d, { SessionEnd: [{ hooks: [{ type: 'command', command: toW2 }] }] })
     const { ctx, runs, resolves } = await policyHarness(path, new MockAdapter([]))
-    const agent = await ctx.agentLoop.create(SessionId('mover'), { provider: 'mock', model: 'mock' }, { cwd: w1 })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('mover'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: w1 } })).agent
     agent.session.append([['workspace-root/change', { cwd: w2 }]])
     ctx.emit(ctx, 'session/disposed', agent.session)
     // The run RECORD precedes the hook child's exit, so wait on the real file

@@ -78,7 +78,7 @@ async function setup(): Promise<{ home: string; agent: Agent; adapter: MockAdapt
     textResponse('done'),
   ])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('skill-usage-int'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('skill-usage-int'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { home, agent, adapter, root }
 }
 
@@ -131,7 +131,7 @@ describe('cc-skill-usage integration (real loop + real JsonlSessionPersistence)'
     await reopenCtx.plugin(WorkingDirectory)
     await reopenCtx.plugin(JsonlSessionPersistence, { root })
     await reopenCtx.plugin(AgentLoop, {})
-    const reopened = await reopenCtx.agentLoop.create(SessionId('skill-usage-int'), { provider: 'mock', model: 'mock' })
+    const reopened = (await reopenCtx.agents.create({ sessionId: SessionId('skill-usage-int'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     const eventTypes = [...reopened.session.snapshotEvents()].map((event) => event.type)
     expect(eventTypes.filter((type) => type.startsWith('skill-usage/'))).toEqual([])
   })

@@ -68,7 +68,7 @@ async function setup(
   ctx.tools.register(defineTool({ name: 'read', description: 'read', parameters: {}, output: { schema: { type: 'null' }, render: () => [] }, async execute() { return null } }))
   ctx.tools.register(defineTool({ name: 'search', description: 'search', parameters: {}, output: { schema: { type: 'null' }, render: () => [] }, async execute() { return null } }))
   ctx.llm.registerAdapter(['mock'], new MockAdapter(script))
-  const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' })
+  const parent = (await ctx.agents.create({ sessionId: SessionId('parent'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   parkParent(ctx, parent)
   return { ctx, parent, disposals }
 }
@@ -352,7 +352,7 @@ describe('dsh-coordinator completion notification (reused subagent-settled proto
     ctx.tools.register(defineTool({ name: 'write', description: 'write', parameters: {}, output: { schema: { type: 'null' }, render: () => [] }, async execute() { return null } }))
     ctx.tools.register(defineTool({ name: 'edit', description: 'edit', parameters: {}, output: { schema: { type: 'null' }, render: () => [] }, async execute() { return null } }))
     ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('child answer'), textResponse('parent ack')]))
-    const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' })
+    const parent = (await ctx.agents.create({ sessionId: SessionId('parent'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     coordinator.installCoordinatorMode(parent, ctx, { enabled: true })
 
     const spawned = await callTool(ctx, 'spawn_worker', { name: 'gamma', prompt: 'work' }, parent)
