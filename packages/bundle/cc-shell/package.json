@@ -42,7 +42,7 @@
     "@dsh-cc/settings": "workspace:^"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-session-persistence-sqlite": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-session-persistence-sqlite": "0.4.0-alpha.3",
     "@dsh-cc/claude-code-agents": "workspace:^",
     "@dsh-cc/hook-protocol": "workspace:^",
     "@dsh-cc/mcp-client": "workspace:^",
