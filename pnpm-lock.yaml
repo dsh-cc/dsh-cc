@@ -1317,24 +1317,42 @@ importers:
       '@deepseek-ai/dsh-error':
         specifier: link:../../../../deepseek-harness/packages/util/error
         version: link:../../../../deepseek-harness/packages/util/error
+      '@deepseek-ai/dsh-fs-local':
+        specifier: link:../../../../deepseek-harness/packages/fs/fs-local
+        version: link:../../../../deepseek-harness/packages/fs/fs-local
       '@deepseek-ai/dsh-llm':
         specifier: link:../../../../deepseek-harness/packages/llm/llm
         version: link:../../../../deepseek-harness/packages/llm/llm
       '@deepseek-ai/dsh-ptc-runtime':
         specifier: link:../../../../deepseek-harness/packages/ptc-runtime/ptc-runtime
         version: link:../../../../deepseek-harness/packages/ptc-runtime/ptc-runtime
+      '@deepseek-ai/dsh-ptc-runtime-node':
+        specifier: link:../../../../deepseek-harness/packages/ptc-runtime/ptc-runtime-node
+        version: link:../../../../deepseek-harness/packages/ptc-runtime/ptc-runtime-node
+      '@deepseek-ai/dsh-sandbox-local':
+        specifier: link:../../../../deepseek-harness/packages/sandbox/sandbox-local
+        version: link:../../../../deepseek-harness/packages/sandbox/sandbox-local
+      '@deepseek-ai/dsh-sandbox-policy':
+        specifier: link:../../../../deepseek-harness/packages/sandbox/sandbox-policy
+        version: link:../../../../deepseek-harness/packages/sandbox/sandbox-policy
       '@deepseek-ai/dsh-scope':
         specifier: link:../../../../deepseek-harness/packages/core/scope
         version: link:../../../../deepseek-harness/packages/core/scope
       '@deepseek-ai/dsh-session':
         specifier: link:../../../../deepseek-harness/packages/core/session
         version: link:../../../../deepseek-harness/packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: link:../../../../deepseek-harness/packages/session/session-data-persisted
+        version: link:../../../../deepseek-harness/packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: link:../../../../deepseek-harness/packages/session/session-projection
         version: link:../../../../deepseek-harness/packages/session/session-projection
       '@deepseek-ai/dsh-session-store':
         specifier: link:../../../../deepseek-harness/packages/core/session-store
         version: link:../../../../deepseek-harness/packages/core/session-store
+      '@deepseek-ai/dsh-subprocess-local':
+        specifier: link:../../../../deepseek-harness/packages/subprocess/subprocess-local
+        version: link:../../../../deepseek-harness/packages/subprocess/subprocess-local
       '@deepseek-ai/dsh-system-prompt':
         specifier: link:../../../../deepseek-harness/packages/core/system-prompt
         version: link:../../../../deepseek-harness/packages/core/system-prompt

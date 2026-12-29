@@ -82,6 +82,7 @@ const FORK_ONLY_FILES = [
   'sdk-schema.ts', // fork-owned ToolSdkSchema declaration (the upstream type cannot be imported; see ptc-renderers.ts)
   'types.ts', // durable tool/code-dispatch* session-event payloads + KNOWN registration
   'ptc-renderers.ts', // runtime load of the upstream SDK renderers with locally-owned types — the upstream .d.ts chain re-augments Context.tools and collides with this fork's own augmentation
+  'run-code-flavor.ts', // W8: run_code language flavors, programFormat-aware resolution, and the ownerless scoped-repl tail — extracted from cc-executor.ts to keep its size baseline
   'single-name.ts', // upstream getRegistration's single-name layer walk, extracted so index.ts stays within the file-size ratchet
 ]
 

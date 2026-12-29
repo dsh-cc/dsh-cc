@@ -33,6 +33,9 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { ContentBlock, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
+import {
+  ownerlessInstructions, resolveFlavor, TYPESCRIPT_FLAVOR,
+} from './run-code-flavor.ts'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import { deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { RUN_CODE_NAME, ToolNotFoundError } from './contracts.ts'
@@ -91,60 +94,6 @@ const RUN_CODE_DESCRIPTION_PARAM_DESCRIPTION
     + '5-10 words (shown in the UI). Examples: "Count TODO markers across packages"; '
     + '"Read failing test and its fixture"; "Rename config key in every cordis.yml".'
 
-/** Language-specific `run_code` schema text: the tool `description` and its `code` parameter description. */
-interface RunCodeFlavor {
-  /** The tool `description` the model sees for this language. */
-  readonly description: string
-  /** The `code` parameter's description for this language. */
-  readonly codeDescription: string
-}
-
-/**
- * The TypeScript flavor: the fallback for a schema read with no runtime
- * mounted ({@link resolveFlavor} owns which readers reach that).
- */
-const TYPESCRIPT_FLAVOR: RunCodeFlavor = {
-  description:
-    'Execute a TypeScript program against the available tools. Takes two required '
-    + 'arguments: `code`, the BODY of an async function (erasable syntax only; top-level '
-    + '`await` and `return` work), and `description`, a short summary of what the program '
-    + 'does. Call tools as `await tools.name(args)` per the declarations in the system '
-    + 'prompt. Only what you print or return comes back — curate it.',
-  codeDescription: 'The program: the body of an async TypeScript function.',
-}
-
-/** Languages Code Mode ships a presentation for (schema flavor + SDK renderer).
- *
- * Python was removed with the harness's typescript-only PTC decision
- * (0.2.3-alpha.3): no runtime backs it and no renderer exists upstream. A
- * runtime reporting `python` (or any unknown language) is rejected loudly at
- * `requirePtcRuntime` / `resolveFlavor`.
- */
-export type CodeSdkLanguage = 'typescript'
-
-const RUN_CODE_FLAVORS: Record<string, RunCodeFlavor> = {
-  typescript: TYPESCRIPT_FLAVOR,
-} satisfies Record<CodeSdkLanguage, RunCodeFlavor>
-
-/**
- * Resolve the {@link RunCodeFlavor} for the loaded runtime's language, read at
- * schema-emission time so the model-visible `run_code` schema always matches
- * the SDK section's language.
- * @param peekRuntime - runtime reader that does not throw when none is mounted.
- * @returns the flavor the emitted schema must use.
- */
-function resolveFlavor(peekRuntime: () => PtcRuntime | undefined): RunCodeFlavor {
-  const runtime = peekRuntime()
-  if (runtime === undefined) return TYPESCRIPT_FLAVOR
-  // Own-property read: a language like `toString`/`constructor` would otherwise
-  // resolve an inherited Object.prototype member as a flavor.
-  const flavor = RUN_CODE_FLAVORS[runtime.language]
-  if (!Object.hasOwn(RUN_CODE_FLAVORS, runtime.language) || flavor === undefined) {
-    const known = Object.keys(RUN_CODE_FLAVORS).map(name => JSON.stringify(name)).join(', ')
-    throw new Error(`dsh-tools: no run_code schema flavor registered for runtime language ${JSON.stringify(runtime.language)} (known: ${known})`)
-  }
-  return flavor
-}
 
 /**
  * Read the active runtime, rejecting a missing provider and an unsupported
@@ -751,7 +700,7 @@ export function createRunCodeTool(
     enumerable: true,
     get: () => {
       const runtime = peekRuntime()
-      const instructions = runtime?.executionInstructions
+      const instructions = runtime === undefined ? '' : ownerlessInstructions(runtime)
       return resolveFlavor(peekRuntime).description
         + (instructions ? ` ${instructions}` : '')
         + (runtime === undefined ? '' : " The working directory is the Session's current directory.")
