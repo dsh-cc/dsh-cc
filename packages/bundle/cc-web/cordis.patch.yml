@@ -79,6 +79,7 @@
       config:
         mode: !!js process.env.DSH_TOOLS_MODE
     - id: auxiliary-model-session-title
+      name: '@deepseek-ai/dsh-auxiliary-model/slot'
       config:
         model: primary
     - id: session-title-llm-cc
@@ -103,6 +104,10 @@
       name: '@dsh-cc/web-search-tavily'
       config:
         apiKeyEnv: TAVILY_API_KEY
+- id: ui-cua
+  disabled: true
+- id: cua-runtime
+  disabled: true
 - insert:
     - id: preset-cc
       name: '@deepseek-ai/dsh-agent-preset'

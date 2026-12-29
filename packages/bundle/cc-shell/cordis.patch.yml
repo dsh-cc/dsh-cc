@@ -246,6 +246,7 @@
     # preference (config-only patch shape; the stock row stays the sole
     # preference owner — the CC provider binds 'builtin' and never registers).
     - id: auxiliary-model-session-title
+      name: '@deepseek-ai/dsh-auxiliary-model/slot'
       config:
         model: 'primary'
 
