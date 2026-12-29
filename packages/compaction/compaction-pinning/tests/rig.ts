@@ -21,15 +21,14 @@ import { createUserMessage, type ContextFormed, type UserMessage } from '@deepse
 import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import * as Plugin from '../src/index.ts'
-import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 // The two pinned kinds already exist as producers; the specs declare the same
 // merge augmentation their producers do (turn-rules/src/wiring.ts,
 // post-edit-verify/src/recovery-wiring.ts).
-declare module '@deepseek-ai/dsh-llm/types' {
+declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'turn-rules': { kind: 'turn-rules' } & ContextFormed
     'edit-recovery-hint': { kind: 'edit-recovery-hint' } & ContextFormed
@@ -103,7 +102,7 @@ export async function liveRig(
   const settings = rigSettings(overrides)
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop)
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('ok')]))
   // Subscribe BEFORE agent creation: session events dispatch to the session's
   // captured emit scope, so late subscribers see nothing.
