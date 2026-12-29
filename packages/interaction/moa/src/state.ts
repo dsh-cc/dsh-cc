@@ -22,7 +22,7 @@ import { TIER_COUNT } from './tiers.ts'
 export const MOA_ESCALATION_KIND = 'moa-escalation' as const
 
 /** Module augmentation for the typed followup source (registry.ts precedent). */
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     moaEscalation: {
       kind: 'moa-escalation'

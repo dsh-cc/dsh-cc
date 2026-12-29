@@ -35,7 +35,7 @@ import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands
 import { helpable } from '@dsh-cc/command-usage'
 import { VWA_PRESET_NAMESPACE, registerVwaPresetSettings } from './settings.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** The /preset command's injected preset-switch announcement. */
     'command-preset': { kind: 'command-preset' }

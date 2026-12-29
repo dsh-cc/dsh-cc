@@ -98,7 +98,7 @@ const EDITING_TOOLS = new Set(['edit', 'write'])
 /** The injected nudge user-message source kind (own named kind). */
 export const VWA_EVIDENCE_SOURCE_KIND = 'vwa-evidence'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** The turn-stopping evaluator's injected self-repair nudge. */
     'vwa-evidence': { readonly kind: 'vwa-evidence' }

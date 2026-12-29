@@ -15,7 +15,7 @@
 import type { MessageSource } from '@deepseek-ai/dsh-llm'
 
 /** Module augmentation for the moa status-row source. */
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     moa: {
       kind: 'moa'

@@ -45,7 +45,7 @@ export { INJECTED_SOURCE_DENYLIST } from './recall-query.ts'
 export { MAX_RECALL_MEMORIES, RECALL_FILES_SCHEMA, SubagentMemorySelector } from './recall-selector.ts'
 export type { MemorySelector, RecallCandidate } from './recall-selector.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     memory: { kind: 'memory' }
   }

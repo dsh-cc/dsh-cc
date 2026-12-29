@@ -31,13 +31,6 @@ declare module '@deepseek-ai/dsh-system-prompt' {
   }
 }
 
-declare module '@deepseek-ai/dsh-llm' {
-  interface MessageSourceMap {
-    /** Tool availability changes supplied by the tool registry. */
-    'tool-registry': { kind: 'tool-registry' }
-  }
-}
-
 declare module '@deepseek-ai/cordis' {
   interface Context {
     tools: ToolsService

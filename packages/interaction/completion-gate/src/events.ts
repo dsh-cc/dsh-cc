@@ -107,7 +107,7 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** The injected nudge user-message source kind (advisor precedent, wiring.ts:40-44). */
     'completion-gate': { kind: 'completion-gate' }

@@ -20,7 +20,7 @@ import type { ContentBlock, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 
 /** Message-source kind for the compaction-micro producer (own named kind). */
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'compaction-micro': { readonly kind: 'compaction-micro' } & ContextFormed
   }

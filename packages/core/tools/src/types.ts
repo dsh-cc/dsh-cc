@@ -77,6 +77,13 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
+declare module '@deepseek-ai/dsh-llm/types' {
+  interface MessageSourceMap {
+    /** Tool availability changes supplied by the tool registry. */
+    'tool-registry': { kind: 'tool-registry' }
+  }
+}
+
 // The set is typed ReadonlySet but is a live Set — same registration idiom as
 // session-cwd; see the module doc for why this must stay unconditional.
 for (const type of [CODE_DISPATCH_START_EVENT, CODE_DISPATCH_EVENT]) {

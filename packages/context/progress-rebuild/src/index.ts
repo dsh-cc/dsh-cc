@@ -73,7 +73,7 @@ export const name = 'progress-rebuild'
 /** The projection registry this plugin registers its unit into (§3.1). */
 export const inject = ['sessionProjections']
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** Source kind of this package's injected post-compact rebuild brief. */
     'progress-rebuild': { kind: 'progress-rebuild' }
