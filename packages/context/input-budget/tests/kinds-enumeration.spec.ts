@@ -40,6 +40,16 @@ const HARNESS_MARKER = join('packages', 'llm', 'llm', 'src', 'message.ts')
  * checkout over a `.claude` worktree copy.
  */
 function findHarnessRoot(): string {
+  // Explicit pin first: DSH_HARNESS_DIR binds the scan to the pinned checkout
+  // (validated, so an invalid override fails loud instead of silently walking
+  // up to an arbitrary sibling). Same discipline as the drift gates.
+  const override = process.env.DSH_HARNESS_DIR
+  if (override !== undefined) {
+    if (!existsSync(join(override, HARNESS_MARKER))) {
+      throw new Error(`input-budget kind enumeration: DSH_HARNESS_DIR=${override} has no ${HARNESS_MARKER}`)
+    }
+    return override
+  }
   const candidates: string[] = []
   let dir = REPO_ROOT
   for (;;) {

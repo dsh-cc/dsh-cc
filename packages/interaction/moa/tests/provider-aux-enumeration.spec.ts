@@ -47,6 +47,11 @@ const HARNESS_SUBTREE_EXCLUDES = [
   'packages/llm/llm-pi-ai/src', // adapter internals
   'packages/llm/llm-deepseek/src', // adapter internals
   'packages/test-support', // test infrastructure, not product callers
+  // File-level exclude (harness 0.4.0-alpha.3): list.ts's `service.stream(` matches
+  // the CALL regex, but its receiver is `ctx.get('sessionSearch')` — the sidebar
+  // content-search provider, NOT an LLM stream. The rest of the session-controller
+  // subtree stays under the gate.
+  'packages/api/session-controller/src/list.ts',
 ]
 
 type CallerClass = 'purpose' | 'no-sessionId' | 'main-loop' | 'moa-forward' | 'third'
