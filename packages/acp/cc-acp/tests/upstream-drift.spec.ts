@@ -85,6 +85,7 @@ const CC_ONLY_FILES = [
   'tests/branding.spec.ts', // divergence 9
   'tests/preset-composition.spec.ts', // divergence 9
   'tests/preset-roster-resolution.spec.ts', // issue #380: per-use roster + admission gate
+  'tests/fork-preset-regression.spec.ts', // W9: fork-preset re-selection guard over the REAL registry
   'tests/upstream-drift.spec.ts', // this gate itself
   // Size-budget extractions (cc-only modules, no upstream counterpart):
   // upstream rc.5 inline forms live here so index.ts ≤ 594 / session.ts ≤ 558.
