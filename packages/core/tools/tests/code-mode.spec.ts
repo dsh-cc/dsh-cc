@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage, ToolCallId  } from '@deepseek-ai/dsh-llm'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import type { Scope } from '@deepseek-ai/dsh-scope'
@@ -13,11 +14,10 @@ import { CcToolExecutor } from '../src/cc-executor.ts'
 import type { Config } from '../src/cc-executor.ts'
 import { executeThroughExecutor } from './executor-fixture.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { SessionId, buildSessionHeader } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '@dsh-cc/agent-loop-mock'
 import type {SessionEventMap} from '@deepseek-ai/dsh-session'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
 const testToolSignal = new AbortController().signal
@@ -80,8 +80,8 @@ async function setup(options: SetupOptions = {}) {
     // no filesystem or durable-change work.
     ctx.provide('workingDirectory', { defaultDirectory: '/workspace', ensure: () => Promise.resolve('/workspace') })
   }
-  if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-  if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { ...options.toolOrder ? { toolOrder: options.toolOrder } : {} })
   await ctx.plugin(ToolRuntime)
   let runtime: FakeRuntime | undefined
@@ -171,8 +171,8 @@ describe('mode-aware wire contribution', () => {
     const assembly = await systemPrompt.assemble()
     expect(assembly.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')
-    expect(sdk?.text).toContain('declare const tools: {')
-    expect(sdk?.text).toContain('echo: {')
+    expect(sdk?.text).toContain('## Writing code for run_code')
+    expect(sdk?.text).toContain('tools.echo: (args: {')
     expect(sdk?.text).not.toContain('run_code:')
   })
 
@@ -222,8 +222,8 @@ describe('mode-aware wire contribution', () => {
     const assembly = await systemPrompt.assemble()
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
 
-    expect(sdk).toContain('deep_output: Record<string, JsonValue>;')
-    expect(sdk).toContain('deep_output: string | null')
+    expect(sdk).toContain('Record<string, JsonValue>')
+    expect(sdk).toContain('string | null')
   })
 
   it.each(['code', 'both'] as const)('treats expert assembly output as authoritative in mode %s', async (mode) => {
@@ -255,7 +255,7 @@ describe('mode-aware wire contribution', () => {
     const scoped = await systemPrompt.assemble({ scope: agent })
     const global = await systemPrompt.assemble()
     expect(scoped.sections.find(section => section.name === 'tools:sdk')?.text).toBe('SCOPED SDK')
-    expect(global.sections.find(section => section.name === 'tools:sdk')?.text).toContain('declare const tools:')
+    expect(global.sections.find(section => section.name === 'tools:sdk')?.text).toContain('## Writing code for run_code')
   })
 
   it("mode 'both' contributes every native schema plus run_code, and the SDK section", async () => {
@@ -278,7 +278,7 @@ describe('mode-aware wire contribution', () => {
       ? [RUN_CODE_NAME]
       : ['echo', RUN_CODE_NAME])
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
-    expect(sdk).toContain('echo: {')
+    expect(sdk).toContain('tools.echo: (args: {')
     expect(sdk).not.toContain('hidden:')
 
     runtime.behavior = request => Promise.resolve({
@@ -309,7 +309,7 @@ describe('mode-aware wire contribution', () => {
       : ['kept', RUN_CODE_NAME])
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
     expect(sdk).not.toContain('denied:')
-    expect(sdk).toContain('kept: {')
+    expect(sdk).toContain('tools.kept: (args: {')
 
     runtime.behavior = request => Promise.resolve({
       output: [],
@@ -464,8 +464,8 @@ describe('mode-aware wire contribution', () => {
 
   it('removes run_code and the SDK section when the executor fiber disposes (HMR safety)', async () => {
     const ctx = new Context()
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(FakeRuntime, {})
     await ctx.plugin(ToolRuntime)
@@ -1273,8 +1273,8 @@ describe('the run_code dispatch bridge', () => {
 
   it('executing run_code under a missing runtime is a structured isError, not a crash', async () => {
     const ctx = new Context()
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(ToolRuntime)
     const executor = new CcToolExecutor(ctx, { mode: 'code' })
@@ -1447,10 +1447,7 @@ describe('the run_code dispatch bridge', () => {
         return Promise.resolve(observedDepth)
       },
     }))
-    const session = Session.fromData(
-      await ctx.sessionData.create(buildSessionHeader(SessionId('deep-code-arguments')), {}),
-      { mode: 'create' },
-    )
+    const session = detachedSession(SessionId('deep-code-arguments'))
     const agent = { session } as Agent
     runtime.behavior = async (request) => {
       let nested: JsonValue = 'leaf'
@@ -1612,13 +1609,8 @@ describe('the run_code dispatch bridge', () => {
     expect(calls).toEqual([])
   })
 
-  it('a tool/code-dispatch event never derives a model message', async () => {
-    const deriveCtx = new Context()
-    await deriveCtx.plugin(PersistedSessionDataService)
-    const session = Session.fromData(
-      await deriveCtx.sessionData.create(buildSessionHeader(SessionId('code-mode-derive')), {}),
-      { mode: 'create' },
-    )
+  it('a tool/code-dispatch event never derives a model message', () => {
+    const session = detachedSession(SessionId('code-mode-derive'))
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -1638,8 +1630,8 @@ describe('the run_code dispatch bridge', () => {
 
   it('direct construction in code mode builds the reserved transport', async () => {
     const ctx = new Context()
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(ToolRuntime)
     const executor = new CcToolExecutor(ctx, { mode: 'code' })
@@ -1648,8 +1640,8 @@ describe('the run_code dispatch bridge', () => {
 
   it('defaults to native mode under direct construction with no config', async () => {
     const ctx = new Context()
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(ToolRuntime)
     const executor = new CcToolExecutor(ctx)
@@ -1660,8 +1652,8 @@ describe('the run_code dispatch bridge', () => {
 
   it('denies a model-direct native-tool call under code mode as UNKNOWN_TOOL', async () => {
     const ctx = new Context()
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(ToolRuntime)
     const executor = new CcToolExecutor(ctx, { mode: 'code' })
@@ -1685,8 +1677,8 @@ describe('the run_code dispatch bridge', () => {
 
   it('routes a pre-aborted collapsed call through ABORTED_BEFORE_DISPATCH', async () => {
     const ctx = new Context()
-    if (ctx.get('sessionData', false) === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
+        if (ctx.get('sessionData', false) === undefined) await ctx.plugin(MemorySessionDataService)
+        if (ctx.get('sessionProjections', false) === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(ToolRuntime)
     const executor = new CcToolExecutor(ctx, { mode: 'code' })

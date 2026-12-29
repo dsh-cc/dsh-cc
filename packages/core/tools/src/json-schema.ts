@@ -407,7 +407,7 @@ export function assertObjectJsonSchema(schema: unknown): asserts schema is Objec
   checkSchemaNode(schema, 'schema', violations, new Set())
   if (violations.length === 0
     && (!isJsonSchemaRecord(schema) || !Object.hasOwn(schema, 'type') || schema.type !== 'object')) {
-    violations.push('schema.type must be "object" (structured output is object-rooted)')
+    violations.push('schema.type must be "object"')
   }
   if (violations.length > 0) throw new JsonSchemaError(violations)
 }

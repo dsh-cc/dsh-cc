@@ -23,68 +23,80 @@ declare class Image { private constructor(); readonly attachmentId: string; read
 
 declare function inspect(...values: unknown[]): void;
 
-interface ToolArgsMap {
-  /** Run a command in the shell and return its output. */
-  bash: {
-    /** The command to run. */
-    command: string;
-    /** What this command does. */
-    description: string;
-    /** Optional deadline in seconds. */
-    timeout?: number;
-  } & Record<string, JsonValue>;
-  /** Bash shape whose command field only accepts a constrained enum; the example must not render. */
-  "bash-command-constrained": {
-    command: "ls" | "cat";
-    description: string;
-  } & Record<string, JsonValue>;
-  /** Bash shape with one required key beyond command/description; the example must not render. */
-  "bash-extra-required": {
-    command: string;
-    description: string;
-    workdir: string;
-  } & Record<string, JsonValue>;
-  /** An MCP-shaped tool whose parameters carry a root $schema annotation. */
-  "mcp-external": {
-    query: string;
-  };
-  /** An MCP-shaped tool with a $schema annotation nested inside a property. */
-  mcp_nested: {
-    inner: {
-      value: number;
-    } & Record<string, JsonValue>;
-  } & Record<string, JsonValue>;
-  /** Search the workspace index with a nested filter and an enum mode. */
-  "search-index": {
-    /** The text to search for. */
-    query: string;
-    filter?: {
-      pathPrefix?: string;
-      mode: "exact" | "fuzzy" | "regex";
-    } & Record<string, JsonValue>;
-  } & Record<string, JsonValue>;
-}
-
-interface ToolOutputMap {
-  bash: string;
-  "bash-command-constrained": string;
-  "bash-extra-required": string;
-  "mcp-external": string;
-  mcp_nested: string;
-  "search-index": {
-    hits: string[];
-    total: number;
-  } & Record<string, JsonValue>;
-}
-
-type ToolName = keyof ToolOutputMap
-
 declare class ToolCallError extends Error {
   readonly name: "ToolCallError";
-  readonly toolName: ToolName;
+  readonly toolName: string;
 }
+```
 
-declare const tools: {
-  [K in ToolName]: (args: ToolArgsMap[K]) => Promise<ToolOutputMap[K]>;
-}
+Available `run_code` tool `bash`:
+
+Run a command in the shell and return its output.
+```ts
+tools.bash: (args: {
+  /** The command to run. */
+  command: string;
+  /** What this command does. */
+  description: string;
+  /** Optional deadline in seconds. */
+  timeout?: number;
+}) => Promise<string>
+```
+
+Available `run_code` tool `bash-command-constrained`:
+
+Bash shape whose command field only accepts a constrained enum; the example must not render.
+```ts
+tools["bash-command-constrained"]: (args: {
+  command: "ls" | "cat";
+  description: string;
+}) => Promise<string>
+```
+
+Available `run_code` tool `bash-extra-required`:
+
+Bash shape with one required key beyond command/description; the example must not render.
+```ts
+tools["bash-extra-required"]: (args: {
+  command: string;
+  description: string;
+  workdir: string;
+}) => Promise<string>
+```
+
+Available `run_code` tool `mcp-external`:
+
+An MCP-shaped tool whose parameters carry a root $schema annotation.
+```ts
+tools["mcp-external"]: (args: {
+  query: string;
+}) => Promise<string>
+```
+
+Available `run_code` tool `mcp_nested`:
+
+An MCP-shaped tool with a $schema annotation nested inside a property.
+```ts
+tools.mcp_nested: (args: {
+  inner: {
+    value: number;
+  };
+}) => Promise<string>
+```
+
+Available `run_code` tool `search-index`:
+
+Search the workspace index with a nested filter and an enum mode.
+```ts
+tools["search-index"]: (args: {
+  /** The text to search for. */
+  query: string;
+  filter?: {
+    pathPrefix?: string;
+    mode: "exact" | "fuzzy" | "regex";
+  };
+}) => Promise<{
+  hits: string[];
+  total: number;
+}>
 ```

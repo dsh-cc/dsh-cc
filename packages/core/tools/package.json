@@ -75,7 +75,8 @@
     "@dsh-cc/tool-sleep": "workspace:^",
     "@dsh-cc/tool-structured-output": "workspace:^",
     "@dsh-cc/tool-web-fetch": "workspace:^",
-        "fast-check": "4.8.0"
+    "fast-check": "4.8.0",
+    "@deepseek-ai/dsh-agent-loop-testkit": "link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit"
   },
   "publishConfig": {
     "access": "public"

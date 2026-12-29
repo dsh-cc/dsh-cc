@@ -18,6 +18,7 @@ import {
   findIncluded, inclusionCycle, mergeCandidate, resolveCandidate, resolveToolList,
   ToolCompositionError, ToolRegistryUnavailableError,
 } from './registry.ts'
+import { resolveSingleName, type SingleNameLayer, type SingleNameLayers } from './single-name.ts'
 import type { ToolRegistry, ToolSource } from './registry.ts'
 import type {
   ToolDefinition, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial,
@@ -149,7 +150,7 @@ export class ToolsService extends Service {
   private callingRoot = false
   /** The registrations each scope sees, which every selected root includes. */
   private readonly registrations: ToolSource = {
-    get: (name, scope) => this.view(scope).visible.get(name),
+    get: (name, scope) => this.getRegistration(name, scope),
     getAll: scope => [...this.view(scope).visible.values()],
   }
   /** Emit `tools/change` from this service's own context, which outlives a caller that unloads. */
@@ -412,6 +413,8 @@ export class ToolsService extends Service {
    * @param toolSet - step admission; omit only to inspect registered definitions.
    * @returns the definition the scope resolves, or undefined when none is visible.
    */
+  getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined { return resolveSingleName(this.layers as unknown as SingleNameLayers<SingleNameLayer>, name, scope) }
+
   get(name: string, scope?: ScopeKey, toolSet?: ResolvedToolSet): ToolDefinition | undefined {
     if (toolSet !== undefined) return toolSet.view(scope).get(name)
     const root = this.rootFor(scope)

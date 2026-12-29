@@ -55,8 +55,8 @@ describe('jsonSchemaToTs', () => {
       '  limit?: number;',
       '  opts?: {',
       '    deep: boolean;',
-      '  } & Record<string, JsonValue>;',
-      '} & Record<string, JsonValue>',
+      '  };',
+      '}',
     ].join('\n'))
   })
 
@@ -127,21 +127,18 @@ describe('renderToolsSdk', () => {
 
   it('declares every tool in lexicographic order with quoted keys for exotic names', () => {
     const text = renderToolsSdk([exotic, bash])
-    expect(text).toContain('interface ToolArgsMap {')
-    expect(text).toContain('interface ToolOutputMap {')
-    expect(text).toContain('type ToolName = keyof ToolOutputMap')
+    // The new upstream render: prose instructions + a shared preamble + one
+    // per-tool binding section, tools sorted lexicographically.
+    expect(text).toContain('## Writing code for run_code')
     expect(text).toContain('declare class ToolCallError extends Error')
-    expect(text).toContain('readonly toolName: ToolName;')
-    expect(text).toContain('declare const tools: {')
+    expect(text).toContain('readonly toolName: string;')
     expect(text).toContain('type JsonValue = null | boolean | number | string')
-    expect(text.indexOf('bash: {')).toBeGreaterThan(0)
-    expect(text).toContain('"my-mcp.tool":')
-    expect(text.indexOf('bash:')).toBeLessThan(text.indexOf('"my-mcp.tool":'))
-    expect(text).toContain('exitCode: number;')
-    expect(text).toContain('"my-mcp.tool": string[];')
-    expect(text).toContain('[K in ToolName]: (args: ToolArgsMap[K]) => Promise<ToolOutputMap[K]>;')
-    expect(text).toContain('/** Run a shell command. */')
-    // The fixed instruction lines the model relies on.
+    expect(text).toContain('declare function inspect(...values: unknown[]): void;')
+    expect(text).toContain('tools.bash: (args: {')
+    expect(text).toContain('tools["my-mcp.tool"]')
+    expect(text.indexOf('tools.bash')).toBeLessThan(text.indexOf('tools["my-mcp.tool"'))
+    expect(text).toContain('exitCode: number')
+    expect(text).toContain('string[]')
     expect(text).toContain('erasable syntax only')
     expect(text).toContain('rejects with `ToolCallError`')
     expect(text).toContain('MAY overlap under `Promise.all`')
@@ -165,7 +162,10 @@ describe('renderToolsSdk', () => {
 
   it('renders an empty declaration for an empty tool set', () => {
     const text = renderToolsSdk([])
-    expect(text).toContain('interface ToolArgsMap {}')
-    expect(text).toContain('interface ToolOutputMap {}')
+    expect(text).toContain('## Writing code for run_code')
+    expect(text).toContain('declare class ToolCallError extends Error')
+    // No per-tool binding sections, but the bash example is absent (no bash schema).
+    expect(text).not.toContain('tools.bash:')
+    expect(text).toContain('Program-only SDK bindings:')
   })
 })

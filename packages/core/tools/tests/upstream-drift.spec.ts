@@ -79,6 +79,7 @@ const FORK_ONLY_FILES = [
   'cc-names.ts', // CC↔harness tool-name translation
   'current-execution.ts', // execution-identity instrumentation (tools/execute listener)
   'json-schema-value.ts', // extracted value validator, re-exported by json-schema.ts
+  'single-name.ts', // harness 0.4.0-rc.1: upstream getRegistration's single-name layer walk, extracted so index.ts stays within the file-size ratchet
   'sdk-schema.ts', // fork-owned ToolSdkSchema declaration (the upstream type cannot be imported; see ptc-renderers.ts)
   'types.ts', // durable tool/code-dispatch* session-event payloads + KNOWN registration
   'ptc-renderers.ts', // runtime load of the upstream SDK renderers with locally-owned types — the upstream .d.ts chain re-augments Context.tools and collides with this fork's own augmentation
@@ -247,7 +248,7 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
     ],
   },
   'src/index.ts': {
-    why: "D2.1 — reserve()/isAdmitted()/restrictableNames(), the execution-identity listener, the flat-spec registration tripwire, and the fork barrel exports 0.3.0 addendum: upstream added the per-scope host registry (setHosts plus selectBaseRoot/selectRoot chaining over scopeChainOf). The CC fork has no execution-host consumer, so it is not adopted; the fork's own scoped-root registration (setExecutor/rootFor) is unchanged.",
+    why: "D2.1 — reserve()/isAdmitted()/restrictableNames(), the execution-identity listener, the flat-spec registration tripwire, and the fork barrel exports 0.3.0 addendum: upstream added the per-scope host registry (setHosts plus selectBaseRoot/selectRoot chaining over scopeChainOf). The CC fork has no execution-host consumer, so it is not adopted; the fork's own scoped-root registration (setExecutor/rootFor) is unchanged. harness 0.4.0-rc.1: upstream added the execution-host/guidance surface (ToolHostMode/ToolHostId/ToolHostTarget/resolveHost/guidance, hosts WeakMap selectRoot chaining, entries.ts candidate helpers) which the CC fork does not adopt — no execution-host consumer here; the fork keeps its scoped-root registration, its single-name extraction, and its own error-code split.",
     forkOnly: [
       "import { Context, Service } from '@deepseek-ai/cordis'",
       "import { ToolExecutorUnavailableError } from './executor.ts'",
@@ -479,6 +480,10 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "type ToolNameTranslationPolicy,",
       "} from './cc-names.ts'",
       "export type { JsonValue } from '@deepseek-ai/dsh-util-values'",
+      "declare module '@deepseek-ai/dsh-llm/types' {",
+      "interface MessageSourceMap {",
+      "'tool-registry': { kind: 'tool-registry' }",
+      "getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined { return resolveSingleName(this.layers as unknown as SingleNameLayers<SingleNameLayer>, name, scope) }",
     ],
     upstreamOnly: [
       "import { Service } from '@deepseek-ai/cordis'",
@@ -625,6 +630,9 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "const record = [...scopeChainOf(scope), this.unscoped].map(found => this.roots.get(found)).find(found => found !== undefined)",
       "if (record?.registry !== undefined) this.callRoot(() => resolveToolList(registry.getAll(scope)))",
       "}.bind(this), 'tools.setHosts()')",
+      "const available = new Set(tools.filter(tool => this.getRegistration(tool.name, context.scope) === tool).map(tool => tool.name))",
+      "getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined {",
+      "if (this.getRegistration(exec.name, exec.agent) === undefined) return undefined",
     ],
   },
   'src/json-schema.ts': {
@@ -821,7 +829,7 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
     ],
   },
   'src/registry.ts': {
-    why: "harness 0.2.3-alpha.3 (scoped tool registries): the fork adopts the registry composition contract (root selection, inclusions, cycle guards) while keeping its externally-owned executor",
+    why: "harness 0.2.3-alpha.3 (scoped tool registries): the fork adopts the registry composition contract (root selection, inclusions, cycle guards) while keeping its externally-owned executor harness 0.4.0-rc.1: upstream added the execution-host/guidance surface (ToolHostMode/ToolHostId/ToolHostTarget/resolveHost/guidance, hosts WeakMap selectRoot chaining, entries.ts candidate helpers) which the CC fork does not adopt — no execution-host consumer here; the fork keeps its scoped-root registration, its single-name extraction, and its own error-code split.",
     forkOnly: [
       "import type { ToolDefinition } from './contracts.ts'",
       "export type ToolSource = Pick<ToolRegistry, 'get' | 'getAll'>",
@@ -833,7 +841,7 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "export function inclusionCycle(): ToolCompositionError {",
       "return new ToolCompositionError('tool registry inclusion cycle reaches ctx.tools')",
       "function summaryLine(description: string): string {",
-      "return description.split('\\n')[0] ?? ''",
+      "return description.split('\\\\n')[0] ?? ''",
       "export function ambiguousTool(name: string, definitions: readonly ToolDefinition[]): ToolCompositionError {",
       "const described = definitions.map(definition => JSON.stringify(summaryLine(definition.description))).join(', ')",
       "return new ToolCompositionError(`tool \"${name}\" has several definitions in the place that decides it: ${described}`)",
@@ -857,6 +865,7 @@ const DRIFT_ALLOWANCE: Record<string, { why: string, forkOnly: string[], upstrea
       "const byName = new Map<string, Candidate>()",
       "for (const definition of definitions) byName.set(definition.name, mergeCandidate(byName.get(definition.name), definition))",
       "return [...byName].map(([name, candidate]) => resolveCandidate(name, candidate)!)",
+      "return description.split('\\n')[0] ?? ''",
     ],
     upstreamOnly: [
       "import type { ToolCallBlock, ToolCallId } from '@deepseek-ai/dsh-llm'",
