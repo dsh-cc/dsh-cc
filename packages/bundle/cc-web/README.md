@@ -11,14 +11,14 @@ titles, schedule, optional SQLite session store, Tavily search — without the T
 > **Upgrading to harness 0.4.0-alpha.1?** Read the [versioned migration guide](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md) and back up `$DSH_HOME` **before** installing or launching. A bare `dsh plugin add` can select stable `latest` — install the exact version.
 
 ```sh
-npm install -g @deepseek-ai/dsh@0.4.0-alpha.1
+npm install -g @deepseek-ai/dsh@0.4.0-alpha.3
 dsh plugin --profile web add --save-exact @dsh-cc/bundle-web@0.9.8-alpha.2
 dsh web
 ```
 
 ## Requirements
 
-- dsh `>= 0.4.0-alpha.1`.
+- dsh `>= 0.4.0-alpha.3`.
 - `@dsh-cc/cli` is not needed: the launcher is TUI-only, and the `web` profile installs this one package.
 
 ## What it provides

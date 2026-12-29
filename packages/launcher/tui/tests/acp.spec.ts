@@ -36,7 +36,7 @@ describe('ACP floor constants', () => {
       '@dsh-cc/bundle-shell',
       '@dsh-cc/bundle-acp',
     ])
-    expect(ACP_APP_PIN).toBe('0.4.0-alpha.1')
+    expect(ACP_APP_PIN).toBe('0.4.0-alpha.3')
   })
 
   it('builds install specifiers: dsh-base bare, dsh-acp-app pinned, @dsh-cc at launcher version', () => {

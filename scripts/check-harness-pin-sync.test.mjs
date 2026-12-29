@@ -20,7 +20,14 @@ test('mismatch: exit 1 + named files (self-verified 2026-12-12)', () => {
     cpSync('scripts/check-harness-pin-sync.mjs', join(repo, 'scripts/check-harness-pin-sync.mjs'))
     const base = readFileSync('.github/workflows/presubmit.yml', 'utf8')
     writeFileSync(join(repo, '.github/workflows/presubmit.yml'), base)
-    writeFileSync(join(repo, '.github/workflows/formal-design.yml'), base.replace('e018ed8b99eca2bef24dcd5299146e4e9ab002c4', '1234567890abcdef1234567890abcdef12345678'))
+    // Derive the negative fixture from the CURRENT pin (a literal sha goes stale
+    // on the next bump and silently turns this into a matching-pins fixture).
+    const current = /DSH_HARNESS_REF:\s*([0-9a-f]{40})/.exec(base)
+    assert.ok(current, 'presubmit.yml carries a bare 40-hex DSH_HARNESS_REF')
+    const distinct = current[1] === '1234567890abcdef1234567890abcdef12345678'
+      ? '89abcdef0123456789abcdef0123456789abcdef'
+      : '1234567890abcdef1234567890abcdef12345678'
+    writeFileSync(join(repo, '.github/workflows/formal-design.yml'), base.replace(current[1], distinct))
     const result = spawnSync(process.execPath, [join(repo, 'scripts/check-harness-pin-sync.mjs')], { encoding: 'utf8' })
     assert.equal(result.status, 1)
     assert.ok(result.stderr.includes('differs between workflows'))

@@ -11,7 +11,7 @@
 > **升级到 harness 0.4.0-alpha.1？** 请先阅读[版本化迁移指南](https://github.com/dsh-cc/dsh-cc/blob/15d1f1c68cb41179463dd8ccbafe72e4daad3397/docs/upgrade-guide/v0.4.0-alpha.1/dsh-cc-migration/guide.md)并备份 `$DSH_HOME`，然后再安装或启动。直接 `dsh plugin add` 可能选中稳定版 `latest`——请安装精确版本。
 
 ```sh
-npm install -g @deepseek-ai/dsh@0.4.0-alpha.1
+npm install -g @deepseek-ai/dsh@0.4.0-alpha.3
 dsh plugin --profile web add --save-exact @dsh-cc/bundle-web@0.9.8-alpha.2
 dsh web
 ```
