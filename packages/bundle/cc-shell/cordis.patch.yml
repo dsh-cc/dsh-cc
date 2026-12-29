@@ -202,9 +202,6 @@
 - id: tool-subagent-fork
   disabled: true
 
-- id: workflow-worker-thread
-  disabled: true
-
 - id: agent-instructions
   disabled: true
 

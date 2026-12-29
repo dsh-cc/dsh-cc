@@ -78,6 +78,9 @@
       name: '@dsh-cc/tools/executor'
       config:
         mode: !!js process.env.DSH_TOOLS_MODE
+    - id: auxiliary-model-session-title
+      config:
+        model: primary
     - id: session-title-llm-cc
       name: '@dsh-cc/session-title-provider'
       config:

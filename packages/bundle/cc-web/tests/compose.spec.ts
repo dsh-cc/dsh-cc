@@ -53,7 +53,11 @@ function pinnedHarnessContributionNames(): string[] {
     const text = readFileSync(harnessUrl(file), 'utf8')
     // Anchor on the commandUi seam receivers (plain `.register` also belongs
     // to UI slots, which never collide with host commands).
-    const receivers = [...text.matchAll(/const (\w+) = \w+\.get\('commandUi'\)/g)].map(match => match[1]!)
+    // rc.1: registrations moved behind ctx.inject(['commandUi', …], (scope) => …)
+    // — receivers appear both as `const command = scope.commandUi` (aliased)
+    // and as the direct `scope.commandUi.register(` form.
+    const receivers = [...text.matchAll(/const (\w+) = scope\.commandUi/g), ...text.matchAll(/const (\w+):?\s*\w+ = scope\.commandUi/g)].map(match => match[1]!)
+    receivers.push('commandUi')
     for (const receiver of receivers) {
       const pattern = new RegExp(`${receiver}\\.register\\(\\{\\s*name: '([a-z0-9-]+)'`, 'g')
       for (const match of text.matchAll(pattern)) names.push(match[1]!)
@@ -84,7 +88,7 @@ describe('@dsh-cc/bundle-web composed patch (T-C3)', () => {
   const emitted = readFileSync(OUTPUT, 'utf8')
 
   it('(a) each exclusion matches exactly one row of the rule sources', () => {
-    expect(EXCLUSIONS).toHaveLength(6)
+    expect(EXCLUSIONS).toHaveLength(4)
     for (const exclusion of EXCLUSIONS) {
       const matches = matchExclusion(sources[exclusion.source], exclusion)
       expect(matches, `${exclusion.source}/${exclusion.container}/${exclusion.id}`).toHaveLength(1)

@@ -80,7 +80,6 @@ export const EXCLUSIONS = [
   // floor: they would be warn-skipped no-ops.
   { source: 'shell', container: 'top-level', id: 'tool-executor-native' },
   { source: 'shell', container: 'top-level', id: 'tool-str-replace-editor' },
-  { source: 'shell', container: 'top-level', id: 'tool-ralph' },
 ]
 
 /** A source that no longer matches the exclusion list the generator was written against. */
