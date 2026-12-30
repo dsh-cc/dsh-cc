@@ -25,7 +25,7 @@ npm install -g @deepseek-ai/dsh @dsh-cc/cli
 dsh-cc
 ```
 
-Install harness `>= 0.4.0-alpha.1`. If dsh is an earlier version, the launcher stops with an upgrade message.
+Install harness `>= 0.4.0-alpha.3`. If dsh is an earlier version, the launcher stops with an upgrade message.
 
 dsh `0.2.2-rc.5` and older are incompatible with bundles released since v0.9.7; see the compatibility table.
 

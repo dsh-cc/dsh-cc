@@ -17,7 +17,7 @@ import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { FilteredEnvLookup } from './hook-env.ts'
 
 /** Message-source kind for this producer (converter same-name spelling, session-format-v3-to-v4 README). */
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'hooks-claude-code': { readonly kind: 'hooks-claude-code' } & ContextFormed
   }

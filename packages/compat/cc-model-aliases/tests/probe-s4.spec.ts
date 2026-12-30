@@ -70,7 +70,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0]): Prom
   }
   const adapter = new MockAdapter(script, reasoning)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' })
+  const parent = (await ctx.agents.create({ sessionId: SessionId('parent'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, adapter, parent, subagents: ctx.get('subagents') as SubagentsSeam }
 }
 

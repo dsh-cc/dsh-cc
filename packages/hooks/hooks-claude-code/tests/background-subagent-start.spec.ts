@@ -58,7 +58,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0]) {
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+  const parent = (await ctx.agents.create({ sessionId: SessionId('parent'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
   // Keep the stand-in parent out of the scripted corpus.
   ctx.on('agent/pre-step', async ({ agent: subject }, next) => {
     if (subject !== parent) return next()

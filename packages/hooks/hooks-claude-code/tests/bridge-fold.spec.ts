@@ -92,7 +92,7 @@ async function runCell(hook: 'allow' | 'deny' | 'ask' | 'none', downstream: 'all
     requests.push(req)
     return next()
   })
-  const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('a1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
   await agent.whenIdle()
   const result = events(agent).find(e => e.type === 'tool/result')
@@ -154,7 +154,7 @@ describe('hooks-claude-code PreToolUse verdict fold (hook × downstream)', () =>
       await next()
       return { kind: 'ask', reason: 'downstream asks', displayReason: { en: 'Allow it?' } }
     })
-    const agent = await ctx.agentLoop.create(SessionId('a2'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('a2'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     expect(ran).toBe(true)

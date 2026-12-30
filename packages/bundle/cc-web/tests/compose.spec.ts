@@ -52,12 +52,14 @@ function pinnedHarnessContributionNames(): string[] {
   for (const file of CONTRIBUTION_SOURCES) {
     const text = readFileSync(harnessUrl(file), 'utf8')
     // Anchor on the commandUi seam receivers (plain `.register` also belongs
-    // to UI slots, which never collide with host commands).
-    const receivers = [...text.matchAll(/const (\w+) = \w+\.get\('commandUi'\)/g)].map(match => match[1]!)
-    for (const receiver of receivers) {
-      const pattern = new RegExp(`${receiver}\\.register\\(\\{\\s*name: '([a-z0-9-]+)'`, 'g')
-      for (const match of text.matchAll(pattern)) names.push(match[1]!)
-    }
+    // to UI slots, which never collide with host commands). Two forms exist
+    // at the 0.4.0-alpha.3 pin: the direct `scope.commandUi.register({…})`
+    // call and an aliased receiver `const command = scope.commandUi` whose
+    // `command.register({…})` registers the same way — both must derive.
+    const aliases = [...text.matchAll(/const (\w+) = \w+\.commandUi\b/g)].map(match => match[1]!)
+    const receiverPattern = ['\\bcommandUi', ...aliases.map(alias => `\\b${alias}`)].join('|')
+    const register = new RegExp(`(?:${receiverPattern})\\s*\\.\\s*register\\s*\\(\\s*\\{\\s*name:\\s*'([a-z0-9-]+)'`, 'g')
+    for (const match of text.matchAll(register)) names.push(match[1]!)
   }
   if (names.length === 0) {
     throw new Error('harness contribution derivation found no register() names — the pin moved; update CONTRIBUTION_SOURCES')
@@ -136,6 +138,9 @@ describe('@dsh-cc/bundle-web composed patch (T-C3)', () => {
 
   it('(b3) the web wrapper reserves the command names the pinned harness claims', () => {
     const derived = pinnedHarnessContributionNames()
+    // Independent pin FIRST: the derivation is asserted on its own, so a broken
+    // alias form cannot silently pass by deleting `model` from the yml below.
+    expect(derived).toEqual(['file', 'model'])
     // The list moved from the bundle row to the preset-body patch (§1); read it
     // from the wrapper, whose `reservedCommandNames` must track the harness.
     const wrapper = readFileSync(new URL('../../../preset/cc/agent.web.cordis.yml', import.meta.url), 'utf8')

@@ -61,7 +61,7 @@ declare module '@deepseek-ai/cordis' {
 
 // The injected-reminder source kind (MessageSourceMap is merge-extensible;
 // memory's 'memory' kind precedent).
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'turn-rules': { kind: 'turn-rules' } & ContextFormed
   }

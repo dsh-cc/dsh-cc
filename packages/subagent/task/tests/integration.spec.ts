@@ -103,11 +103,11 @@ async function setup(
   applyTask(ctx)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(
-    SessionId('parent'),
-    { provider: 'mock', model: 'mock' },
-    { cwd: workspace(opts.workspace === true) },
-  )
+  const parent = (await ctx.agents.create({
+    sessionId: SessionId('parent'),
+    agentOptions: { provider: 'mock', model: 'mock' },
+    meta: { cwd: workspace(opts.workspace === true) },
+  })).agent
   // Park the parent: its scripted corpus is sized for child turns only. Every
   // wake pre-step is counted, and every message delivered into the parent's
   // inbox (the wake payload) is captured for content assertions.

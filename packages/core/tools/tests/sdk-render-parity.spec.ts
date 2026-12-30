@@ -32,6 +32,7 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@dsh-cc/tools'
 import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
+import type { PtcProgramFormat } from '@deepseek-ai/dsh-ptc-runtime'
 import { CcToolExecutor } from '../src/cc-executor.ts'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 
@@ -52,18 +53,18 @@ const TARGET = process.env.SDK_PARITY_TARGET === 'baseline'
 class ParityRuntime extends PtcRuntime {
   readonly language: string
   readonly isolation = 'parity-fixture'
-  private readonly format: 'function-body' | 'repl' | 'script'
-  constructor(ctx: Context, config: { language?: string, programFormat?: 'function-body' | 'repl' | 'script' } = {}) {
+  private readonly format: PtcProgramFormat
+  constructor(ctx: Context, config: { language?: string, programFormat?: PtcProgramFormat } = {}) {
     super(ctx)
     this.language = config.language ?? 'typescript'
     this.format = config.programFormat ?? 'function-body'
   }
-  override get programFormat(): 'function-body' | 'repl' | 'script' { return this.format }
+  override get programFormat(): PtcProgramFormat { return this.format }
 }
 
 /** Assemble the SDK section for one language AND one program format. */
 async function renderCatalogWithFormat(
-  format: 'function-body' | 'repl' | 'script',
+  format: PtcProgramFormat,
 ): Promise<string> {
   const ctx = new Context()
   ctx.provide('workingDirectory', { defaultDirectory: '/workspace', ensure: () => Promise.resolve('/workspace') })

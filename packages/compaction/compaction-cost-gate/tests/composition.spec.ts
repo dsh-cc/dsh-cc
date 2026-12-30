@@ -104,7 +104,7 @@ async function build(
     },
   }))
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('ccg-root'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('ccg-root'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, agent, compact, home }
 }
 

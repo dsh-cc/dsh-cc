@@ -83,7 +83,7 @@ async function liveRig(): Promise<{ ctx: Context; agent: Agent; events: SessionE
   const events: SessionEvent[] = []
   ctx.on('session/event', (_session: unknown, event: SessionEvent) => { events.push(event) })
   await ctx.plugin(Plugin, { readSettings: () => ({ enabled: true, maxLines: 120, includeVerified: true }) })
-  const agent = await ctx.agentLoop.create(SessionId('pr-restore-live'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('pr-restore-live'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, agent, events }
 }
 

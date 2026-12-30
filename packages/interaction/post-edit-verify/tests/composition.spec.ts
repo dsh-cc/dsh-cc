@@ -87,7 +87,7 @@ async function build(
     },
   }))
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('pev-comp'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('pev-comp'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   // Real session-cwd seam: the runner uses it as the verify command's workdir.
   await setCwd(ctx, agent, proj)
   return { ctx, agent, home, proj }
@@ -163,7 +163,7 @@ describe('post-edit-verify composition (real boot, real shell)', () => {
       },
     }))
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(SessionId('pev-block'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('pev-block'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     await setCwd(ctx, agent, proj)
     await run(agent)
     expect(() => readFileSync(marker)).toThrow()
@@ -205,7 +205,7 @@ describe('post-edit-verify composition (real boot, real shell)', () => {
       },
     }))
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(SessionId('pev-bare'), { provider: 'mock', model: 'mock' })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('pev-bare'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     await setCwd(ctx, agent, proj)
     await run(agent)
     const texts = resultTexts(agent)

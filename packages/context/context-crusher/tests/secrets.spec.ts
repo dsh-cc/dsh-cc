@@ -115,7 +115,7 @@ async function harness(opts: HarnessOptions): Promise<{ ctx: Context; agent: Age
     async execute() { return [{ type: 'text', text: bigGrepOutput() }] },
   }))
   ctx.llm.registerAdapter(['mock'], opts.adapter)
-  return { ctx, agent: await ctx.agentLoop.create(SessionId('ccr-sec1'), { provider: 'mock', model: 'mock' }), home }
+  return { ctx, agent: (await ctx.agents.create({ sessionId: SessionId('ccr-sec1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent, home }
 }
 
 /** A grep-shaped output large enough to clear the size gate, carrying the canary. */

@@ -110,11 +110,11 @@ async function boot(enabled: boolean, extras?: { subagents?: string }): Promise<
     }),
   })
   apply(ctx)
-  const agent = await ctx.agentLoop.create(
-    SessionId('advisor-smoke-1'),
-    { provider: 'mock', model: 'mock' },
-    { cwd: join(root, 'workspace') },
-  )
+  const agent = (await ctx.agents.create({
+    sessionId: SessionId('advisor-smoke-1'),
+    agentOptions: { provider: 'mock', model: 'mock' },
+    meta: { cwd: join(root, 'workspace') },
+  })).agent
   const stops: number[] = []
   agent.ctx.on('agent/turn-stopping' as never, ({ turn }: { turn: number }): void => {
     stops.push(turn)
@@ -202,11 +202,11 @@ describe('@dsh-cc/advisor-watchdog smoke (plan §5, real loop)', () => {
     const { ctx, advisor } = await boot(true)
     // A child session header carries origin 'subagent' (§4.7: the settings
     // gate alone governs subagent sessions; default 'off').
-    const child = (await ctx.agentLoop.create(
-      SessionId('advisor-smoke-child'),
-      { provider: 'mock', model: 'mock' },
-      { cwd: process.cwd(), origin: 'subagent', delegationDepth: 1 },
-    )) as unknown as Agent
+    const child = (await ctx.agents.create({
+      sessionId: SessionId('advisor-smoke-child'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+      meta: { cwd: process.cwd(), origin: 'subagent', delegationDepth: 1 },
+    })).agent as unknown as Agent
     expect(child.session.header.origin).toBe('subagent')
     await turn(child, 'user in subagent')
     await new Promise(resolve => setTimeout(resolve, 150))
@@ -215,11 +215,11 @@ describe('@dsh-cc/advisor-watchdog smoke (plan §5, real loop)', () => {
 
   it('a subagents alias string reviews subagent sessions on that lane (§4.7)', async () => {
     const { ctx, home, advisor } = await boot(true, { subagents: 'opus-class' })
-    const child = (await ctx.agentLoop.create(
-      SessionId('advisor-smoke-child-alias'),
-      { provider: 'mock', model: 'mock' },
-      { cwd: process.cwd(), origin: 'subagent', delegationDepth: 1 },
-    )) as unknown as Agent
+    const child = (await ctx.agents.create({
+      sessionId: SessionId('advisor-smoke-child-alias'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+      meta: { cwd: process.cwd(), origin: 'subagent', delegationDepth: 1 },
+    })).agent as unknown as Agent
     // Turn 1: init skip; turn 2: the completed window has a genuine user
     // message → one side call on the OVERRIDE lane (journal records it).
     await turn(child, 'child request one')

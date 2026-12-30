@@ -26,7 +26,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 
 /** Message-source kind for the cc-shell-glue producer (own named kind; no converter same-name entry). */
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'cc-shell-glue': { readonly kind: 'cc-shell-glue' } & ContextFormed
   }

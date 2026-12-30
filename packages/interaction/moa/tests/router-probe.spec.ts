@@ -108,7 +108,7 @@ async function setup(mainScript: Script, options: { probabilities?: Record<strin
 
   const adapter = new MockAdapter(mainScript, REASONING)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('moa-router'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('moa-router'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
 
   // Registration mirror of apply() (D3.2 form). The ONLY remaining agent/request
   // listener is the payload counter — moa itself mounts none (classification

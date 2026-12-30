@@ -157,7 +157,7 @@ export async function bootAndRun(
   ctx.llm.registerAdapter(['mock'], adapter)
 
   const sessionId = SessionId(`input-ledger-${withLedger ? 'on' : 'off'}-${Date.now()}`)
-  const agent = await ctx.agentLoop.create(sessionId, { provider: 'mock', model: 'mock' }, { cwd: workdir })
+  const agent = (await ctx.agents.create({ sessionId: sessionId, agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: workdir } })).agent
   for (let index = 0; index < turns; index++) {
     agent.followup(createUserMessage({ content: [{ type: 'text', text: `turn ${index}` }], source: { kind: 'user' } }))
     await agent.whenIdle()

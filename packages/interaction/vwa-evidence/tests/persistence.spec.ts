@@ -88,7 +88,7 @@ describe('@dsh-cc/vwa-evidence real-loop mount (§4.5)', () => {
       toolCallResponse('call_w', 'write', { file_path: join(root, 'docs', 'a.md'), content: DOC }) as unknown as ReturnType<typeof textResponse>,
       textResponse('updated the doc'),
     ])
-    const agent = await ctx.agentLoop.create(SessionId('vwa-live-1'), { provider: 'mock', model: 'mock' }, { cwd: root })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('vwa-live-1'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: root } })).agent
     await turn(agent, 'update docs/a.md please')
     await ctx.sessions.flush(agent.session)
     const ledger = receiptLedgerPath(join(root, 'home'), 'vwa-live-1')

@@ -114,11 +114,11 @@ async function boot(opts: {
   } as never)
   const adapter = new MockAdapter(opts.script ?? [textResponse('child done')])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(
-    SessionId(`parent-${String(Math.random()).slice(2, 8)}`),
-    { provider: 'mock', model: 'mock' },
-    opts.parentCwd === undefined ? {} : { cwd: opts.parentCwd },
-  ) as Agent
+  const parent = (await ctx.agents.create({
+    sessionId: SessionId(`parent-${String(Math.random()).slice(2, 8)}`),
+    agentOptions: { provider: 'mock', model: 'mock' },
+    meta: opts.parentCwd === undefined ? {} : { cwd: opts.parentCwd },
+  })).agent as Agent
   return { ctx, ws1, ws2, parent, pinsRoot }
 }
 

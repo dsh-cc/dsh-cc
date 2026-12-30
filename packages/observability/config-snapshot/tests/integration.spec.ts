@@ -138,7 +138,7 @@ describe('config-snapshot integration (§5 item 4)', () => {
   it('leg 1 — boot writes exactly ONE §3.4 row for the session', async () => {
     const { ctx, home } = await setup([textResponse('ok')])
     const sessionId = SessionId(`boot-${Date.now()}`)
-    await ctx.agentLoop.create(sessionId, { provider: 'mock', model: 'mock' })
+    ;(await ctx.agents.create({ sessionId: sessionId, agentOptions: { provider: 'mock', model: 'mock' } })).agent
     const file = sidecarFile(home, String(sessionId))
     await waitFor(() => {
       const current = readRows(file)
@@ -188,7 +188,7 @@ describe('config-snapshot integration (§5 item 4)', () => {
   it('leg 3 — a spawned child session gets its own row with delegationDepth 1 and parentSession set', async () => {
     const { ctx, home } = await setup([textResponse('child done')])
     const parentSessionId = SessionId(`parent-${Date.now()}`)
-    const parent = await ctx.agentLoop.create(parentSessionId, { provider: 'mock', model: 'mock' })
+    const parent = (await ctx.agents.create({ sessionId: parentSessionId, agentOptions: { provider: 'mock', model: 'mock' } })).agent
     const subagents = ctx.get('subagents') as SubagentsSeam
     const run = await subagents.startActivation({
       provider: 'spawn',
@@ -224,7 +224,7 @@ describe('config-snapshot resilience (§5 item 5)', () => {
     chmodSync(home, 0o000)
     try {
       const sessionId = SessionId(`unwritable-${Date.now()}`)
-      const handle = await ctx.agentLoop.create(sessionId, { provider: 'mock', model: 'mock' })
+      const handle = (await ctx.agents.create({ sessionId: sessionId, agentOptions: { provider: 'mock', model: 'mock' } })).agent
       // Session creation succeeded — the sync listener did not throw.
       expect(handle).toBeDefined()
       expect(listSidecarFiles(home)).toHaveLength(0)
@@ -258,14 +258,14 @@ describe('config-snapshot resilience (§5 item 5)', () => {
   it('5(b) — bootId is stable within one activation and differs across a fresh-context remount', async () => {
     const first = await setup([textResponse('ok')])
     const firstId = SessionId(`bootid-a-${Date.now()}`)
-    await first.ctx.agentLoop.create(firstId, { provider: 'mock', model: 'mock' })
+    ;(await first.ctx.agents.create({ sessionId: firstId, agentOptions: { provider: 'mock', model: 'mock' } })).agent
     const firstFile = sidecarFile(first.home, String(firstId))
     const firstRow = (await waitFor(() => readRows(firstFile)[0], 'the first activation row'))
 
     // Second activation: fresh context, fresh homes, fresh plugin mount.
     const second = await setup([textResponse('ok')])
     const secondId = SessionId(`bootid-b-${Date.now()}`)
-    await second.ctx.agentLoop.create(secondId, { provider: 'mock', model: 'mock' })
+    ;(await second.ctx.agents.create({ sessionId: secondId, agentOptions: { provider: 'mock', model: 'mock' } })).agent
     const secondFile = sidecarFile(second.home, String(secondId))
     const secondRow = (await waitFor(() => readRows(secondFile)[0], 'the second activation row'))
 
@@ -280,7 +280,7 @@ describe('config-snapshot resilience (§5 item 5)', () => {
     // Same-activation stability: a second session in the FIRST context reuses the bootId
     // (while that context is still alive).
     const thirdId = SessionId(`bootid-c-${Date.now()}`)
-    await first.ctx.agentLoop.create(thirdId, { provider: 'mock', model: 'mock' })
+    ;(await first.ctx.agents.create({ sessionId: thirdId, agentOptions: { provider: 'mock', model: 'mock' } })).agent
     const thirdRow = await waitFor(() => readRows(sidecarFile(first.home, String(thirdId)))[0], 'the same-activation row')
     expect(thirdRow.bootId).toBe(firstRow.bootId)
 

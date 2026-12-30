@@ -106,11 +106,11 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0]) {
   await ctx.plugin(TaskPlugin as never)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(
-    SessionId('parent'),
-    { provider: 'mock', model: 'mock' },
-    { cwd: ws },
-  )
+  const parent = (await ctx.agents.create({
+    sessionId: SessionId('parent'),
+    agentOptions: { provider: 'mock', model: 'mock' },
+    meta: { cwd: ws },
+  })).agent
   const started: string[] = []
   ctx.on('subagent/start', info => { started.push(String(info.id)) })
   const childIds = () => [...started]

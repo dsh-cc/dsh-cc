@@ -82,7 +82,7 @@ async function build(adapter: MockAdapter, options: RigOptions): Promise<{ ctx: 
       rows.push(event.data as unknown)
     }
   })
-  const agent = await ctx.agentLoop.create(SessionId('pr-root'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('pr-root'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, agent, rows }
 }
 

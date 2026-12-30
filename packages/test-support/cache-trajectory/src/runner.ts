@@ -50,14 +50,6 @@ export interface TrajectoryRunResult {
   readonly firstTurnToolCalls: number
 }
 
-/** The agent-loop service face the runner needs (`create` is synchronous at
- * harness 0.1.5 and returns a Promise for the created Agent). */
-interface AgentLoopLike {
-  create(id: ReturnType<typeof SessionId>, options?: {
-    provider?: string
-    model?: string
-  }): Promise<Agent>
-}
 
 /** The tools-registry face the runner needs. */
 interface ToolsLike {
@@ -110,15 +102,15 @@ export async function runCacheTrajectory(
   trajectory: CacheTrajectory,
   options: RunCacheTrajectoryOptions = {},
 ): Promise<TrajectoryRunResult> {
-  const loop = (ctx as { agentLoop?: AgentLoopLike }).agentLoop
-  if (loop === undefined) {
-    throw new Error('cache-trajectory: the context has no agentLoop service; boot a composition with the agent loop first')
+  const agents = (ctx as { agents?: { create(options: { sessionId: ReturnType<typeof SessionId>, agentOptions?: { provider?: string, model?: string } }): Promise<{ agent: Agent }> } }).agents
+  if (agents === undefined) {
+    throw new Error('cache-trajectory: the context has no agents registry; boot a composition with the agent loop first')
   }
   registerTrajectoryTools(ctx, trajectory)
 
   const provider = options.provider ?? trajectory.provider
   const model = options.model ?? trajectory.model
-  const agent = await loop.create(SessionId(trajectory.sessionId), { provider, model })
+  const agent = (await agents.create({ sessionId: SessionId(trajectory.sessionId), agentOptions: { provider, model } })).agent
   const timeoutMsPerTurn = options.timeoutMsPerTurn ?? DEFAULT_TURN_TIMEOUT_MS
   const startedAt = new Date().toISOString()
 

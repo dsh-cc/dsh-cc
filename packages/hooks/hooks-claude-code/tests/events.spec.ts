@@ -104,7 +104,7 @@ describe('hooks-claude-code bridge — Setup (first-run approx)', () => {
 
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('setup-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('setup-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(agent)
     await waitFor(() => existsSync(setupMarker))
@@ -122,7 +122,7 @@ describe('hooks-claude-code bridge — SessionEnd', () => {
 
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('end-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('end-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(agent)
     // Emit session/disposed directly (the store path is effect-tied); root
@@ -143,7 +143,7 @@ describe('hooks-claude-code bridge — Notification / PermissionDenied / PostCom
 
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('pd-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('pd-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     // Synthesize the approval-decided rejection directly on the session log.
     agent.session.append('approval/decided', { id: 'req-1' as never, outcome: 'rejected' })
     await waitFor(() => existsSync(pdMarker))
@@ -159,7 +159,7 @@ describe('hooks-claude-code bridge — Notification / PermissionDenied / PostCom
 
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('notif-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('notif-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     agent.session.append('approval/asked', { id: 'req-1' as never, toolName: 'bash' })
     await waitFor(() => existsSync(notifMarker))
     expect(existsSync(notifMarker)).toBe(true)
@@ -174,7 +174,7 @@ describe('hooks-claude-code bridge — Notification / PermissionDenied / PostCom
 
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('pc-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('pc-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     agent.session.append('compaction/end' as never, {} as never)
     await waitFor(() => existsSync(pcMarker))
     expect(existsSync(pcMarker)).toBe(true)
@@ -194,7 +194,7 @@ describe('hooks-claude-code bridge — PermissionRequest (interception)', () => 
 
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter, (c) => { void c.plugin(ApprovalService) })
-    const agent = await ctx.agentLoop.create(SessionId('perm-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('perm-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     // The approval audit pair must be turn-enclosed; open a turn first.
     agent.session.append('turn/start', { turn: 1 })
     const outcome = await ctx.approval.request({ agent, toolName: 'bash' })
@@ -213,7 +213,7 @@ describe('hooks-claude-code bridge — PermissionRequest (interception)', () => 
     const ctx = await harness(dir, adapter, (c) => { void c.plugin(ApprovalService) })
     // A downstream answerer that the mid-chain hook must delegate to via `next()`.
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
-    const agent = await ctx.agentLoop.create(SessionId('perm-pass-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('perm-pass-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     // The approval audit pair must be turn-enclosed; open a turn first.
     agent.session.append('turn/start', { turn: 1 })
     const outcome = await ctx.approval.request({ agent, toolName: 'bash' })
@@ -231,7 +231,7 @@ describe('hooks-claude-code bridge — StopFailure', () => {
 
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('sf-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('sf-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     ctx.emit(ctx, 'agent/error', { agent, turn: 1, step: 0, error: new Error('rate limit exceeded') })
     await waitFor(() => existsSync(sfMarker))
     expect(existsSync(sfMarker)).toBe(true)
@@ -262,7 +262,7 @@ describe('hooks-claude-code bridge — TaskCreated (jobs diff)', () => {
     const warn = vi.fn()
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter, (c) => { c.provide('jobs', jobs as never); c.logger.warn = warn as never })
-    const agent = await ctx.agentLoop.create(SessionId('td-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('td-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     // A brand-new job registers → the subscribed listener fires with its event.
     jobs.ids.add('task-1')
     for (const l of jobs.listeners) l({ type: 'registered', job: { id: 'task-1', label: 'task task-1' } })
@@ -287,7 +287,7 @@ describe('hooks-claude-code bridge — PostToolUseFailure', () => {
     const adapter = new MockAdapter([toolCallResponse('c1', 'boom', {}), textResponse('done')])
     const ctx = await harness(dir, adapter)
     ctx.tools.register(defineContentToolFixture({ name: 'boom', description: 'b', parameters: {}, async execute() { throw new Error('kaput') } }))
-    const agent = await ctx.agentLoop.create(SessionId('ptu-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('ptu-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitFor(() => existsSync(ptuMarker))
     expect(existsSync(ptuMarker)).toBe(true)
@@ -303,7 +303,7 @@ describe('hooks-claude-code bridge — PostToolUseFailure', () => {
     const adapter = new MockAdapter([toolCallResponse('c1', 'echo', {}), textResponse('done')])
     const ctx = await harness(dir, adapter)
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'ok' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('ptu-ok-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('ptu-ok-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(agent)
     await new Promise(r => setTimeout(r, 150))
@@ -325,7 +325,7 @@ describe('hooks-claude-code bridge — PostToolUseFailure', () => {
     const adapter = new MockAdapter([toolCallResponse('c1', 'echo', {}), textResponse('done')])
     const ctx = await harness(dir, adapter)
     ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'ok' }] } }))
-    const agent = await ctx.agentLoop.create(SessionId('ptu-reg-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('ptu-reg-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(agent)
     await waitFor(() => existsSync(ptuMarker))
@@ -344,7 +344,7 @@ describe('hooks-claude-code bridge — SessionResume', () => {
 
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('sr-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('sr-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     // rc.2: creation itself announces `agent/created` with source `startup`
     // (no SessionResume); a resume edge is a second created announcement —
     // emitted here once, with source `resume`.
@@ -367,7 +367,7 @@ describe('hooks-claude-code bridge — SessionResume', () => {
 
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('sr-startup-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('sr-startup-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     // rc.2: creation itself announces `agent/created` with source `startup` —
     // no manual emission (a second edge would fire the hook twice).
     await waitFor(() => existsSync(setupMarker))
@@ -386,7 +386,7 @@ describe('hooks-claude-code bridge — TeammateIdle', () => {
 
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('team-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('team-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     // Mark the agent as a subagent via subagent/start, then flip it to idle.
     ctx.emit(subagentCarrier(ctx), 'subagent/start', { runId: SubagentRunId('run-1'), provider: 'inproc', id: SessionId('team-session'), local: false })
     ctx.emit(ctx, 'agent/status', { agent, status: 'idle' })
@@ -403,7 +403,7 @@ describe('hooks-claude-code bridge — TeammateIdle', () => {
 
     const adapter = new MockAdapter([])
     const ctx = await harness(dir, adapter)
-    const agent = await ctx.agentLoop.create(SessionId('root-only-session'), { provider: 'mock', model: 'mock' }, { cwd: dir })
+    const agent = (await ctx.agents.create({ sessionId: SessionId('root-only-session'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: dir } })).agent
     ctx.emit(ctx, 'agent/status', { agent, status: 'idle' })
     // Root listener fires, but the hook must NOT run because the agent is not a subagent.
     await new Promise(r => setTimeout(r, 100))

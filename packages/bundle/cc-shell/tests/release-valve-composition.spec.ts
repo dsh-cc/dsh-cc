@@ -69,11 +69,11 @@ async function compose(script: ConstructorParameters<typeof MockAdapter>[0] = []
   ctx.llm.registerAdapter(['mock'], adapter)
   // rc.5: the working-directory service ensures the parent cwd on spawn — it must exist.
   mkdirSync(join(root, 'workspace'), { recursive: true })
-  const parent = await ctx.agentLoop.create(
-    SessionId('parent'),
-    { provider: 'mock', model: 'mock' },
-    { cwd: join(root, 'workspace') },
-  )
+  const parent = (await ctx.agents.create({
+    sessionId: SessionId('parent'),
+    agentOptions: { provider: 'mock', model: 'mock' },
+    meta: { cwd: join(root, 'workspace') },
+  })).agent
   ctx.on('agent/pre-step', async ({ agent: subject }, next) => {
     if (subject !== parent) return next()
     return { kind: 'reject' as const }

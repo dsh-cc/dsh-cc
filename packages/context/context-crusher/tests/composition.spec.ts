@@ -91,7 +91,7 @@ async function harness(opts: HarnessOptions): Promise<{ ctx: Context; agent: Age
     async execute() { return [{ type: 'text', text: bigGrepOutput() }] },
   }))
   ctx.llm.registerAdapter(['mock'], opts.adapter)
-  const agent = await ctx.agentLoop.create(SessionId('ccr1'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('ccr1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, agent, home }
 }
 

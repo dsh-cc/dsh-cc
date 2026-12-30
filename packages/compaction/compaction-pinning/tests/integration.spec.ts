@@ -131,7 +131,7 @@ async function integrationRig(options: { contextWindow?: number } = {}): Promise
   ctx.on('session/event', (_session: unknown, event: SessionEvent) => { seen.push(event) }, { global: true })
   const states = Plugin.createPinningStateRegistry(() => settings)
   await ctx.plugin(Plugin, { readSettings: () => settings, states })
-  const agent = await ctx.agentLoop.create(SessionId('cp-integration'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('cp-integration'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   // The production engine, whole: `auto: true` mounts its own pressure,
   // model-switch, and overflow listeners. `retainTokens: 0` keeps only the last
   // surface node so the compacted span always covers the pin and the surface

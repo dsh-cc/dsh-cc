@@ -99,7 +99,7 @@ async function boot(adapter: MockAdapter): Promise<Booted> {
     async execute() { return [{ type: 'text', text: 'plain tool output, no marker inside' }] },
   }))
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('tr-smoke-1'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('tr-smoke-1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { agent, home: homeDir, ctx }
 }
 

@@ -190,7 +190,7 @@ export async function harness(opts: HarnessOptions): Promise<{ ctx: Context; age
     ctx.provide('ccSystemoneDecisions', fake.service as never)
   }
   opts.afterPlugins?.(ctx)
-  const agent = await ctx.agentLoop.create(SessionId('ccr1'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('ccr1'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, agent, home, replay, ...(decision === undefined ? {} : { decision }) }
 }
 

@@ -135,7 +135,7 @@ describe('plugin rules seam', () => {
     const adapter = new MockAdapter([textResponse('done')])
     const { ctx, seam } = await mountGlue(adapter)
     seam.mergePluginRules('delta', [entry({ alwaysApply: true, body: 'Rule D.' })])
-    const agent: Agent = await ctx.agentLoop.create(SessionId('rules'), { provider: 'mock', model: 'mock' })
+    const agent: Agent = (await ctx.agents.create({ sessionId: SessionId('rules'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     expect(await rendered(ctx)).toContain('Rule D.')

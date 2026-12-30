@@ -28,7 +28,7 @@ import * as Plugin from '../src/index.ts'
 // The two pinned kinds already exist as producers; the specs declare the same
 // merge augmentation their producers do (turn-rules/src/wiring.ts,
 // post-edit-verify/src/recovery-wiring.ts).
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'turn-rules': { kind: 'turn-rules' } & ContextFormed
     'edit-recovery-hint': { kind: 'edit-recovery-hint' } & ContextFormed
@@ -112,7 +112,7 @@ export async function liveRig(
   if (options.mountPlugin !== false) {
     await ctx.plugin(Plugin, { readSettings: () => settings, states })
   }
-  const agent = await ctx.agentLoop.create(SessionId('cp-root'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('cp-root'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, agent, states, seen, settings }
 }
 
