@@ -17,6 +17,26 @@
 /** The bundled changelog, newest section first. */
 export const CHANGELOG = `# Release notes
 
+## 0.9.9-rc.1 — the CC plugin layer on the web lane, and the 0.4.0-rc.1 harness line
+
+- **Harness 0.4.0-rc.1** — the \`next\` line moves its pin from \`0.3.0-rc.4\`
+  to \`0.4.0-rc.1\` (\`dsh-v0.4.0-rc.1\`): every cc lane now boots on the
+  0.4.0 engine line, the SQLite session store pin moves with it, and the
+  launcher's minimum requirement follows the pin (\`>=0.4.0-rc.1\`) — an
+  older launcher disables the plugin rows instead of running them.
+- **CC plugins on the web lane** — the web host now mounts the same CC plugin
+  layer the TUI has (\`#502\`), so plugins ride the web session end to end.
+- **A selectable CC mode preset** — \`web\` profiles can select the CC mode
+  preset (\`#504\`), and the harness permission chip is dropped for TUI
+  parity (\`#505\`); the agent-preset settings namespace is registered and
+  mirrored on the web lane (\`#506\`).
+- **Settings routed to the profile patch** — the \`llm-pi-ai\` settings
+  namespace now routes to the profile patch on the web lane (\`#508\`).
+- **Workspace-isolated MCP servers** — MCP servers run workspace-isolated
+  with a per-workspace connection pool (\`#510\`).
+- **moa as a selectable provider** — the moa provider form is exposed as a
+  selectable LLM provider (\`#512\`).
+
 ## 0.9.8-rc.3 — the web welcome notice can be acknowledged again
 
 - **Acknowledgement namespace registered** — every cc lane swaps the harness
