@@ -17,8 +17,8 @@ function window(existingIndex: string): ExtractionWindow {
 }
 
 describe('MEMORY_TOOL_FILTER', () => {
-  it('allows only read/search plus the structured-output report tool', () => {
-    expect([...MEMORY_AGENT_TOOLS].sort()).toEqual(['glob', 'grep', 'read', 'read_image', 'structured_output'])
+  it('allows only read/search tools (the report rides the final text message)', () => {
+    expect([...MEMORY_AGENT_TOOLS].sort()).toEqual(['glob', 'grep', 'read', 'read_image'])
     // The filter is the prompt vocabulary minus the driver-injected
     // child-scoped tool (tools.restrict() throws on non-global names).
     expect(MEMORY_TOOL_FILTER.allow).toEqual(MEMORY_AGENT_TOOLS.filter(name => name !== DRIVER_INJECTED_TOOL))
@@ -38,9 +38,9 @@ describe('buildExtractionPrompt', () => {
     expect(prompt).toContain('user` | `feedback` | `project` | `reference`')
   })
 
-  it('teaches the structured-output contract instead of write tools', () => {
+  it('teaches the text-JSON contract instead of write tools', () => {
     const prompt = buildExtractionPrompt(3, '/mem', '')
-    expect(prompt).toContain('structured_output')
+    expect(prompt).toContain('ONE JSON object')
     expect(prompt).toContain('{ "writes": [{ "path", "content" }] }')
     expect(prompt).toContain('return an empty `writes` array')
     expect(prompt).not.toContain('write nothing at all')
@@ -48,7 +48,7 @@ describe('buildExtractionPrompt', () => {
 
   it('closes with the FINAL CONTRACT as the LAST content line (design 2026-09-24 §4.3)', () => {
     const prompt = buildExtractionPrompt(3, '/mem', '')
-    expect(prompt).toContain('FINAL CONTRACT: your turn is incomplete until you have called `structured_output` with the full report.')
+    expect(prompt).toContain('FINAL CONTRACT: your turn is incomplete until your final message is exactly one JSON object `{ "writes": [...] }` carrying the full report.')
     const lines = prompt.split('\n').filter(line => line.trim() !== '')
     expect(lines[lines.length - 1]).toContain('FINAL CONTRACT')
   })
@@ -74,14 +74,14 @@ describe('extraction prompts declare the host as the index owner (2026-11-12 des
 })
 
 describe('buildConsolidationPrompt', () => {
-  it('lists the sessions to review and the structured-output contract', () => {
+  it('lists the sessions to review and the text-JSON contract', () => {
     const prompt = buildConsolidationPrompt('/mem', '/transcripts', ['s1', 's2'])
     expect(prompt).toContain('`/mem`')
     expect(prompt).toContain('`/transcripts`')
     expect(prompt).toContain('- s1')
     expect(prompt).toContain('- s2')
-    expect(prompt).toContain('structured_output')
-    expect(prompt).toContain('read, read_image, grep, glob, structured_output')
+    expect(prompt).toContain('ONE JSON object')
+    expect(prompt).toContain('read, read_image, grep, glob')
   })
 
   it('prescribes the 5-phase workflow invariants', () => {
@@ -100,7 +100,7 @@ describe('buildConsolidationPrompt', () => {
 
   it('closes with the FINAL CONTRACT as the LAST content line, after the session-hints block (design 2026-09-24 §4.3)', () => {
     const prompt = buildConsolidationPrompt('/mem', '/transcripts', ['s1'])
-    expect(prompt).toContain('FINAL CONTRACT: your turn is incomplete until you have called `structured_output` with the full report.')
+    expect(prompt).toContain('FINAL CONTRACT: your turn is incomplete until your final message is exactly one JSON object `{ "writes": [...] }` carrying the full report.')
     expect(prompt.indexOf('Session provenance hints')).toBeLessThan(prompt.indexOf('FINAL CONTRACT'))
     const lines = prompt.split('\n').filter(line => line.trim() !== '')
     expect(lines[lines.length - 1]).toContain('FINAL CONTRACT')

@@ -28,6 +28,7 @@ import { LocalBashExecutor } from '@deepseek-ai/dsh-bash-local'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import * as HooksClaude from '@dsh-cc/hooks-claude-code'
 import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 // TIMEOUT-BUDGET: keep byte-identical across spec files.
 // scale: DSH_TEST_TIMEOUT_SCALE (debug override), else 2 on GitHub Actions, else 1.
@@ -177,7 +178,7 @@ async function runConstructedEnvDispatch(mount: (configPath: string, adapter: Mo
         'project-env': { LAUNCH_DOTENV_POISON: 'poison-value' },
       }) as never)
     })
-    const agent = await ctx.agentLoop.create(SessionId('env-session'), { provider: 'mock', model: 'mock' }, { cwd: d })
+    const agent = await createTestAgent(ctx, SessionId('env-session'), { provider: 'mock', model: 'mock' }, { cwd: d })
     ctx.emit(ctx, 'session/disposed', agent.session)
     // File EXISTENCE is not content readiness (the redirect truncates before
     // the child writes): the `.done` sentinel lands only after `env` exited,
@@ -262,7 +263,7 @@ describe('hooks-claude-code §2 item 7 — behavioral env reads resolve through 
           'project-env': { CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: '1' },
         }) as never)
       })
-      const agent = await ctx.agentLoop.create(SessionId('poison-cap'), { provider: 'mock', model: 'mock' }, { cwd: d })
+      const agent = await createTestAgent(ctx, SessionId('poison-cap'), { provider: 'mock', model: 'mock' }, { cwd: d })
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
       await agent.whenIdle()
       // Reference cap behavior: 8 steered continuations, then the override.
@@ -287,7 +288,7 @@ describe('hooks-claude-code §2 item 7 — behavioral env reads resolve through 
         'user-env': { CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: '2' },
       }) as never)
     })
-    const agent = await ctx.agentLoop.create(SessionId('trusted-cap'), { provider: 'mock', model: 'mock' }, { cwd: d })
+    const agent = await createTestAgent(ctx, SessionId('trusted-cap'), { provider: 'mock', model: 'mock' }, { cwd: d })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     expect(adapter.requests).toHaveLength(3)

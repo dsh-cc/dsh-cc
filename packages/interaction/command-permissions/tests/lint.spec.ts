@@ -12,6 +12,7 @@ import type { PermissionRule, PermissionRuleSet } from '@dsh-cc/permission-rules
 import { parseRuleSafe } from '@dsh-cc/permission-rules'
 import * as commandPermissions from '@dsh-cc/command-permissions'
 import { lintRuleSet, lintUserSection, renderLint } from '@dsh-cc/command-permissions/src/lint'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 function parsed(rule: string, behavior: 'allow' | 'deny' | 'ask', source: PermissionRule['source']): PermissionRule {
   const shape = parseRuleSafe(rule, behavior, source)
@@ -55,7 +56,7 @@ async function harness(): Promise<{ ctx: Context; agent: Agent }> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent }
 }
 

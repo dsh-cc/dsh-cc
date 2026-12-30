@@ -27,6 +27,7 @@ import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-mock'
 import * as TurnRules from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const FIXTURE_ROOT = join(import.meta.dirname, 'fixtures', 'turn-rules-fixture')
 const MARKER = 'TURN_RULES_FORBIDDEN_MARKER'
@@ -99,7 +100,7 @@ async function boot(adapter: MockAdapter): Promise<Booted> {
     async execute() { return [{ type: 'text', text: 'plain tool output, no marker inside' }] },
   }))
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('tr-smoke-1'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('tr-smoke-1'), { provider: 'mock', model: 'mock' })
   return { agent, home: homeDir, ctx }
 }
 

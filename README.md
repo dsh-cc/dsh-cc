@@ -25,7 +25,7 @@ dsh-cc
 
 Install harness `>= 0.3.0-rc.2`. If dsh is an earlier version, the launcher stops with an upgrade message.
 
-dsh `0.2.2-rc.5` and older are incompatible with bundles released since v0.9.7; see the compatibility table.
+dsh `0.3.0-rc.1` and older are incompatible with bundles released since v0.9.8-rc.2; see the compatibility table.
 
 If the necessary dsh version is installed, install only the launcher.
 
@@ -80,6 +80,7 @@ Each release has one dsh version for CI verification. The launcher also uses tha
 
 | dsh-cc release | Verified dsh |
 | --- | --- |
+| v0.9.8-rc.2 – | 0.4.0-rc.1 |
 | v0.9.7 – v0.9.8-rc.1 | 0.3.0-rc.2 |
 | v0.9.6-rc.3 – v0.9.7-rc.2 | 0.2.2-rc.5 |
 | v0.9.4 – v0.9.6-rc.2 | 0.2.2-rc.1 |
@@ -232,7 +233,7 @@ This project uses dsh-cc for development. Its model routes are user configuratio
 <!-- parity:matrix:start -->
 | Category | Full | Partial | Missing | Non-goal |
 | --- | --- | --- | --- | --- |
-| Engine subsystems | 11 | 31 | 7 | 2 |
+| Engine subsystems | 10 | 30 | 7 | 2 |
 | Hook events | 9 | 10 | 14 | 0 |
 | Command surface | 22 | 11 | 4 | 1 |
 | Sessions and context | 0 | 2 | 1 | 0 |

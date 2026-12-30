@@ -15,7 +15,7 @@ import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 
 /** Message-source kind for the tool-web-fetch producer (own named kind). */
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'tool-web-fetch': { readonly kind: 'tool-web-fetch' } & ContextFormed
   }

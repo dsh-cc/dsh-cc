@@ -35,9 +35,14 @@ export const TUS_CONSUMER_PROBE =
   + '(and the message-level toolCallId), so TUS digest substitution is implemented '
   + 'in applyTusSummaries (compaction-basic-cc).'
 
-/** Minimal structural view of the upstream `SummarizationInput`. */
+/** Minimal structural view of the upstream `SummarizationInput` (rc.1: `messages`
+ * widened to `readonly RequestMessage[]` — request user inputs carry optional ids;
+ * the structural view stays what the substitution actually reads). */
 interface SummarizationInputLike {
-  readonly messages: readonly Message[]
+  readonly messages: readonly (Message | {
+    readonly content: readonly ContentBlock[]
+    readonly source?: { readonly kind?: string; readonly callId?: unknown }
+  })[]
 }
 
 /** Plain text of a tool-result block. */

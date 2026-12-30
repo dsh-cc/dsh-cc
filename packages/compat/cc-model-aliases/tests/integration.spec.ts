@@ -37,6 +37,7 @@ import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm'
 import { apply as applyModelAliases } from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -88,7 +89,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0]): Prom
   // The routes service mounts no aliases here — what matters is its host
   // `subagent/start` stamp listener being registered by apply().
   applyModelAliases(ctx, {})
-  const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' })
+  const parent = await createTestAgent(ctx, SessionId('parent'), { provider: 'mock', model: 'mock' })
   return { ctx, adapter, parent, subagents: ctx.get('subagents') as SubagentsSeam }
 }
 

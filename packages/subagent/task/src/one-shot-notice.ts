@@ -25,7 +25,7 @@ import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { OneShotLedgerRow } from './one-shot-ledger.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     ccSubagentChild: { kind: 'cc-subagent-children' }
   }

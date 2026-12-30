@@ -18,7 +18,6 @@ import { gitBranchOf } from './shell-output.ts'
 import { runShellCommand as runShellCommandModule } from './driver-bash.ts'
 import { createApprovalsSection } from './driver-approvals.ts'
 import { createCatalogSection } from './driver-catalog.ts'
-import { createWorkflowEventTap } from './workflow-row.ts'
 import type { DriverBashCtx, DriverQueueCtx, PermissionRulesLike } from './driver-ctx.ts'
 import { createModeSection } from './driver-mode.ts'
 import { liveModeWithDefault, liveSessionCwd } from './driver-live.ts'
@@ -301,7 +300,6 @@ export async function createDriver(ctx: Context, config: DriverConfig = {}): Pro
   })
   // Slash-command catalog + subagent lifecycle listeners; workflow row tap (D2).
   const catalog = createCatalogSection({ emit, state: () => state, current, ctx })
-  const workflowEvents = createWorkflowEventTap(ctx)
 
   // Model/effort/permission pickers (the resolve* helpers read `llm` off the host ctx).
   const pickers = createPickersSection({
@@ -486,10 +484,8 @@ export async function createDriver(ctx: Context, config: DriverConfig = {}): Pro
     loadModelCatalog: () => pickers.loadModelCatalog(),
     loadModelEfforts: () => pickers.loadModelEfforts(),
     listCommands: () => catalog.listCommands(),
-    workflowEvents,
     async dispose() {
       statusline.dispose()
-      workflowEvents.dispose()
       runLocalSection.onboarding.dispose()
       if (noticeTimer !== undefined) { clearTimeout(noticeTimer); noticeTimer = undefined }
       approvals.dispose()

@@ -78,7 +78,10 @@ async function bootStack(): Promise<{ ctx: Context; parent: Agent }> {
     }
     ctx.llm.registerAdapter([provider], mod.default)
   }
-  const parent = await (ctx as any).agentLoop.create(SessionId('recall-eval-parent'), { provider: provider ?? 'mock', model: process.env.DSH_RECALL_EVAL_MODEL ?? 'mock' })
+  const { agent: parent } = await ctx.agents.create({
+    sessionId: SessionId('recall-eval-parent'),
+    agentOptions: { provider: provider ?? 'mock', model: process.env.DSH_RECALL_EVAL_MODEL ?? 'mock' },
+  })
   return { ctx, parent: parent as Agent }
 }
 

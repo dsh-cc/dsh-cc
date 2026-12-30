@@ -140,7 +140,7 @@ function mountStarved(fs: ReturnType<typeof makeFsMock>, sessionsRoot: string, m
       const run = deferred<unknown>()
       held.push({
         label: spec.label,
-        release: (value?: unknown) => run.resolve(value ?? { structured: { writes: [] }, stopReason: 'completed' }),
+        release: (value?: unknown) => run.resolve(value ?? { stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }),
         reject: (reason?: unknown) => run.reject(reason ?? new Error('cancelled')),
       })
       return {
@@ -266,7 +266,7 @@ describe('dream lease bounded FIFO wait', () => {
     // While the dream is in flight, no second extraction started.
     expect(extractionCount()).toBe(1)
     // The dream settles: the follow-up extraction may now take the slot.
-    dreamDone.resolve({ structured: { writes: [] }, stopReason: 'completed' })
+    dreamDone.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] })
     await vi.waitFor(() => expect(extractionCount()).toBe(2), { timeout: 2000 })
 
     await ctx.fiber.dispose()
@@ -394,7 +394,7 @@ describe('dream lease bounded FIFO wait', () => {
     await stop(agent)
     rejectHeld('extract-memories')
     await vi.waitFor(() => expect(dreamStarted(subagents)).toBe(true), { timeout: 2000 })
-    dreamDone.resolve({ structured: { writes: [] }, stopReason: 'completed' })
+    dreamDone.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] })
     await new Promise<void>((r) => setTimeout(r, 50))
     expect(breadcrumbOf(fs, home)?.phase).not.toBe('lease-timeout')
 
@@ -421,7 +421,7 @@ describe('dream lease bounded FIFO wait', () => {
     await new Promise<void>((r) => setTimeout(r, 60))
     releaseHeld('extract-memories')
     await vi.waitFor(() => expect(dreamStarted(subagents)).toBe(true), { timeout: 2000 })
-    dreamDone.resolve({ structured: { writes: [] }, stopReason: 'completed' })
+    dreamDone.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] })
     await new Promise<void>((r) => setTimeout(r, 50))
 
     const body = fs.backing.get(`${dirOf(home)}/.consolidation-lock`) ?? ''

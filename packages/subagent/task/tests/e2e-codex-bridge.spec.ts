@@ -50,6 +50,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { apply as applyTask } from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 // TIMEOUT-BUDGET: keep byte-identical across spec files.
 // scale: DSH_TEST_TIMEOUT_SCALE (debug override), else 2 on GitHub Actions, else 1.
@@ -479,7 +480,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0], opts:
 
   const adapter = opts.adapter === undefined ? new MockAdapter(script) : opts.adapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(
+  const parent = await createTestAgent(ctx, 
     SessionId('parent'),
     { provider: 'mock', model: 'mock' },
     { cwd: ws },

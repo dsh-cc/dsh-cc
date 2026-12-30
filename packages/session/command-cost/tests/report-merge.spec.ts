@@ -15,6 +15,7 @@ import * as commandCost from '@dsh-cc/command-cost'
 import { foldDecisionUsage, type DecisionCostRow } from '@dsh-cc/command-cost'
 import { formatCostReport, type CostReport, type ModelPrice } from '@dsh-cc/command-cost/cost'
 import { appendDecisionRow, decisionUsageDir, usageFilePath } from '@dsh-cc/decision-usage'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** Report-merge regressions: the generative section's own rendering is untouched. */
 
@@ -139,7 +140,7 @@ describe('/cost report merge', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
 
     // A ledger exists for this session id, but the invocation has no cwd to key
     // it: /cost must not guess process.cwd() and must not throw.

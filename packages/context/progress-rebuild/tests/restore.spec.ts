@@ -31,6 +31,7 @@ import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-j
 import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import { appendProgressRebuildInjected, PROGRESS_REBUILD_INJECTED_EVENT } from '../src/events.ts'
 import * as Plugin from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -85,7 +86,7 @@ async function liveRig(): Promise<{ ctx: Context; agent: Agent; events: SessionE
   const events: SessionEvent[] = []
   ctx.on('session/event', (_session: unknown, event: SessionEvent) => { events.push(event) })
   await ctx.plugin(Plugin, { readSettings: () => ({ enabled: true, maxLines: 120, includeVerified: true }) })
-  const agent = await ctx.agentLoop.create(SessionId('pr-restore-live'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('pr-restore-live'), { provider: 'mock', model: 'mock' })
   return { ctx, agent, events }
 }
 

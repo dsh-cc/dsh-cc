@@ -20,6 +20,7 @@ import {
   type CompactionTrigger,
   type ManualCompactAgentContext,
 } from '@deepseek-ai/dsh-compaction'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -104,7 +105,7 @@ async function build(
     },
   }))
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('ccg-root'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('ccg-root'), { provider: 'mock', model: 'mock' })
   return { ctx, agent, compact, home }
 }
 

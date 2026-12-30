@@ -13,6 +13,7 @@ import SettingsProvider, { type SettingsNamespace } from '@dsh-cc/settings'
 import z from '@deepseek-ai/schemastery'
 import * as commandConfig from '@dsh-cc/command-config'
 import { keyAllowed, parseConfigArgs, parseValue, renderConfig } from '@dsh-cc/command-config/config'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** Minimal in-memory settings provider for the test. */
 class MemorySettings extends SettingsProvider {
@@ -56,7 +57,7 @@ async function harness(): Promise<{
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent, plugin }
 }
 

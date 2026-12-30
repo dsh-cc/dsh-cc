@@ -204,17 +204,16 @@ alpha bump cannot drag the stable release line with it.
 | Line | Branch | Harness pin today | npm dist-tag |
 | --- | --- | --- | --- |
 | latest | `main` | `3c8592f541` (0.3.0-rc.2) | `latest` |
-| next | `next` | `22a53e17f6` (0.3.0-rc.4) | `next` |
+| next | `next` | `a27af8b272` (0.4.0-rc.1) | `next` |
 | alpha | `alpha` | `741a7ae1a5` (0.3.0-alpha.1) | `alpha` |
 
-The harness `next` channel moved to the 0.3.0 line (`dsh-v0.3.0-rc.2`), and
-`main` followed it onto that same release candidate — harness 0.2.2 never cut a
-stable tag, so pinning the 0.3.0 rc is how the `latest` line tracks the newest
-publishable harness today: the table's three clean channels remain the target
-shape, not a description of the current pin values. The channel now publishes
-`dsh-v0.3.0-rc.4`, so `next` pins it while `latest` stays on `rc.2` until a
-stable tag exists; the two lines are allowed to drift within the 0.3.0 rc
-series by design.
+The harness `next` channel has advanced onto the 0.4.0 rc line —
+`dsh-v0.4.0-rc.1` is the channel tip and `next` pins it. `main` still
+follows the 0.3.0 rc series (`dsh-v0.3.0-rc.2`) until a stable tag exists on
+the 0.3.0 line, so the two lines are allowed to drift exactly the way this
+table shows: `next` tracks the newest publishable harness rc on the current
+minor, `latest` stays on the oldest un-stabilized one. That drift is the
+design, not a regression — each branch pins what its channel advertises.
 
 Rules:
 

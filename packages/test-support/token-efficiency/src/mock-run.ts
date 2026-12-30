@@ -124,7 +124,7 @@ async function bootCcr(
     async execute() { return [{ type: 'text', text: toolOutput }] },
   }) as never)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId(sessionId), { provider: 'mock', model: 'mock' })
+  const { agent } = await ctx.agents.create({ sessionId: SessionId(sessionId), agentOptions: { provider: 'mock', model: 'mock' } })
   return { ctx, agent }
 }
 
@@ -212,7 +212,7 @@ async function bootCostGate(
     },
   }) as never)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId(sessionId), { provider: 'mock', model: 'mock' })
+  const { agent } = await ctx.agents.create({ sessionId: SessionId(sessionId), agentOptions: { provider: 'mock', model: 'mock' } })
   return { ctx, agent }
 }
 

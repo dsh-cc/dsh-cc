@@ -148,8 +148,7 @@ describe('web wrapper composition', () => {
     expect(hooks!.config).toEqual({})
   })
 
-  it('scopes the two launch-directory consumers to user discovery', () => {
-    expect((findById(rows, 'tool-workflow-cc')!.config as Record<string, unknown>).projectDiscovery).toBe('user-only')
+  it('scopes the launch-directory consumers to user discovery', () => {
     expect((findById(rows, 'cc-output-styles')!.config as Record<string, unknown>).projectDiscovery).toBe('user-only')
   })
 

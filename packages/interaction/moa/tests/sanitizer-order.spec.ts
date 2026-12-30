@@ -35,6 +35,7 @@ import { observeLiveSelection, readPublishedSelection, resetRuntimeCore, setRunt
 import { createRequestRouter, type RouterDeps } from '../src/router.ts'
 import { ArmingMachine, DEFAULT_MOA_SETTINGS, SessionEscalationBookkeeping, type MoaCore } from '../src/index.ts'
 import { argmaxLabel, GAUGE_ROUTE, routes as tierRoutes } from './rig.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -72,7 +73,7 @@ async function setup(options: { script?: Script; sanitizer?: boolean } = {}) {
   await ctx.plugin(AgentLoop)
   const adapter = new MockAdapter(options.script ?? [toolCallResponse('c1', 'nonexistent_probe_tool', {}), textResponse('done')], REASONING)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('moa-sanitizer'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('moa-sanitizer'), { provider: 'mock', model: 'mock' })
 
   const core: MoaCore = {
     arming: new ArmingMachine(() => true),

@@ -90,14 +90,12 @@
     "@dsh-cc/tool-structured-output": "workspace:^",
     "@dsh-cc/tool-use-summary": "workspace:^",
     "@dsh-cc/tool-web-fetch": "workspace:^",
-    "@dsh-cc/tool-workflow": "workspace:^",
     "@dsh-cc/turn-rules": "workspace:^",
     "@dsh-cc/vwa-argument": "workspace:^",
-    "@dsh-cc/vwa-evidence": "workspace:^",
-    "@dsh-cc/workflow-journal": "workspace:^"
+    "@dsh-cc/vwa-evidence": "workspace:^"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tool-schedule": ">=0.3.0-rc.4"
+    "@deepseek-ai/dsh-tool-schedule": ">=0.4.0-rc.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "link:../../../../deepseek-harness/vendor/cordis",

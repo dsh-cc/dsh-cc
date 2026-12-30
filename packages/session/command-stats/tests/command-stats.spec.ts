@@ -14,6 +14,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import * as commandStats from '@dsh-cc/command-stats'
 import { foldStats, formatStatsReport } from '@dsh-cc/command-stats/stats'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 function ev(type: string, data: unknown, seq: number): SessionEvent {
   return Object.freeze({ seq, time: seq * 10, type, data }) as SessionEvent
@@ -68,7 +69,7 @@ async function harness(): Promise<{
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent, session, plugin }
 }
 
@@ -201,7 +202,7 @@ describe('/stats trailing help request', () => {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
     const execution = await ctx.commands.execute(agent, '/stats help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

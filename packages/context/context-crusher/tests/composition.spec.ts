@@ -17,6 +17,7 @@ import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { getSessionCwd } from '@dsh-cc/session-cwd'
 import ContextCrusher, { shortHash } from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * REAL composition tests (bridge.spec.ts pattern): the REAL context-crusher
@@ -91,7 +92,7 @@ async function harness(opts: HarnessOptions): Promise<{ ctx: Context; agent: Age
     async execute() { return [{ type: 'text', text: bigGrepOutput() }] },
   }))
   ctx.llm.registerAdapter(['mock'], opts.adapter)
-  const agent = await ctx.agentLoop.create(SessionId('ccr1'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('ccr1'), { provider: 'mock', model: 'mock' })
   return { ctx, agent, home }
 }
 

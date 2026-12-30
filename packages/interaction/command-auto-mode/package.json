@@ -34,8 +34,8 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=0.2.0-rc.2",
-    "@deepseek-ai/dsh-commands": ">=0.3.0-rc.4",
-    "@deepseek-ai/dsh-session": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-commands": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-session": ">=0.4.0-rc.1",
     "@deepseek-ai/schemastery": ">=0.2.0-rc.2"
   },
   "devDependencies": {
@@ -45,7 +45,8 @@
     "@deepseek-ai/dsh-agent-loop-testkit": "link:../../../../deepseek-harness/packages/test-support/agent-loop-testkit",
     "@deepseek-ai/dsh-commands": "link:../../../../deepseek-harness/packages/interaction/commands",
     "@deepseek-ai/dsh-session": "link:../../../../deepseek-harness/packages/core/session",
-    "@deepseek-ai/schemastery": "link:../../../../deepseek-harness/vendor/schemastery"
+    "@deepseek-ai/schemastery": "link:../../../../deepseek-harness/vendor/schemastery",
+    "@dsh-cc/agent-loop-mock": "workspace:^"
   },
   "publishConfig": {
     "access": "public"

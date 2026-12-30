@@ -21,7 +21,7 @@ import { createUserMessage, type ContextFormed, type UserMessage } from '@deepse
 import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import * as Plugin from '../src/index.ts'
 
@@ -102,7 +102,7 @@ export async function liveRig(
   const settings = rigSettings(overrides)
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop)
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('ok')]))
   // Subscribe BEFORE agent creation: session events dispatch to the session's
   // captured emit scope, so late subscribers see nothing.
@@ -112,7 +112,7 @@ export async function liveRig(
   if (options.mountPlugin !== false) {
     await ctx.plugin(Plugin, { readSettings: () => settings, states })
   }
-  const agent = await ctx.agentLoop.create(SessionId('cp-root'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('cp-root'), { provider: 'mock', model: 'mock' })
   return { ctx, agent, states, seen, settings }
 }
 

@@ -16,7 +16,7 @@ dsh web
 
 ## 环境要求
 
-- dsh `>= 0.3.0-rc.2`。
+- dsh `>= 0.4.0-rc.1`。
 - 不需要 `@dsh-cc/cli`：启动器仅服务于 TUI，`web` profile 安装这一个包即可。
 
 ## 提供内容

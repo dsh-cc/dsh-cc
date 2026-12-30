@@ -61,7 +61,7 @@ export const SOURCES = {
 export const OUTPUT = join(ROOT, 'packages/bundle/cc-web/cordis.patch.yml')
 
 /** The cc-shell schedule mount row; the web composition uses web-app's own row. */
-export const SCHEDULE_MOUNT_NAME = '@dsh-cc/bundle-shell/schedule-mount'
+export const SCHEDULE_MOUNT_NAME = '@deepseek-ai/dsh-schedule'
 
 /**
  * The exclusion list. Match key: source file + container (`top-level` row vs
@@ -80,8 +80,6 @@ export const EXCLUSIONS = [
   // floor: they would be warn-skipped no-ops.
   { source: 'shell', container: 'top-level', id: 'tool-executor-native' },
   { source: 'shell', container: 'top-level', id: 'tool-str-replace-editor' },
-  { source: 'shell', container: 'top-level', id: 'workflow-worker-thread' },
-  { source: 'shell', container: 'top-level', id: 'tool-ralph' },
 ]
 
 /** A source that no longer matches the exclusion list the generator was written against. */

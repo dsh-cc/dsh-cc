@@ -12,6 +12,7 @@ import type { SettingsNamespace } from '@dsh-cc/settings'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { MemorySessionDataService, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 // Harness 0.2.2: `AgentRegistry.inject` includes 'sessionProjections', so the
 // registry stays PENDING (and `ctx.agents` is undefined) without this service.
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -91,7 +92,7 @@ async function harness(config: Record<string, unknown> = {}, withSettings = true
   ctx.on('system-prompt/change', () => { count += 1 })
   await ctx.plugin(ccOutputStyles, config)
   const { agent } = await stubAgent(ctx, `cc-output-styles-${Math.random()}`)
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent, changeCount: () => count }
 }
 

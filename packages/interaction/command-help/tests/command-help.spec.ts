@@ -13,6 +13,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import * as commandHelp from '@dsh-cc/command-help'
 import { formatHelpDetail, formatHelpList } from '@dsh-cc/command-help/help'
 import type { PluginCommandInfo } from '@dsh-cc/command-help'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const DESCRIPTORS: readonly CommandDescriptor[] = [
   Object.freeze({ name: 'memory', description: 'list memories' }),
@@ -48,7 +49,7 @@ async function harness(): Promise<{
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent, plugin }
 }
 

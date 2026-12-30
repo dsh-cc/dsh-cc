@@ -12,6 +12,7 @@ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as commandVersion from '@dsh-cc/command-version'
 import { FALLBACK_VERSION, formatVersion, readOwnVersion } from '@dsh-cc/command-version/version'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 // Derived from this package's own manifest (readOwnVersion's data source),
 // not a literal: pins the version sync invariant (kept in lockstep by
@@ -37,7 +38,7 @@ async function makeAgent(ctx: Context): Promise<Agent> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 
@@ -126,7 +127,7 @@ describe('/version trailing help request', () => {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
     const execution = await ctx.commands.execute(agent, '/version help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

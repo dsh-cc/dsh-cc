@@ -11,6 +11,7 @@ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as commandDoctor from '@dsh-cc/command-doctor'
 import type { DoctorReport } from '@dsh-cc/command-doctor/doctor'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function makeAgent(ctx: Context, session?: Agent['session']): Promise<Agent> {
   const live = session ?? await createLiveSession(ctx, { id: SessionId(`doctor-${Math.random()}`) })
@@ -45,7 +46,7 @@ describe('@dsh-cc/command-doctor registration', () => {
     await ctx.plugin(AgentRegistry)
     const plugin = await ctx.plugin(commandDoctor)
     const agent = await makeAgent(ctx)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     expect(ctx.commands.find(agent, 'doctor')).toBeDefined()
     const execution = await ctx.commands.execute(agent, '/doctor', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
@@ -63,7 +64,7 @@ describe('@dsh-cc/command-doctor registration', () => {
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandDoctor)
     const agent = await makeAgent(ctx)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const execution = await ctx.commands.execute(agent, '/doctor', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
     const text = (execution?.result as { text: string }).text
@@ -113,7 +114,7 @@ describe('/doctor help interception', () => {
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(commandDoctor)
     const agent = await makeAgent(ctx)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const execution = await ctx.commands.execute(agent, '/doctor help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')
     const text = execution?.result.text ?? ''

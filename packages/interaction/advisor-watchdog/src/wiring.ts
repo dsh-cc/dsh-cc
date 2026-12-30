@@ -37,7 +37,7 @@ interface SessionState {
   disabled: boolean
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'advisor': { kind: 'advisor' }
   }

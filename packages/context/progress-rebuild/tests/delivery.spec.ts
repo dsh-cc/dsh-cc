@@ -14,6 +14,7 @@ import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { MockAdapter, textResponse, toolCallResponse } from '@dsh-cc/agent-loop-mock'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as Plugin from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * REAL composition specs (compaction-cost-gate composition pattern): the REAL
@@ -82,7 +83,7 @@ async function build(adapter: MockAdapter, options: RigOptions): Promise<{ ctx: 
       rows.push(event.data as unknown)
     }
   })
-  const agent = await ctx.agentLoop.create(SessionId('pr-root'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('pr-root'), { provider: 'mock', model: 'mock' })
   return { ctx, agent, rows }
 }
 

@@ -14,6 +14,7 @@ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { titleSidecarPath } from '@dsh-cc/memory'
 import * as commandRename from '@dsh-cc/command-rename'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * `defaultDshHome()` reads `os.homedir()` and has no env override, so the
@@ -54,7 +55,7 @@ describe('/rename human command', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     return { ctx, agent }
   }
 
@@ -134,7 +135,7 @@ describe('/rename human command', () => {
         runMaintenance: task => task(new AbortController().signal),
         whenIdle: () => Promise.resolve(),
       }
-      await ctx.agents.register(agent)
+      await registerTestAgent(ctx, agent)
 
       const execution = await ctx.commands.execute(agent, '/rename Whatever I Typed', [], new AbortController().signal)
       expect(execution?.result.kind).toBe('success')
@@ -172,7 +173,7 @@ describe('/rename trailing help request', () => {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
     const execution = await ctx.commands.execute(agent, '/rename help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

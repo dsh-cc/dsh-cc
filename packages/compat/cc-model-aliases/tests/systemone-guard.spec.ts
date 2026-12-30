@@ -28,6 +28,7 @@ import {
   toAgentOptions,
   toOneShotRoute,
 } from '../src/index.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SYSTEMONE_CHAT_MODEL_ERROR_CODE, findSystemOneTarget, isSystemOneRoute } from '../src/systemone-guard.ts'
 
 /** The blessed arming form (settings overlay) for the System One gauge lane. */
@@ -160,7 +161,7 @@ describe('chat boundary rejects System One models (llm/stream guard)', () => {
     const logger = ctx.logger as unknown as { warn: (message: string) => void }
     const originalWarn = logger.warn.bind(logger)
     logger.warn = (message: string) => { warns.push(String(message)); originalWarn(message) }
-    const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'haiku-chat' })
+    const parent = await createTestAgent(ctx, SessionId('parent'), { provider: 'mock', model: 'haiku-chat' })
     const routes = ctx.get('ccModelRoutes') as { resolve(m: string): { model: string } }
     const subagents = ctx.get('subagents') as {
       startActivation(spec: Record<string, unknown>): Promise<{ result: Promise<{ stopReason: string; error?: unknown }>; dispose(): Promise<void> }>

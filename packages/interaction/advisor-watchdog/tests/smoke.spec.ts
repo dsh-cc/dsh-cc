@@ -29,6 +29,7 @@ import { MockAdapter, textResponse } from '@dsh-cc/agent-loop-mock'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { apply } from '../src/index.ts'
 import { journalFileFor } from '../src/journal.ts'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -110,7 +111,7 @@ async function boot(enabled: boolean, extras?: { subagents?: string }): Promise<
     }),
   })
   apply(ctx)
-  const agent = await ctx.agentLoop.create(
+  const agent = await createTestAgent(ctx, 
     SessionId('advisor-smoke-1'),
     { provider: 'mock', model: 'mock' },
     { cwd: join(root, 'workspace') },
@@ -202,7 +203,7 @@ describe('@dsh-cc/advisor-watchdog smoke (plan §5, real loop)', () => {
     const { ctx, advisor } = await boot(true)
     // A child session header carries origin 'subagent' (§4.7: the settings
     // gate alone governs subagent sessions; default 'off').
-    const child = (await ctx.agentLoop.create(
+    const child = (await createTestAgent(ctx, 
       SessionId('advisor-smoke-child'),
       { provider: 'mock', model: 'mock' },
       { cwd: process.cwd(), origin: 'subagent', delegationDepth: 1 },
@@ -215,7 +216,7 @@ describe('@dsh-cc/advisor-watchdog smoke (plan §5, real loop)', () => {
 
   it('a subagents alias string reviews subagent sessions on that lane (§4.7)', async () => {
     const { ctx, home, advisor } = await boot(true, { subagents: 'opus-class' })
-    const child = (await ctx.agentLoop.create(
+    const child = (await createTestAgent(ctx, 
       SessionId('advisor-smoke-child-alias'),
       { provider: 'mock', model: 'mock' },
       { cwd: process.cwd(), origin: 'subagent', delegationDepth: 1 },

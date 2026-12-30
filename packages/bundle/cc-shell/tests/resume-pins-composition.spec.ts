@@ -27,6 +27,7 @@ import { PinStore, applyResumePinsPlugin } from '@dsh-cc/subagent-resume-pins'
 import { apply as applyTask } from '@dsh-cc/subagent-task'
 import { apply as applyModelRoutes, type ModelRoutes } from '@dsh-cc/model-aliases'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 afterEach(() => {
@@ -85,7 +86,7 @@ async function compose(script: ConstructorParameters<typeof MockAdapter>[0] = []
   )
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(
+  const parent = await createTestAgent(ctx, 
     SessionId('parent'),
     { provider: 'mock', model: 'mock' },
     { cwd: join(root, 'workspace') },

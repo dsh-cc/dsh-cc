@@ -13,6 +13,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import * as commandSkills from '@dsh-cc/command-skills'
 import { formatSkill, formatSkills, invocationLabel } from '@dsh-cc/command-skills/skills'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 function stubAgent(session: ReturnType<Context['sessions']['create']>): Agent {
   return {
@@ -53,7 +54,7 @@ async function harness(): Promise<{
   })
   const session = await createLiveSession(ctx, { id: SessionId(`command-skills-${Math.random()}`) })
   const agent = stubAgent(session)
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent, plugin }
 }
 
@@ -119,7 +120,7 @@ describe('/skills human command', () => {
     const session = await createLiveSession(ctx, { id: SessionId(`command-skills-scoped-${Math.random()}`) })
     const agent = stubAgent(session)
     bindScopeParent(agent, scopeOf(preset.ctx) as object)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
 
     expect(await ctx.skills.list()).toEqual([])
     expect((await ctx.skills.list({ scope: agent })).map(s => s.name)).toEqual(['preset-skill'])
@@ -160,7 +161,7 @@ describe('/skills trailing help request', () => {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
     const execution = await ctx.commands.execute(agent, '/skills help', [], new AbortController().signal)
     expect(execution?.result.kind).toBe('success')

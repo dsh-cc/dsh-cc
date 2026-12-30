@@ -9,6 +9,16 @@
 # plugin layer is no longer a bundle-level glue row — it lives inside the
 # mode, so a `standard`-admitted session sees none of its scoped surfaces.
 # The id is fresh across the base/web-app/cc-shell/cc-permissions patches.
+# CC web composition: disable the upstream Computer Use rows. The CC stack
+# ships no CUA surface (no ui-cua, no cua runtime group, no per-platform
+# helper activation) — cua-macos's native helper is not built in this tree and
+# its activation warning would trip the boot failure-signature gate.
+- id: ui-cua
+  disabled: true
+
+- id: cua-runtime
+  disabled: true
+
 - insert:
     - id: preset-cc
       name: '@deepseek-ai/dsh-agent-preset'

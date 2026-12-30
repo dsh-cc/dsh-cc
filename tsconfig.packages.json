@@ -80,7 +80,6 @@
       "path": "./packages/core/tool-web-fetch"
     },
     {
-      "path": "./packages/core/tool-workflow"
     },
     {
       "path": "./packages/core/tool-structured-output"
@@ -158,7 +157,6 @@
       "path": "./packages/subagent/resume-pins"
     },
     {
-      "path": "./packages/subagent/workflow-journal"
     },
     {
       "path": "./packages/compaction/compaction-micro"

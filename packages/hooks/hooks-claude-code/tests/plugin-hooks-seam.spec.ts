@@ -13,6 +13,7 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as HooksClaude from '@dsh-cc/hooks-claude-code'
 import { MockAdapter, toolCallResponse, textResponse } from '@dsh-cc/agent-loop-mock'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 // TIMEOUT-BUDGET: keep byte-identical across spec files.
 // scale: DSH_TEST_TIMEOUT_SCALE (debug override), else 2 on GitHub Actions, else 1.
@@ -89,7 +90,7 @@ async function driveToolCall(ctx: Context, adapter: MockAdapter): Promise<{ ran:
     if (decision.kind === 'deny') denied = true
     return decision
   })
-  const agent: Agent = await ctx.agentLoop.create(SessionId('seam'), { provider: 'mock', model: 'mock' })
+  const agent: Agent = await createTestAgent(ctx, SessionId('seam'), { provider: 'mock', model: 'mock' })
   agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
   await waitForIdle(agent)
   return { ran, denied }

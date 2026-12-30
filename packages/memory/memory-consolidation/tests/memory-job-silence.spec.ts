@@ -70,7 +70,7 @@ function deferred<T>() {
 describe('no-registration pin (memory lanes never touch the jobs seam)', () => {
   it('startMemoryJob completes without invoking a jobs service whose start throws', async () => {
     const ctx = new Context()
-    const subagents = subagentsWith(Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }))
+    const subagents = subagentsWith(Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }))
     ctx.provide('jobs' as never, { start: () => { throw new Error('jobs.start must never be called') } } as never)
     ctx.provide('subagents' as never, subagents as never)
     ctx.provide('fs' as never, fsMock() as never)
@@ -83,7 +83,7 @@ describe('no-registration pin (memory lanes never touch the jobs seam)', () => {
   it('the plugin mounts and spawns with no jobs service at all', async () => {
     expect(inject).not.toContain('jobs')
     const ctx = new Context()
-    const subagents = subagentsWith(Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }))
+    const subagents = subagentsWith(Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }))
     ctx.provide('subagents' as never, subagents as never)
     ctx.provide('fs' as never, fsMock() as never)
     apply(ctx, { memoryHome: '/tmp/mem', dreamEnabled: false })
@@ -121,7 +121,7 @@ describe('per-agent disposal guarantee', () => {
 
   it('a settled job detached its disposer: agent disposal afterwards does not abort', async () => {
     const ctx = new Context()
-    const subagents = subagentsWith(Promise.resolve({ structured: { writes: [] }, stopReason: 'completed' }))
+    const subagents = subagentsWith(Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: JSON.stringify({ writes: [] }) }] }))
     ctx.provide('subagents' as never, subagents as never)
     ctx.provide('fs' as never, fsMock() as never)
     const { agent, disposers } = agentWithEffects()

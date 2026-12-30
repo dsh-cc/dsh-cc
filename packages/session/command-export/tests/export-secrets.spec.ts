@@ -21,6 +21,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Agent, Session } from '@deepseek-ai/dsh-session'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import * as commandExport from '../src/index.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const CANARY = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz1234567890ABCDEFGHIJ'
 
@@ -71,7 +72,7 @@ async function harness(settings?: Record<string, unknown>): Promise<{
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   void ctx.agents
   return { ctx, session, defaultDir: tempDir }
 }
