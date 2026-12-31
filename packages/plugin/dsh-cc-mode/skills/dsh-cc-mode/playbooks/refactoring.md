@@ -6,6 +6,8 @@ visual-parity-style migrations.
 ## Steps
 
 1. **Select working branch** — § Branch discipline, before the first edit.
+   - Read `../references/principles.md` before editing; apply the
+     entries that match the change.
 2. **Pin the behavior contract FIRST** — a characterization test, a snapshot, an
    equivalence harness, or a pixel-diff baseline harness. Typecheck and lint are NOT a
    pin. A visual-parity-style migration is behavior-preserving only relative to its

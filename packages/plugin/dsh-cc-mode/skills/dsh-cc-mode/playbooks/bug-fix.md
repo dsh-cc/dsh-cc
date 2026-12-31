@@ -7,6 +7,8 @@ benchmark bar is a gate inside this playbook, not a different route.
 ## Steps
 
 1. **Select working branch** — § Branch discipline, before the first edit.
+   - Read `../references/principles.md` before editing; apply the
+     entries that match the change.
 2. **Reproduce on the real surface BEFORE any edit** — capture the failing output and
    its exit code; a repro that is not on the real surface is not a repro.
 3. **Isolate the cause with runtime evidence** — a code-level inference is a
