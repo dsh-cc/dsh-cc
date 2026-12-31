@@ -5,6 +5,8 @@
 ## Steps
 
 1. **Select working branch** — § Branch discipline, before the first edit.
+   - Read `../references/principles.md` before editing; apply the
+     entries that match the change.
 2. **Plan gate** — § Plan first. Every feature is plan-gated; never leave plan mode
    with an open P0/P1.
 3. **Delegate** — § Delegation. Delegate at least one step whenever the change spans
