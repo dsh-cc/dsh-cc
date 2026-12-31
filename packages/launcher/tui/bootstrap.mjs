@@ -633,6 +633,49 @@ export function belowMinimumMessage(found) {
     + 'Upgrade the harness first, e.g.:  npm install -g @deepseek-ai/dsh@next'
 }
 
+// --- known-bad Node runtime notice -------------------------------------------
+// Node 26 breaks the pinned harness's profile module interception layer:
+// dsh-app-boot reaches into Node-internal ESM loader APIs (via
+// node-addon-require-builtin → internal/modules/esm/loader, written against
+// Node 24 internals), the interception silently stops routing profile
+// imports, and every boot dies as `tools-cc failed to import` with 9 plugins
+// waiting on the `tools` service (verified 2026-12-30 against the harness
+// 0.3.0-rc.4 AND 0.4.0-rc.1 pins, same profile boots green on Node 24).
+// The harness *declares* engines.node '>=26.13.1', so this is an upstream
+// break of a claimed line — the fix belongs in deepseek-harness. Until it
+// ships, this launcher warns (never exits: fail-open, the launcher's own
+// engines admit 26 and a fixed harness would make this combination work).
+// Retirement runbook (docs/dev.md "Node version line"): when the
+// presubmit `node-26-boot-smoke` smoke step goes green at a DSH_HARNESS_REF
+// bump, drop this constant, the nodeRuntimeNotice call sites in
+// bin/dsh-cc.js (one initial print + two exit-handler repeats), and the
+// checker exception — one PR, recorded in the harness-pin upgrade flow.
+
+/** Node major whose runtime is known to break the pinned harness's boot. */
+export const KNOWN_BAD_NODE_MAJOR = 26
+
+/**
+ * Warn-only notice for a known-bad Node runtime. Parses a `process.version`
+ * shaped string ('v26.15.1'). Fail-open by design: anything unparseable, any
+ * other major (including future ones — we warn on evidence, not speculation),
+ * returns knownBad false. The message style matches belowMinimumMessage:
+ * what was found, why it breaks, how to fix it.
+ * @param {string} version
+ * @returns {{ knownBad: boolean, message?: string }}
+ */
+export function nodeRuntimeNotice(version) {
+  const match = typeof version === 'string' ? version.match(/^v?(\d+)(?:\.|$)/) : null
+  if (match === null || Number(match[1]) !== KNOWN_BAD_NODE_MAJOR) {
+    return { knownBad: false }
+  }
+  return {
+    knownBad: true,
+    message: `dsh-cc: node ${version} is a known-bad runtime for the pinned harness: its profile module\n`
+      + 'interception layer fails on node 26 and every boot crashes at plugin import.\n'
+      + 'Use node 24 (e.g. nvm use 24) until the harness fix ships.',
+  }
+}
+
 /**
  * Full gate decision for the bootstrap path: run `dsh --version` (via the
  * injectable runner, spawnSync in production), parse, compare.

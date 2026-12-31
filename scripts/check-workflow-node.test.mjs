@@ -73,6 +73,37 @@ assert.match(stale[0], /stale\.yml:9/)
 const future = checkWorkflow('future.yml', one('          node-version: 26\n'), policy)
 assert.equal(future.length, 1, 'an undeclared future major is still a violation until .nvmrc moves')
 
+// The known-bad-major exception is per-job: only a job named in badMajorJobs
+// may pin the major the pinned harness currently breaks on (node 26). The
+// job's own name comes from the jobs: tree, so build a two-job flow where
+// only the second carries the exception.
+const laneOk = checkWorkflow(
+  'lane-ok.yml',
+  flow(
+    job('a', setup('          node-version: 24\n')) +
+      job('node-26-boot-smoke', setup('          node-version: 26\n')),
+  ),
+  { ...policy, badMajorJobs: ['node-26-boot-smoke'] },
+)
+assert.equal(laneOk.length, 0, 'the named informational lane may pin the known-bad major')
+
+const laneWrongJob = checkWorkflow(
+  'lane-wrong.yml',
+  flow(
+    job('a', setup('          node-version: 26\n')) +
+      job('node-26-boot-smoke', setup('          node-version: 24\n')),
+  ),
+  { ...policy, badMajorJobs: ['node-26-boot-smoke'] },
+)
+assert.equal(laneWrongJob.length, 1, 'the exception does not extend to other jobs in the same file')
+
+const laneWrongMajor = checkWorkflow(
+  'lane-wrong-major.yml',
+  flow(job('node-26-boot-smoke', setup('          node-version: 27\n'))),
+  { ...policy, badMajorJobs: ['node-26-boot-smoke'] },
+)
+assert.equal(laneWrongMajor.length, 1, 'the exception covers only the known-bad major, not any other major')
+
 // A pin below the engines minor (`^22.19`) is not the floor.
 const tooOld = checkWorkflow('too-old.yml', one('          node-version: 22.0.0\n'), policy)
 assert.equal(tooOld.length, 1)

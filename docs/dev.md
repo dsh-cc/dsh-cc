@@ -13,30 +13,69 @@ rerun with an existing tag, `release-tag` with an older `TARGET`), and a
 republish must not fail on a missing version file. Keep those two literals
 equal to `.nvmrc`.
 
-presubmit `quality-gates` deliberately stays on Node 22: `engines` is
-`^22.19 || >=24`, and a declared range that no job ever runs stops being a
-guarantee. That job covers install, typecheck, bundle, exports, pack and the
-profile-boot smoke; it does not run the vitest suite, which runs on the primary
-line only. The floor claim is therefore "still builds and boots", not "still
-passes every test". It also builds the pinned harness, which declares
-`>=24.9.0` — the `[WARN] Unsupported engine` logged there is expected and
-accepted, and it is the reason the floor claim is scoped to this repo's own
-code. Keep both lines green before merging.
+presubmit `quality-gates` runs a literal `node-version: 24` — the harness
+engines floor since the 0.4.0-rc.1 migration (the pinned sibling declares
+`^24.22.3 || >=26.13.1`; Node 22 left the harness's own range). It covers
+install, typecheck, bundle, exports, pack and the profile-boot smoke; it does
+not run the vitest suite, which runs on the primary line only. The claim that
+job proves is therefore "still builds and boots on the harness floor", not
+"still passes every test". Note the residual gap this leaves: no job runs
+Node 22 anymore, so this repo's own `engines: ^22.19 || >=24` floor is
+currently a claim, not a guarantee — acceptable only because the harness
+(the runtime the artifacts actually boot on) excluded 22 first; revisit if
+this repo ever needs to re-prove its own floor.
 
 `scripts/check-workflow-node.mjs` enforces the mechanical half of this in the
 static prefix and in pre-commit: every job must carry an `actions/setup-node`
 step (a job without one inherits the runner image's Node), each such step must
-pin exactly one line, and a `node-version:` literal must be `.nvmrc` or the
-engines floor. A new job that skips the pin, or a harness pin bumped without
-its runtime, fails there.
+pin exactly one line, and a `node-version:` literal must be `.nvmrc`, the
+engines floor, or — only in the `node-26-boot-smoke` job — the known-bad Node
+major. A new job that skips the pin, or a harness pin bumped without its
+runtime, fails there.
 
 Why 24 is the primary line: the pinned sibling harness declares
-`engines.node >=24.9.0` and runs its own CI on 24, so building it on Node 22
-prints `[WARN] Unsupported engine` while the suite under test runs against it.
+`engines.node ^24.22.3 || >=26.13.1` and runs its own CI on 24.
 
 `@types/node` tracks the *floor* (22.x), not the primary line. Types must
 never be newer than the oldest runtime we support, or code that type-checks on
 the primary line can crash on the floor.
+
+### The node-26 known-bad line (2026-12-30)
+
+The harness *declares* `>=26.13.1` but its profile module interception layer
+breaks on node 26 (dsh-app-boot reaches into Node-internal ESM loader APIs
+written against Node 24 internals): every boot dies as `tools-cc failed to
+import` with 9 plugins waiting on the `tools` service, while the same profile
+boots green on node 24 (verified against the 0.3.0-rc.4 and 0.4.0-rc.1 pins).
+The fix belongs upstream in deepseek-harness. Until it ships:
+
+- the launcher warns (never exits — fail-open): `nodeRuntimeNotice` in
+  `packages/launcher/tui/bootstrap.mjs`, printed before the child spawns and
+  repeated after a non-zero exit, so the guidance is the last line on screen;
+- `command-doctor` still reports node 26 as *healthy* (it satisfies this
+  repo's `engines`), an intentional disagreement: the doctor answers "is this
+  version supported by the declared ranges", the launcher answers "is this
+  version known to break the pinned harness right now";
+- presubmit runs `node-26-boot-smoke`, an **informational** lane (step-level
+  `continue-on-error`) that boots the profile on node 26 — the retirement
+  oracle. The JOB badge is always green through `continue-on-error`; the
+  oracle's signal is the smoke STEP's outcome (id `node26-boot`, verdict
+  written to the job's step summary). The step's
+  FIRST run must be inspected before trusting it as an oracle: the smoke log
+  must show the incident's loader-failure signature (`tools-cc failed to
+  import`), not an install/preflight failure or a Linux-only divergence — if
+  it fails for a different reason, fix the lane first. Only then is the
+  smoke step going green at a `DSH_HARNESS_REF` bump the signal that the
+  harness fix landed.
+
+Retirement runbook (one PR at the pin bump whose node-26 smoke step goes
+green): drop `KNOWN_BAD_NODE_MAJOR` and the `nodeRuntimeNotice` call sites in
+`packages/launcher/tui` (one initial print + two exit-handler repeats in
+`bin/dsh-cc.js`, plus the export in `bootstrap.mjs`), drop the
+`badMajorJobs` exception (and its test
+cases) in `scripts/check-workflow-node.mjs`, and drop `continue-on-error`
+from the lane — at that point the lane becomes a normal required gate
+proving the harness's node-26 claim.
 
 ## pnpm verification on network-restricted hosts
 
