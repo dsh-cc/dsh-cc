@@ -69,7 +69,6 @@
     "@deepseek-ai/dsh-session-store": "link:../../../../deepseek-harness/packages/core/session-store",
     "@deepseek-ai/dsh-user-approval": "link:../../../../deepseek-harness/packages/interaction/user-approval",
     "@deepseek-ai/dsh-user-questions": "link:../../../../deepseek-harness/packages/interaction/user-questions",
-    "@deepseek-ai/dsh-workflow": "link:../../../../deepseek-harness/packages/workflow/workflow",
     "@deepseek-ai/schemastery": "link:../../../../deepseek-harness/vendor/schemastery",
     "@dsh-cc/settings": "workspace:^",
     "@xterm/headless": "5.5.0"

@@ -20,12 +20,12 @@ import { EPHEMERAL_TTL_KILL_COPY } from './ephemeral-reaper.ts'
 
 /**
  * Fail-fast copy: explicit `run_in_background: true` on an ephemeral
- * (read-only one-shot) definition (§3.2). Names the workflow tool for fan-out.
+ * (read-only one-shot) definition (§3.2).
  */
 export const EPHEMERAL_BACKGROUND_REJECT =
   'ephemeral (read-only one-shot) agents cannot run in the background: a one-shot run '
-  + 'returns inline and leaves no durable child to wake from. For fan-out use the '
-  + '`workflow` tool; or run this agent in the foreground (omit run_in_background).'
+  + 'returns inline and leaves no durable child to wake from. Omit `run_in_background` '
+  + 'to use this agent, or choose a continuable agent for background work.'
 
 /**
  * Fail-fast copy: `isolation: worktree` + ephemeral (§3.2). A one-shot run has

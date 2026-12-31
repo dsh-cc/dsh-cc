@@ -913,7 +913,8 @@ describe('Task tool', () => {
         run_in_background: true,
       }, agentAt(ws))
       expect(result.isError).toBe(true)
-      expect(result.content[0]!.text).toBe(`Error: ${EPHEMERAL_BACKGROUND_REJECT}`)
+      expect(result.content[0]!.text).toBe('Error: ' + EPHEMERAL_BACKGROUND_REJECT)
+      expect(result.content[0]!.text).toContain('Omit `run_in_background`')
       expect(runs).toHaveLength(0)
       expect(continuableStarts).toHaveLength(0)
     })

@@ -110,8 +110,7 @@ export { WORKTREE_ISOLATION_REFUSED } from './ephemeral-dispatch.ts'
  * rows (`subagent` + `subagent_fork`) in favour of this tool, so the CC
  * frontmatter `Task` translation `['subagent', 'subagent_fork']` must stay in
  * the restrictable universe even though `subagent` is only reserved (not
- * registered — one visible Task is enough). `workflow` is the deferred row's
- * name for the same reason.
+ * registered — one visible Task is enough).
  *
  * `subagent_fork` itself needs no reservation: `registerTaskTool` registers
  * the visible definition below, and `restrict()` accepts registered names.
@@ -119,7 +118,7 @@ export { WORKTREE_ISOLATION_REFUSED } from './ephemeral-dispatch.ts'
  * so these reservations (plus every registered row and every mounted MCP tool)
  * are exactly the names a subagent toolFilter may carry.
  */
-const RESERVED_TOOL_NAMES = ['subagent', 'workflow'] as const
+const RESERVED_TOOL_NAMES = ['subagent'] as const
 
 
 /**
@@ -165,8 +164,7 @@ export function registerTaskTool(
   const offWorktreeIsolation = mountWorktreeIsolation(ctx, worktrees)
 
   // Keep the disabled harness `subagent` row's name restrictable (the CC
-  // frontmatter `Task` translates to both `subagent` and `subagent_fork`), and
-  // `workflow` for the deferred workflow row.
+  // frontmatter `Task` translates to both `subagent` and `subagent_fork`).
   for (const name of RESERVED_TOOL_NAMES) tools.reserve(name)
 
   const offTools = tools.register(defineTool({

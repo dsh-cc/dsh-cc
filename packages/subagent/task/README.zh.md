@@ -7,7 +7,7 @@
 - 内部工具名 `subagent_fork`（CC 显示名 `Task`），以 `subagent_type` 对会话工作区的 `.claude/agents` 定义做派发；
 - `release_agent` 释放阀：通过 `ccContinuableDisposals` 回执注册表逐出一个直接可延续 child 的常驻 activation（其自身的 delegate 保持常驻——由各自的创建会话逐一释放），释放该 child 的容量槽位。驱逐是协作式的，且在本会话内单向不可逆（已释放的 child 无法在本会话内延续——上游 cold-resume-after-drain 缺口）；持久化的 session 保留。操作与文案经由 `@dsh-cc/command-agents/release` 与 `/agents release <id>` 共享，已释放的 id 处处携带进程本地的 `[released]` 标记；
 - `Available subagents` 系统提示词 section（**按工作区**渲染）；
-- 保留的工具名（`subagent`、`workflow`），使被禁用的 harness 行仍可被 restrict；
+- 保留的工具名 `subagent`，使被禁用的 harness spawn 行仍可被 restrict；
 - 一个 pre-step 剥离监听器，把 harness `agent-instructions` 的工作区基线（CLAUDE.md / AGENTS.md）从被委派的 Task child 中移除。
 
 `ccModelRoutes` 服务（来自 `@dsh-cc/model-aliases`）提供派发时的别名解析器；当其缺席时，每个 child 继承父路由（内置 fallback）。
@@ -57,7 +57,7 @@ Claude Code 的 `Task` 工具允许主代理按 `subagent_type`（如 `deep-reas
 - **未挂载的名被丢弃**，给出标准 `dropping unknown tool name …` 告警——包括未挂载 server 的 MCP 名。
 - **匹配不到任何工具的 allow 清单 = 醒目的 deny-all。** 若过滤器带有 `allow` 清单而消毒后一个名都不剩，产出的过滤器是 `{ allow: [] }`（child 以零工具运行）并告警列出被丢弃的原始名——省略 `allow` 反而会把 child 放宽到全部工具。被清空的 `deny` 清单则直接省略。
 
-本包注册内部工具名 `subagent_fork`，并经 `ctx.tools.reserve('subagent')` / `reserve('workflow')` 把这些名放进可限制 universe 而不暴露可见定义（CC frontmatter `Task` 的翻译是 `['subagent', 'subagent_fork']`，故即使 harness spawn 行被禁，`subagent` 也必须保持合法；`workflow` 为延后的 workflow 行保留）。由于消毒对照的是实时注册表而非静态清单，这些保留名和每个静态 CC 名（`read`、`bash` 等）只有在真正被保留/注册时才会存活——在 cc preset 中它们正是如此。定义同时省略 `tools` 与 `disallowedTools` 时不传 `toolFilter`，child 继承父的完整工具面（含 MCP schema）。
+本包注册内部工具名 `subagent_fork`，并经 `ctx.tools.reserve('subagent')` 把它放进可限制 universe 而不暴露可见定义（CC frontmatter `Task` 的翻译是 `['subagent', 'subagent_fork']`，故即使 harness spawn 行被禁，`subagent` 也必须保持合法）。由于消毒对照的是实时注册表而非静态清单，这个保留名和每个静态 CC 名（`read`、`bash` 等）只有在真正被保留/注册时才会存活——在 cc preset 中它们正是如此。定义同时省略 `tools` 与 `disallowedTools` 时不传 `toolFilter`，child 继承父的完整工具面（含 MCP schema）。
 
 ## Available subagents 系统提示词 section
 

@@ -31,6 +31,17 @@
 # same-id restatement of dsh-base's `system-prompt` row at top level, carrying
 # the base row's config verbatim plus `toolOrder`.
 #
+# Applicability (codex r2): the frozen prefix is honored ONLY for native mode
+# (the default). When `DSH_TOOLS_MODE` is set to `code` or `both` the executor
+# contributes `run_code` and (for `both`) every native tool, but the harness's
+# `orderTools` membership check then rejects every listed native name — the
+# assembled prompt can never satisfy the prefix. Running `DSH_TOOLS_MODE=code`
+# under this profile therefore requires the toolOrder row to be absent (or
+# replaced with `<unlisted-tools>`), not a different list; the deployer owns
+# that override. The pre-existing Windows boundary stands: the preset pins
+# `bash`/`pwsh` per platform (originally for the disabled-row order), and
+# this fix does NOT make the list platform-aware.
+#
 # The list is the CC always-registered catalog in the order a live boot emits
 # today (lexicographic — the pre-migration wire order, so the request prefix is
 # unchanged), captured from a green `smoke:profile-boot` and frozen as
@@ -76,7 +87,6 @@
       - list_agents
       - manage_skill
       - memory_save
-      - ralph
       - read
       - read_image
       - release_agent
@@ -92,7 +102,6 @@
       - wait_agent
       - web_fetch
       - web_search
-      - workflow
       - write
       - <unlisted-tools>
 # CC host-plane session-title overlay: disable the stock session-title-llm row
