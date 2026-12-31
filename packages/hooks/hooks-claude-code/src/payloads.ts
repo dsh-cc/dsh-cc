@@ -78,7 +78,7 @@ export function promptPayload(ctx: Context, agent: Agent, content: ContentBlock[
  * tools with their CC names (`Read`, `Bash`, `Task`), so a canonical-name
  * payload is the CC-parity contract this bridge keeps: a harness `read`/`read_image`
  * surfaces as `Read`, `subagent_fork` as `Task`; a harness-only tool (e.g.
- * `ralph`) keeps its own name. See {@link ccCanonicalToolName}.
+ * `context_retrieve`) keeps its own name. See {@link ccCanonicalToolName}.
  */
 function hookToolName(name: string): string {
   return ccCanonicalToolName(name)

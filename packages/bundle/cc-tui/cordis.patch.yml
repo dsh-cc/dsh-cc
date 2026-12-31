@@ -2,9 +2,11 @@
 # and insert the preset roster (default: cc) plus the TUI protocol driver.
 #
 # The host copies of the agent-plane rows (tools, skills, subagents, plan mode,
-# compaction, workflow/ralph, instructions, todo, web) are vacated by
+# compaction, instructions, todo, web) are vacated by
 # @dsh-cc/bundle-shell, not here — the vacating is a property of the shell
 # layer, and this bundle no longer restates it.
+# (The workflow/ralph host rows are already gone at harness 0.4.0-rc.1 — nothing
+# is disabled here because there is nothing to disable.)
 #
 # Must NOT touch: tools (cc-shell remounts tools-cc), settings /
 # permission-rules (cc-permissions), user-questions (TUI registers a

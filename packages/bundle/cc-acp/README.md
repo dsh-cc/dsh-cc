@@ -17,7 +17,7 @@ bundle:
 
 In registration order:
 
-- Host-plane disables — only `acp` and `session-title-llm-cc` (see Swaps). The 22-row agent-plane roster (tool-bash, tool-fs, tool-web, subagent tools, workflow rows, …) is disabled by `@dsh-cc/bundle-shell`, so this bundle declares no agent-plane rows of its own. `hmr` is intentionally absent: the retained `@deepseek-ai/dsh-acp-app` bundle already disables it under an active profile.
+- Host-plane disables — only `acp` and `session-title-llm-cc` (see Swaps). The 21-row agent-plane roster (tool-bash, tool-fs, tool-web, subagent tools, plan-mode rows, …) is disabled by `@dsh-cc/bundle-shell`, so this bundle declares no agent-plane rows of its own. `hmr` is intentionally absent: the retained `@deepseek-ai/dsh-acp-app` bundle already disables it under an active profile.
 - Preset roster — `agent-preset-registry` (default `cc`) plus `preset-cc`, whose `cc-composition` include row mounts `@dsh-cc/preset-cc/agent.cordis.yml` from the profile's node_modules.
 - `acp-cc` — the `@dsh-cc/acp` plugin with `inject: [acpAppStartup]` (the stdio latch that keeps the plugin from claiming stdout before startup arg parsing) and `presetId: 'cc'`; provider/model route overrides are optional.
 - Swaps — the harness `acp` row is disabled (replaced by `acp-cc`; works because the dsh-acp-app bundle stays in the floor), and `session-title-llm-cc` is disabled so sessions pay no title-model calls.

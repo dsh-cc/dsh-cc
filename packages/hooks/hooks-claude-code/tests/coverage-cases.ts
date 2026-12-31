@@ -312,13 +312,15 @@ export function defineCoverageCases(group: CoverageGroup): void {
       expect(bash.payload.tool_name).toBe('Bash')
     })
 
-    it('a harness-only tool (ralph) keeps its name: CC Read does not fire; payload stays ralph', async () => {
-      // A CC matcher for a different tool must not fire for the harness-only name.
-      const ralph = await capturePreToolCall('ralph', 'Read')
-      expect(ralph.fired).toBe(false)
-      expect(ralph.payload.tool_name).toBe('ralph')
+    it('a harness-only tool (context_retrieve) keeps its name: CC Read does not fire; payload stays context_retrieve', async () => {
+      // A CC matcher for a different tool must not fire for the harness-only name,
+      // and the fallback (unmapped) ccCanonicalToolName branch keeps it verbatim —
+      // an identity-mapped name would bypass the exact path this guards.
+      const cr = await capturePreToolCall('context_retrieve', 'Read')
+      expect(cr.fired).toBe(false)
+      expect(cr.payload.tool_name).toBe('context_retrieve')
       // Its own-name matcher (the sole alias) does fire.
-      const own = await capturePreToolCall('ralph', 'ralph')
+      const own = await capturePreToolCall('context_retrieve', 'context_retrieve')
       expect(own.fired).toBe(true)
     })
   })

@@ -16,7 +16,7 @@ DeepSeek Harness. It mounts:
   copy set with `/agents release <id>` via `@dsh-cc/command-agents/release`, so released
   ids carry the process-local `[released]` marker everywhere;
 - the `Available subagents` system-prompt section, rendered per workspace;
-- the reserved tool names (`subagent`, `workflow`) that keep disabled harness rows
+- the reserved tool name `subagent` that keeps the disabled harness spawn row
   restrictable;
 - a pre-step strip listener that removes the harness `agent-instructions` workspace
   baseline (CLAUDE.md / AGENTS.md) from delegated Task children.
@@ -136,11 +136,11 @@ registered row are accepted without code churn:
   omitted.
 
 The internal tool name `subagent_fork` is registered by this package, and
-`ctx.tools.reserve('subagent')` / `reserve('workflow')` keep those names in the restrictable
-universe without exposing visible definitions (the CC frontmatter `Task` translation is
+`ctx.tools.reserve('subagent')` keeps that name in the restrictable
+universe without exposing a visible definition (the CC frontmatter `Task` translation is
 `['subagent', 'subagent_fork']`, so `subagent` must remain legal even though the harness
-spawn row is disabled; `workflow` is reserved for the deferred workflow row). Because
-sanitization checks the live registry rather than a static list, these reserved names and
+spawn row is disabled). Because
+sanitization checks the live registry rather than a static list, this reserved name and
 every static CC name (`read`, `bash`, …) survive only when they are actually
 reserved/registered — which they are in the cc preset. A definition that omits both
 `tools` and `disallowedTools` passes no `toolFilter`, so the child inherits the full

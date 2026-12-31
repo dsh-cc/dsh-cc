@@ -100,10 +100,10 @@ describe('lineage lift (§5.13)', () => {
 describe('degraded horizon (§5.13 / §3.4)', () => {
   it('delegation receipts with zero witnessed children ⇒ degraded (skip nudge)', () => {
     expect(horizonDegraded([{ tool: 'subagent_fork' }], 0)).toBe(true)
-    expect(horizonDegraded([{ tool: 'workflow' }], 0)).toBe(true)
+    expect(horizonDegraded([{ tool: 'workflow' }], 0)).toBe(true) // legacy id, still skipped per the lineage.ts doc comment
   })
   it('any witnessed child opens the horizon', () => {
-    expect(horizonDegraded([{ tool: 'ralph' }], 1)).toBe(false)
+    expect(horizonDegraded([{ tool: 'subagent_fork' }], 1)).toBe(false)
   })
   it('plain tool receipts never degrade', () => {
     expect(horizonDegraded([{ tool: 'bash' }], 0)).toBe(false)

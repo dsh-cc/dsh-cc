@@ -17,6 +17,7 @@ import type {
 } from './store.ts'
 import type { OverlayTuple, ResumePin } from './pin.ts'
 import type { ResumePolicy } from './policy.ts'
+import { normalizeRemovedToolNames } from '@dsh-cc/subagent-task/normalize-tool-filter'
 
 /** Why a cold resume was denied. The first five always block (no fallback). */
 export type DenyCode =
@@ -229,9 +230,18 @@ export async function evaluateGate(
     }
   }
 
+  // Step 3.5 (removed-tool normalization, codex r1 #5): pins captured before
+  // the 0.4.0-rc.1 migration can still carry `workflow`/`ralph` in
+  // allow/deny. The engine and its tool rows are gone for good, so these ids
+  // are silently pruned at the gate (and at restrict-mask restoration): an
+  // emptied `allow` stays `{ allow: [] }` (deny-all), an emptied `deny` is
+  // omitted ({}). Every other unavailable name keeps the fail-closed
+  // PINNED_TOOL_UNAVAILABLE path.
+  const normalizedToolFilter = normalizeRemovedToolNames(resumedPin.toolFilter)
+
   // Step 4: every pinned filter name must still be restrictable — pruning an
   // allow entry shrinks capability, pruning a deny entry widens permissions.
-  const missing = [...resumedPin.toolFilter.allow, ...resumedPin.toolFilter.deny]
+  const missing = [...(normalizedToolFilter.allow ?? []), ...(normalizedToolFilter.deny ?? [])]
     .filter(name => !env.restrictableNames.has(name))
   if (missing.length > 0) {
     return { action: 'deny', code: 'PINNED_TOOL_UNAVAILABLE', reason: `[PINNED_TOOL_UNAVAILABLE] pinned tool filter names tools this composition no longer knows: ${missing.join(', ')}` }

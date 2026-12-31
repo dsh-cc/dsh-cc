@@ -13,6 +13,10 @@
  */
 
 /** The delegation tool ids whose receipts can indicate delegated work (§5.13). */
+/** `workflow` and `ralph` are LEGACY ids: their tools were removed by the harness in
+    0.4.0-rc.1, so no new call can emit them, but persisted receipts from 0.3.0-era
+    sessions are replayed by the harness on resume (synthetic results for interrupted
+    calls) and must keep their horizon-skip classification. Never removed. */
 export const DELEGATION_TOOL_IDS: readonly string[] = ['subagent_fork', 'workflow', 'ralph']
 
 /** Max parent-chain depth (§3.2). */

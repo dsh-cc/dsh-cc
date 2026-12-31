@@ -494,7 +494,7 @@
 
     # cc-model-routes owns the model-aliases settings namespace and resolver;
     # tool-task provides the CC Task tool (subagent_type dispatch over
-    # per-workspace .claude/agents) and reserves the names 'subagent'/'workflow'.
+    # per-workspace .claude/agents) and reserves the name 'subagent'.
     - id: cc-model-routes
       name: '@dsh-cc/model-aliases'
 

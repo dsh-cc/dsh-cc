@@ -4143,6 +4143,9 @@ importers:
       '@dsh-cc/settings':
         specifier: workspace:^
         version: link:../../settings/settings
+      '@dsh-cc/subagent-task':
+        specifier: workspace:^
+        version: link:../task
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: link:../../../../deepseek-harness/vendor/cordis
@@ -4527,9 +4530,6 @@ importers:
       '@deepseek-ai/dsh-user-questions':
         specifier: link:../../../../deepseek-harness/packages/interaction/user-questions
         version: link:../../../../deepseek-harness/packages/interaction/user-questions
-      '@deepseek-ai/dsh-workflow':
-        specifier: link:../../../../deepseek-harness/packages/workflow/workflow
-        version: link:../../../../deepseek-harness/packages/workflow/workflow
       '@deepseek-ai/schemastery':
         specifier: link:../../../../deepseek-harness/vendor/schemastery
         version: link:../../../../deepseek-harness/vendor/schemastery

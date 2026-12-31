@@ -17,7 +17,7 @@ bundle:
 
 按注册顺序：
 
-- 宿主 plane 禁用项 —— 仅 `acp` 与 `session-title-llm-cc` 两行（见下文「替换」）。22 行的 agent-plane 清单一律由 `@dsh-cc/bundle-shell` 禁用，本 bundle 自身不声明任何 agent-plane 行。有意不含 `hmr`：保留的 `@deepseek-ai/dsh-acp-app` bundle 已在 profile 激活时将其禁用。
+- 宿主 plane 禁用项 —— 仅 `acp` 与 `session-title-llm-cc` 两行（见下文「替换」）。21 行的 agent-plane 清单一律由 `@dsh-cc/bundle-shell` 禁用，本 bundle 自身不声明任何 agent-plane 行。有意不含 `hmr`：保留的 `@deepseek-ai/dsh-acp-app` bundle 已在 profile 激活时将其禁用。
 - Preset 花名册 —— `agent-preset-registry`（默认 `cc`）加上 `preset-cc`，其 `cc-composition` include 行从 profile 的 node_modules 挂载 `@dsh-cc/preset-cc/agent.cordis.yml`。
 - `acp-cc` —— `@dsh-cc/acp` 插件，带 `inject: [acpAppStartup]`（防止插件在启动参数解析前抢占 stdout 的 stdio 闩锁）与 `presetId: 'cc'`；provider/model 路由覆盖为可选项。
 - 替换 —— 禁用 harness 的 `acp` 行（由 `acp-cc` 取代；能生效是因为 dsh-acp-app bundle 保留在 floor 中），并禁用 `session-title-llm-cc`，避免每个会话产生标题模型调用。

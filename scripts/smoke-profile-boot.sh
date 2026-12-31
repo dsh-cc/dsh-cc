@@ -217,3 +217,21 @@ grep -q 'dsh cc-mode' "$log" \
   || fail "boot process exited $status without rendering the first frame (crashed boots exit fast and non-zero)"
 
 echo "smoke:profile-boot OK — plugin tree mounted, TUI first frame rendered"
+
+# J3 (codex r1 #1): PTY first-frame can only ever see boot-time composition —
+# a stale `system-prompt.toolOrder` throws at SystemPrompt.assemble() on the
+# FIRST user turn, which a PTY boot never drives without an LLM call. Drive a
+# real agents.create → preset-mount → assemble against THE SAME staged
+# dsh_home, mounting both presets the production profile carries (cc + vwa).
+# Unpatched toolOrder (post–0.4.0-rc.1 removal of the workflow/Ralph engine)
+# fails this leg with `toolOrder lists unregistered tool "ralph"` — exactly
+# the production crash that shipped green before this gate.
+node "$repo_root/scripts/smoke-tui-assemble-probe.mjs" \
+  --home "$dsh_home" \
+  --result-file "$dsh_home/assemble-probe.json" \
+  --workspace "$dsh_home/probe-work" \
+  --cli-bin "$cli" \
+  --profile "$profile" \
+  || fail 'TUI profile assemble leg failed (see '"$dsh_home"'/assemble-probe.json)'
+
+echo "smoke:profile-boot assemble leg OK — SystemPrompt.assemble() succeeds on cc and vwa"
