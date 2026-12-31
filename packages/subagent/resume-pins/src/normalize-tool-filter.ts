@@ -24,7 +24,7 @@
  * masks, harness child-composition seams) is out of scope — config authors
  * fix their input at the source.
  *
- * @module @dsh-cc/subagent-task/normalize-tool-filter
+ * @module @dsh-cc/subagent-resume-pins/normalize-tool-filter
  */
 
 import type { ToolRestriction } from '@dsh-cc/claude-code-agents'

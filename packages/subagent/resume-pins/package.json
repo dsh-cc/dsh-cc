@@ -60,8 +60,7 @@
   "dependencies": {
     "@dsh-cc/claude-code-agents": "workspace:^",
     "@dsh-cc/model-aliases": "workspace:^",
-    "@dsh-cc/settings": "workspace:^",
-    "@dsh-cc/subagent-task": "workspace:^"
+    "@dsh-cc/settings": "workspace:^"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "link:../../../../deepseek-harness/vendor/cordis",

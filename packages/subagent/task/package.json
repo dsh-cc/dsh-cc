@@ -25,10 +25,6 @@
       "types": "./lib/catalog.d.ts",
       "default": "./lib/catalog.js"
     },
-    "./normalize-tool-filter": {
-      "types": "./lib/normalize-tool-filter.d.ts",
-      "default": "./lib/normalize-tool-filter.js"
-    },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },

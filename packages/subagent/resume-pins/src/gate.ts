@@ -17,7 +17,7 @@ import type {
 } from './store.ts'
 import type { OverlayTuple, ResumePin } from './pin.ts'
 import type { ResumePolicy } from './policy.ts'
-import { normalizeRemovedToolNames } from '@dsh-cc/subagent-task/normalize-tool-filter'
+import { normalizeRemovedToolNames } from './normalize-tool-filter.ts'
 
 /** Why a cold resume was denied. The first five always block (no fallback). */
 export type DenyCode =
