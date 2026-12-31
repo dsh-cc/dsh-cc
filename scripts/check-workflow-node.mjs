@@ -19,14 +19,19 @@
  *      Without one the job inherits whatever Node the runner image ships.
  *   2. each setup-node step declares exactly one of `node-version-file:` or
  *      `node-version:`.
- *   3. a `node-version:` literal must be the primary line (`.nvmrc`) or the
- *      engines floor from the root package.json: the floor's major, and for
- *      a minor/patch pin at least the floor's minor (`22.19.0` passes, `22.0.0`
- *      does not). `${{ ... }}` expressions are exempt — they resolve at run
- *      time and this scan cannot see through them.
+ *   3. a `node-version:` literal must be the primary line (`.nvmrc`), the
+ *      engines floor from the root package.json, or — only in the job named
+ *      by the caller's `badMajorJobs` (presubmit's `node-26-boot-smoke`
+ *      informational lane) — the known-bad Node major the pinned harness
+ *      currently breaks on (see KNOWN_BAD_NODE_MAJOR below). The floor rule:
+ *      the floor's major, and for a minor/patch pin at least the floor's
+ *      minor (`22.19.0` passes, `22.0.0` does not). `${{ ... }}` expressions
+ *      are exempt — they resolve at run time and this scan cannot see
+ *      through them.
  *
- * The two-line policy itself (why `.nvmrc` is primary, why one job keeps the
- * floor, why publish/release-tag use a literal) lives in deviation #5 of
+ * The line policy itself (why `.nvmrc` is primary, why one job keeps the
+ * floor, why publish/release-tag use a literal, why one informational lane
+ * pins the known-bad major) lives in deviation #5 of
  * .github/workflows/presubmit.yml and in docs/dev.md "Node version line".
  *
  * Usage: node scripts/check-workflow-node.mjs [repo-root]
@@ -35,6 +40,17 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+/**
+ * The Node major the pinned sibling harness currently breaks on (its
+ * profile module interception layer fails on node 26; see
+ * packages/launcher/tui/bootstrap.mjs `nodeRuntimeNotice` for the evidence
+ * and retirement runbook). Only jobs named in the caller's `badMajorJobs`
+ * (the presubmit `node-26-boot-smoke` informational lane) may pin this
+ * major; the runbook for retiring both lives with the harness-pin upgrade
+ * flow in .github/workflows/presubmit.yml.
+ */
+const KNOWN_BAD_NODE_MAJOR = 26
 
 /** First `.nvmrc` line that is neither blank nor a comment. */
 export function readPrimaryLine(text) {
@@ -136,7 +152,7 @@ function versionKeys(step) {
   return keys
 }
 
-export function checkWorkflow(name, text, { primary, floor }) {
+export function checkWorkflow(name, text, { primary, floor, badMajorJobs = [] }) {
   const out = []
   const jobs = jobBlocks(text.split('\n'))
   if (jobs.length === 0) {
@@ -150,6 +166,12 @@ export function checkWorkflow(name, text, { primary, floor }) {
   }
   for (const job of jobs) {
     const reusable = job.body.some(({ text: line }) => /^ {4}uses:\s*\S+/.test(line))
+    // The known-bad-major exception is per-job (NOT a global allow): only the
+    // job names in `badMajorJobs` (the node-26 informational boot lane) may
+    // pin the major the pinned harness currently breaks on. A global allow
+    // would legitimise accidental 26 pins in every other workflow — the exact
+    // "nobody revisits the literal" class this checker exists to kill.
+    const mayPinBadMajor = badMajorJobs.includes(job.name)
     const nodeSteps = stepBlocks(job).filter((step) =>
       step.lines.some(({ text: line }) => /^uses:\s*actions\/setup-node@/.test(line)),
     )
@@ -176,9 +198,11 @@ export function checkWorkflow(name, text, { primary, floor }) {
           parsed?.major === floor.major &&
           (parsed.minor === undefined || floor.minor === undefined || parsed.minor >= floor.minor)
         if (onPrimary || onFloor) continue
+        if (mayPinBadMajor && parsed?.major === KNOWN_BAD_NODE_MAJOR) continue
         const floorText = floor === undefined ? 'unparseable' : `${floor.major}${floor.minor === undefined ? '' : `.${floor.minor}`}`
+        const badMajorNote = `${name} jobs listed in badMajorJobs may also pin the known-bad major ${KNOWN_BAD_NODE_MAJOR}`
         out.push(
-          `${name}:${line}: \`node-version: ${value}\` is neither the primary line (\`.nvmrc\` = ${primary}) nor the engines floor (${floorText})`,
+          `${name}:${line}: \`node-version: ${value}\` is neither the primary line (\`.nvmrc\` = ${primary}) nor the engines floor (${floorText}); ${badMajorNote}`,
         )
       }
     }
@@ -202,8 +226,13 @@ if (isMain) {
   }
   const dir = join(root, '.github', 'workflows')
   const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort()
+  // The one job allowed to pin the known-bad major (node 26): the presubmit
+  // informational boot lane that exercises the harness's broken line so its
+  // fix is observable. Keep this list and the job name in presubmit.yml in
+  // sync — the retirement runbook removes both together.
+  const badMajorJobs = ['node-26-boot-smoke']
   const problems = files.flatMap((file) =>
-    checkWorkflow(file, readFileSync(join(dir, file), 'utf8'), { primary, floor }),
+    checkWorkflow(file, readFileSync(join(dir, file), 'utf8'), { primary, floor, badMajorJobs }),
   )
   for (const problem of problems) console.error(`check-workflow-node: ${problem}`)
   if (problems.length) process.exit(1)

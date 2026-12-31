@@ -3,11 +3,14 @@
 #
 # GitHub port of orchestrix's codebase presubmit. Four intentional deviations
 # from the reference repo:
-#   1. Parallel job split (2026-11): three jobs — `static-gates` (pure static
+#   1. Parallel job split (2026-11; 2026-12-30 adds a fourth informational
+#      lane): `static-gates` (pure static
 #      scans, no node_modules, no install; seconds to red on the most common
 #      failure classes), `quality-gates` (assembly + typecheck/bundle/
-#      exports/smoke/artifacts), and `unit-tests` (vitest + informational
-#      tiers). `quality-gates` and `unit-tests` run in parallel from t=0, each
+#      exports/smoke/artifacts), `unit-tests` (vitest + informational
+#      tiers), and `node-26-boot-smoke` (informational oracle for the
+#      known-bad node-26 line; see deviation #5). `quality-gates` and
+#      `unit-tests` run in parallel from t=0, each
 #      with its own assembly prefix. That duplicates `pnpm install`
 #      (~1min, node_modules is never cached anyway) and `tsc -b` per job —
 #      accepted: on cache-hit runs the wall time is max(job) instead of
@@ -55,28 +58,42 @@
 #      measured 19min without finishing). Harness package depth / tsdown
 #      workspace changes must be mirrored here.
 #
-#   5. Node line policy (2026-11): `.nvmrc` holds the *primary* runtime line
-#      (24 — the Active LTS, and the floor the pinned sibling harness itself
-#      declares: harness `engines.node` is `>=24.9.0`, so building it on 22
-#      prints `[WARN] Unsupported engine`). `static-gates`, `unit-tests`,
-#      `formal-design`, `parity-freshness` and `daily-release` resolve that
-#      file via `node-version-file`; `quality-gates` deliberately stays on
-#      Node 22 as the *floor* verification of this repo's own
-#      `engines: ^22.19 || >=24`, where a declared range that no job runs is
-#      a claim rather than a guarantee. That job covers install, typecheck,
-#      bundle, exports, pack and the profile-boot smoke; the vitest suite runs
-#      on the primary line only, so the floor claim is "still builds and
-#      boots", not "still passes every test". publish and release-tag carry a
-#      literal 24 instead of the file, because they can be dispatched against
-#      an older tag or commit that predates it. Enforced by
-#      scripts/check-workflow-node.mjs (static-gates): every job pins a line,
-#      and a `node-version:` literal must be `.nvmrc` or the engines floor.
+#   5. Node line policy (2026-11; 2026-12-30 amendments): `.nvmrc` holds the
+#      *primary* runtime line (24 — the Active LTS, and inside the range the
+#      pinned sibling harness declares: `^24.22.3 || >=26.13.1`).
+#      `static-gates`, `unit-tests`, `formal-design`, `parity-freshness` and
+#      `daily-release` resolve that file via `node-version-file`;
+#      `quality-gates` runs a literal 24 (the harness engines floor since the
+#      0.4.0-rc.1 migration — Node 22 left the harness's own range there):
+#      it covers install, typecheck, bundle, exports, pack and the
+#      profile-boot smoke, so it proves "still builds and boots on the
+#      harness floor" — it does NOT re-prove this repo's own `^22.19` floor
+#      arm (no job runs node 22; the residual gap is documented in
+#      docs/dev.md), and the vitest suite runs on the primary line only.
+#      publish and release-tag carry a literal 24 instead of the
+#      file, because they can be dispatched against an older tag or commit
+#      that predates it. Enforced by scripts/check-workflow-node.mjs
+#      (static-gates): every job pins a line, and a `node-version:` literal
+#      must be `.nvmrc`, the engines floor, or — only in the
+#      `node-26-boot-smoke` job — the known-bad Node major (26) the pinned
+#      harness's profile interception layer currently breaks on; that
+#      informational lane is the retirement oracle for the launcher's
+#      known-bad notice (see packages/launcher/tui/bootstrap.mjs
+#      `nodeRuntimeNotice` and docs/dev.md "Node version line").
 #
 # deepseek-harness pin upgrade flow: once harness master checks out, update
 # DSH_HARNESS_REF in the env block above to the new SHA and commit it
-# together with this repo's adaptations. Changing the ref changes the cache
-# key — one cold build each for the PR and the merge to main (caches are
-# branch-scoped), hits from then on; the idle old entry expires after 7
+# together with this repo's adaptations. When the new ref FIXES the node-26
+# profile interception breakage (the `node-26-boot-smoke` STEP goes green —
+# read its outcome from the job summary, NOT the job badge, which stays green
+# through continue-on-error), retire the workaround in the same PR: drop
+# KNOWN_BAD_NODE_MAJOR and
+# the nodeRuntimeNotice call sites in packages/launcher/tui, drop the
+# badMajorJobs exception in scripts/check-workflow-node.mjs (+ its test), and
+# drop continue-on-error from this lane's smoke step (the lane then becomes a
+# normal required gate). Changing the ref changes
+# the cache key — one cold build each for the PR and the merge to main (caches
+# are branch-scoped), hits from then on; the idle old entry expires after 7
 # days. Note this is a fixed org-internal fork: deletion, going private, or
 # force-push GC all break CI.
 # =============================================================================
@@ -109,7 +126,7 @@ concurrency:
 # Every run: step uses `bash -eo pipefail` (GitHub's default without an
 # explicit shell is `bash -e`, which lets `cmd | tee log` mask cmd's failure).
 # Enforced by scripts/check-workflow-pipefail.mjs. Workflow-level, so all
-# three jobs inherit it.
+# jobs inherit it.
 defaults:
   run:
     shell: bash
@@ -610,3 +627,141 @@ jobs:
       - name: check:subagent-paste
         working-directory: dsh-cc
         run: pnpm check:subagent-paste
+
+  # ---------------------------------------------------------------------------
+  # Informational node-26 boot lane (the retirement oracle for the launcher's
+  # known-bad notice). The pinned harness DECLARES engines.node
+  # `^24.22.3 || >=26.13.1` but its profile module interception layer breaks
+  # on node 26 (every boot dies as `tools-cc failed to import`; verified
+  # 2026-12-30 against the 0.3.0-rc.4 and 0.4.0-rc.1 pins, same profile boots
+  # green on node 24). The breakage is upstream, so this lane exists to make
+  # the fix OBSERVABLE: the lane's FIRST run must be inspected before
+  # trusting it (the smoke log must show the incident's loader-failure
+  # signature, not an install/preflight failure); only then does the smoke
+  # STEP going green at a harness pin bump signal that the fix landed, and
+  # the workaround can be retired (see the pin upgrade flow in the header).
+  # Step-level continue-on-error (job-level would hide the lane
+  # from required checks and train contributors to ignore a red X): the
+  # probe's verdict is written to the GitHub step summary by the verdict
+  # step below, never read from the job badge (always green).
+  # Mirrors quality-gates' pre-smoke prefix (tsc -b + bundle:client) — the
+  # profile sync rsyncs whatever lib/ is on disk, and smoke:profile-boot
+  # refuses to sync without it. The node-26 literal is the one exception the
+  # workflow-node checker grants this job name.
+  # ---------------------------------------------------------------------------
+  node-26-boot-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dsh-cc
+
+      - uses: actions/checkout@v4
+        with:
+          repository: dsh-cc/deepseek-harness
+          ref: ${{ env.DSH_HARNESS_REF }}
+          path: deepseek-harness
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.7.0
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          # The known-bad line under test — the ONLY job allowed to pin it
+          # (scripts/check-workflow-node.mjs badMajorJobs).
+          node-version: 26
+
+      - name: Resolve the pnpm store directory
+        id: pnpm-store
+        run: |
+          dir=$(pnpm store path --silent)
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "layout=$(basename "$dir")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the pnpm store
+        id: cache-pnpm-store
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.dir }}
+          key: pnpm-store-${{ runner.os }}-${{ steps.pnpm-store.outputs.layout }}-${{ hashFiles('dsh-cc/pnpm-lock.yaml', 'deepseek-harness/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-${{ steps.pnpm-store.outputs.layout }}-
+
+      - name: Cache harness build outputs (restore)
+        id: cache-harness
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            deepseek-harness/packages/*/*/lib
+            deepseek-harness/vendor/*/lib
+            deepseek-harness/apps/cli/lib
+            deepseek-harness/native/system/packages/*/lib
+            deepseek-harness/native/system/packages/*/bin
+          key: harness-lib-${{ env.DSH_HARNESS_REF }}
+
+      - name: Install deepseek-harness deps
+        working-directory: deepseek-harness
+        run: pnpm install --frozen-lockfile
+
+      # Restore-only (quality-gates is the single writer — deviation #4).
+      # The flock addon is stable Node-API (per the harness's own build
+      # script), so a node-24-built cache is expected to load under node 26;
+      # the observed breakage is in the module interception layer, not here.
+      # A failure in install/preflight is a LANE defect to fix, never a
+      # retirement signal (see the job header's first-run inspection rule).
+      # Never saves.
+      - name: 'Build deepseek-harness lib (fallback on cache miss)'
+        if: steps.cache-harness.outputs.cache-hit != 'true'
+        working-directory: deepseek-harness
+        run: pnpm run build:lib && pnpm run build:native-system
+
+      - name: Install dsh-cc deps
+        working-directory: dsh-cc
+        env:
+          HUSKY: 0
+        run: pnpm install --frozen-lockfile
+
+      # Same pre-smoke prefix as quality-gates: the profile sync rsyncs
+      # whatever is on disk, and smoke:profile-boot refuses to run without
+      # built lib/.
+      - name: Build (tsc -b project references)
+        working-directory: dsh-cc
+        run: pnpm typecheck
+
+      - name: Bundle client (tsdown → lib/client.js)
+        working-directory: dsh-cc
+        run: pnpm run bundle:client
+
+      # Informational: red today (that is the point — the oracle must be
+      # able to go red). NOTE the job badge stays GREEN through
+      # continue-on-error: the retirement signal is this STEP's outcome
+      # (steps.node26-boot.outcome), summarized below — never the job badge.
+      # The first run's log must be inspected per the job header.
+      - name: Profile boot smoke on node 26 (informational)
+        id: node26-boot
+        working-directory: dsh-cc
+        timeout-minutes: 6
+        continue-on-error: true
+        run: pnpm smoke:profile-boot
+
+      # The verdict artifact the retirement runbook reads: with
+      # continue-on-error the job badge is always green, so the oracle's
+      # signal MUST be addressable. The step outcome (success/failure) and
+      # the smoke's own log are the recorded evidence; the retirement
+      # trigger is THIS step going green at a harness pin bump, not the lane.
+      - name: 'Node-26 boot oracle verdict'
+        if: always()
+        working-directory: dsh-cc
+        run: |
+          {
+            echo '## Node-26 boot oracle'
+            echo "Step outcome: ${{ steps.node26-boot.outcome }} (job badge is always green — continue-on-error)"
+            if [ "${{ steps.node26-boot.outcome }}" = 'success' ]; then
+              echo ':white_check_mark: The known-bad line boots. If the harness pin was just bumped, run the retirement runbook (see the header comment).'
+            else
+              echo ':x: Still broken on node 26 — expected until the upstream harness fix lands.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

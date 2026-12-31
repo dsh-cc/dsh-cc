@@ -9,11 +9,20 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { bootstrapCommand, BOOTSTRAP_STAMP, ACP_PROFILE, ACP_BUNDLES, acpBundleSpec, devStoreRestoreDecision, dshUnavailableMessage, existingWorktreeDecision, formatVersionLabel, healDecision, interceptResume, parseLocalConfig, parseWorktreeFlag, parseWorktreeRef, planWorktree, planWorktreeRef, prFetchRefs, readBootstrapVersion, remoteHost, PROFILE, readBuildInfo, repoRootFromCommonDir, runStoreHeal, runStoreRestore, sanitizeInheritedEnv, slugRetryDecision, spawnEnv, symlinkedPath, versionGate, worktreeAddArgv, worktreeEnv, worktreeIdentityRefusal, writeBootstrapStamp } from '../bootstrap.mjs'
+import { bootstrapCommand, BOOTSTRAP_STAMP, ACP_PROFILE, ACP_BUNDLES, acpBundleSpec, devStoreRestoreDecision, dshUnavailableMessage, existingWorktreeDecision, formatVersionLabel, healDecision, interceptResume, nodeRuntimeNotice, parseLocalConfig, parseWorktreeFlag, parseWorktreeRef, planWorktree, planWorktreeRef, prFetchRefs, readBootstrapVersion, remoteHost, PROFILE, readBuildInfo, repoRootFromCommonDir, runStoreHeal, runStoreRestore, sanitizeInheritedEnv, slugRetryDecision, spawnEnv, symlinkedPath, versionGate, worktreeAddArgv, worktreeEnv, worktreeIdentityRefusal, writeBootstrapStamp } from '../bootstrap.mjs'
 import { readWorktreeSettings, resolveBaseRef, sweepWorktrees, SWEEP_CAP_MS, worktreeReuseReset, worktreeSettingsPaths } from '../worktree-lifecycle.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const ownVersion = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')).version
+
+// Known-bad runtime notice (warn-only, fail-open — see bootstrap.mjs). The
+// launcher's own node is a faithful proxy for the child dsh's node: both
+// resolve `node` from PATH (shebang). Printed once per launch BEFORE the
+// child takes over, and repeated from both exit handlers (below) if the
+// child dies non-zero, so the guidance is the last line on screen after a
+// crash.
+const runtimeNotice = nodeRuntimeNotice(process.version)
+if (runtimeNotice.knownBad) console.error(runtimeNotice.message)
 
 const home = process.env.DSH_HOME || join(homedir(), '.dsh')
 const profileDir = join(home, 'profiles', PROFILE)
@@ -96,6 +105,9 @@ if (process.argv[2] === 'acp') {
       process.kill(process.pid, signal)
       return
     }
+    // Repeat the known-bad notice after a non-zero exit so the guidance is
+    // the last line on screen, not buried above the crash spew.
+    if (runtimeNotice.knownBad && (code ?? 0) !== 0) console.error(runtimeNotice.message)
     process.exit(code ?? 0)
   })
 } else {
@@ -406,6 +418,9 @@ child.on('exit', (code, signal) => {
     process.kill(process.pid, signal)
     return
   }
+  // Repeat the known-bad notice after a non-zero exit so the guidance is
+  // the last line on screen, not buried above the crash spew.
+  if (runtimeNotice.knownBad && (code ?? 0) !== 0) console.error(runtimeNotice.message)
   process.exit(code ?? 0)
 })
 }

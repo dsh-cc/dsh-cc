@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { belowMinimumMessage, belowMinimumVersion, compareSemver, extractDshVersion, MIN_DSH_VERSION } from '../bootstrap.mjs'
+import { belowMinimumMessage, belowMinimumVersion, compareSemver, extractDshVersion, KNOWN_BAD_NODE_MAJOR, MIN_DSH_VERSION, nodeRuntimeNotice } from '../bootstrap.mjs'
 
 describe('extractDshVersion', () => {
   it('extracts a plain release version from dsh --version output', () => {
@@ -70,5 +70,33 @@ describe('belowMinimumMessage', () => {
     expect(message).toContain('0.1.1-rc.2')
     expect(message).toContain('0.4.0-rc.1')
     expect(message).toContain('npm install -g @deepseek-ai/dsh@next')
+  })
+})
+
+describe('nodeRuntimeNotice (known-bad runtime, warn-only)', () => {
+  it('known bad major is 26', () => {
+    expect(KNOWN_BAD_NODE_MAJOR).toBe(26)
+  })
+
+  it.each(['v26.15.1', 'v26.0.0', 'v26'])('warns on %s', (version) => {
+    const notice = nodeRuntimeNotice(version)
+    expect(notice.knownBad).toBe(true)
+    expect(notice.message).toBeDefined()
+  })
+
+  it.each(['v24.22.2', 'v22.19.0', 'v27.0.0'])('passes on %s (future majors fail open, warn on evidence not speculation)', (version) => {
+    expect(nodeRuntimeNotice(version).knownBad).toBe(false)
+  })
+
+  it('fails open on garbage and empty input', () => {
+    expect(nodeRuntimeNotice('garbage').knownBad).toBe(false)
+    expect(nodeRuntimeNotice('').knownBad).toBe(false)
+  })
+
+  it('message names the found version, the breakage, and the fix', () => {
+    const message = nodeRuntimeNotice('v26.15.1').message ?? ''
+    expect(message).toContain('v26.15.1')
+    expect(message).toContain('node 26')
+    expect(message).toContain('nvm use 24')
   })
 })
