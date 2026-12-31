@@ -1,12 +1,13 @@
 {
   "name": "@dsh-cc/plugin-dsh-cc-mode",
-  "version": "0.9.9-rc.1",
+  "version": "0.9.9-rc.2",
   "description": "Official dsh-cc plugin for the dsh-cc operating mode: plan-first, three-seat review, evidence discipline, playbook-routed work.",
   "type": "module",
   "license": "Apache-2.0",
   "files": [
     ".claude-plugin/plugin.json",
     "skills",
+    "rules",
     "README.md",
     "README.zh.md"
   ],
