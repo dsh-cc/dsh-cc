@@ -14,7 +14,7 @@ republish must not fail on a missing version file. Keep those two literals
 equal to `.nvmrc`.
 
 presubmit `quality-gates` runs a literal `node-version: 24` — the harness
-engines floor since the 0.4.0-rc.1 migration (the pinned sibling declares
+engines floor since the 0.4.0-rc.1 migration (rc.2 keeps it; the pinned sibling declares
 `^24.22.3 || >=26.13.1`; Node 22 left the harness's own range). It covers
 install, typecheck, bundle, exports, pack and the profile-boot smoke; it does
 not run the vitest suite, which runs on the primary line only. The claim that
@@ -46,7 +46,7 @@ The harness *declares* `>=26.13.1` but its profile module interception layer
 breaks on node 26 (dsh-app-boot reaches into Node-internal ESM loader APIs
 written against Node 24 internals): every boot dies as `tools-cc failed to
 import` with 9 plugins waiting on the `tools` service, while the same profile
-boots green on node 24 (verified against the 0.3.0-rc.4 and 0.4.0-rc.1 pins).
+boots green on node 24 (verified against the 0.4.0-rc.1 and 0.4.0-rc.2 pins).
 The fix belongs upstream in deepseek-harness. Until it ships:
 
 - the launcher warns (never exits — fail-open): `nodeRuntimeNotice` in
@@ -243,11 +243,11 @@ alpha bump cannot drag the stable release line with it.
 | Line | Branch | Harness pin today | npm dist-tag |
 | --- | --- | --- | --- |
 | latest | `main` | `3c8592f541` (0.3.0-rc.2) | `latest` |
-| next | `next` | `a27af8b272` (0.4.0-rc.1) | `next` |
+| next | `next` | `29eacede0b` (0.4.0-rc.2) | `next` |
 | alpha | `alpha` | `741a7ae1a5` (0.3.0-alpha.1) | `alpha` |
 
 The harness `next` channel has advanced onto the 0.4.0 rc line —
-`dsh-v0.4.0-rc.1` is the channel tip and `next` pins it. `main` still
+`dsh-v0.4.0-rc.2` is the channel tip and `next` pins it. `main` still
 follows the 0.3.0 rc series (`dsh-v0.3.0-rc.2`) until a stable tag exists on
 the 0.3.0 line, so the two lines are allowed to drift exactly the way this
 table shows: `next` tracks the newest publishable harness rc on the current
