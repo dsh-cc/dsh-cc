@@ -17,6 +17,25 @@
 /** The bundled changelog, newest section first. */
 export const CHANGELOG = `# Release notes
 
+## 0.9.9-rc.2 — the 0.4.0-rc.2 harness line, and a mode plugin that keeps its promises
+
+- **Harness 0.4.0-rc.2** — the \`next\` line moves its pin from
+  \`0.4.0-rc.1\` to \`0.4.0-rc.2\` (\`dsh-v0.4.0-rc.2\`); bundles released at
+  this version require a launcher at \`>=0.4.0-rc.2\` — older launchers stop
+  with an upgrade message instead of running them.
+- **A toolOrder that boots** — the frozen toolOrder no longer lists ralph and
+  workflow entries that the session never registers, which made 0.4.0-rc.1
+  TUI boots fail (\`#522\`).
+- **A guard against the known-bad node-26 runtime** — the launcher warns when
+  it detects the broken node-26 internalModules state and the fix is
+  observable in CI (\`#523\`).
+- **The edit-tools-only rule ships with the plugin payload** — dsh-cc-mode now
+  enforces its edit-tools discipline from the installed plugin, not just from
+  the skill text (\`#521\`).
+- **A principles reference layer for the mode** — the code playbooks gained a
+  routed principles layer so the operating mode cites its rules by reference
+  instead of duplicating them (\`#524\`).
+
 ## 0.9.9-rc.1 — the CC plugin layer on the web lane, and the 0.4.0-rc.1 harness line
 
 - **Harness 0.4.0-rc.1** — the \`next\` line moves its pin from \`0.3.0-rc.4\`
