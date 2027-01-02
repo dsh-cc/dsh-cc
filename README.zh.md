@@ -23,9 +23,9 @@ npm install -g @deepseek-ai/dsh @dsh-cc/cli
 dsh-cc
 ```
 
-安装 harness `>= 0.4.0-rc.1`。如果 dsh 版本更旧，启动器会停止并提示升级。
+安装 harness `>= 0.4.0-rc.2`。如果 dsh 版本更旧，启动器会停止并提示升级。
 
-dsh `0.3.0-rc.1` 及更早版本与 v0.9.8-rc.2 之后发布的 bundles 不兼容，详见兼容性表格。
+dsh `0.4.0-rc.1` 及更早版本与 0.4.0-rc.2 bump 之后发布的 bundles 不兼容，详见兼容性表格。
 
 如果已经安装所需版本的 dsh，只需安装启动器。
 
@@ -80,7 +80,8 @@ Web UI 不需要 `npm install -g @dsh-cc/cli`，启动器只服务 TUI。
 
 | dsh-cc 版本 | 已验证的 dsh |
 | --- | --- |
-| v0.9.8-rc.2 – | 0.4.0-rc.1 |
+| v0.9.9-rc.1 – | 0.4.0-rc.1 |
+| next（未发布） | 0.4.0-rc.2 |
 | v0.9.7 – v0.9.8-rc.1 | 0.3.0-rc.2 |
 | v0.9.6-rc.3 – v0.9.7-rc.2 | 0.2.2-rc.5 |
 | v0.9.4 – v0.9.6-rc.2 | 0.2.2-rc.1 |

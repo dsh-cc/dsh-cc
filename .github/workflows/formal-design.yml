@@ -18,7 +18,7 @@ env:
   # here silently tests against a different harness line and forks the pnpm
   # store cache key. publish.yml derives its pin from presubmit.yml; this
   # workflow is the one place the value is duplicated by hand.
-  DSH_HARNESS_REF: a27af8b2726eccfcbdbffc1c79b5100248bb81bc # 0.4.0-rc.1 release commit (keep equal to presubmit.yml)
+  DSH_HARNESS_REF: 29eacede0b60be1d4943f53ab40854d55a207ffd # 0.4.0-rc.2 release commit (keep equal to presubmit.yml)
 
 defaults:
   run:
